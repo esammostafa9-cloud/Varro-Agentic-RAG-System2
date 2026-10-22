@@ -1,0 +1,163 @@
+"""Saved conversations and their messages."""
+
+import json
+import re
+from datetime import UTC, datetime
+
+from app import db
+from app.errors import NotFoundError
+from app.services import workspaces
+
+DEFAULT_TITLE = "New conversation"
+TITLE_MAX = 60
+
+_SELECT = """
+SELECT c.id, c.workspace_id, c.title, c.created_at, c.updated_at,
+       (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
+FROM conversations c
+"""
+
+
+def list_conversations(workspace_id: str) -> list[dict]:
+    workspaces.get_workspace(workspace_id)
+    with db.connect() as conn:
+        rows = conn.execute(
+            _SELECT + " WHERE c.workspace_id = ? ORDER BY c.updated_at DESC", (workspace_id,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_conversation(conversation_id: str) -> dict:
+    with db.connect() as conn:
+        row = conn.execute(_SELECT + " WHERE c.id = ?", (conversation_id,)).fetchone()
+    if row is None:
+        raise NotFoundError("Conversation not found")
+    return dict(row)
+
+
+def create_conversation(workspace_id: str, title: str | None = None) -> dict:
+    workspaces.get_workspace(workspace_id)
+    conversation_id = db.new_id()
+    stamp = db.now()
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO conversations (id, workspace_id, title, title_locked, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (conversation_id, workspace_id, title or DEFAULT_TITLE, 1 if title else 0, stamp, stamp),
+        )
+    return get_conversation(conversation_id)
+
+
+def rename_conversation(conversation_id: str, title: str) -> dict:
+    with db.connect() as conn:
+        cur = conn.execute(
+            "UPDATE conversations SET title = ?, title_locked = 1 WHERE id = ?",
+            (title, conversation_id),
+        )
+    if cur.rowcount == 0:
+        raise NotFoundError("Conversation not found")
+    return get_conversation(conversation_id)
+
+
+def delete_conversation(conversation_id: str) -> None:
+    with db.connect() as conn:
+        cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+    if cur.rowcount == 0:
+        raise NotFoundError("Conversation not found")
+
+
+def get_messages(conversation_id: str) -> list[dict]:
+    get_conversation(conversation_id)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, role, content, sources, created_at FROM messages "
+            "WHERE conversation_id = ? ORDER BY id",
+            (conversation_id,),
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["sources"] = json.loads(d["sources"]) if d["sources"] else []
+        out.append(d)
+    return out
+
+
+def recent_history(conversation_id: str, turns: int) -> list[tuple[str, str]]:
+    """The last `turns` (question, answer) pairs, oldest first."""
+    if turns <= 0:
+        return []
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+            (conversation_id, turns * 2),
+        ).fetchall()
+    rows = list(reversed(rows))
+    pairs = []
+    i = 0
+    while i + 1 < len(rows):
+        if rows[i]["role"] == "user" and rows[i + 1]["role"] == "assistant":
+            pairs.append((rows[i]["content"], rows[i + 1]["content"]))
+            i += 2
+        else:
+            i += 1
+    return pairs
+
+
+def make_title(question: str) -> str:
+    text = " ".join(question.split())
+    if len(text) <= TITLE_MAX:
+        return text
+    cut = text[:TITLE_MAX].rsplit(" ", 1)[0] or text[:TITLE_MAX]
+    return cut.rstrip(" ,.;:") + "…"
+
+
+def add_exchange(conversation_id: str, question: str, answer: str, sources: list[dict]) -> dict:
+    """Save a question and its answer together and bump the conversation. Returns ids and title."""
+    stamp = db.now()
+    with db.connect() as conn:
+        conv = conn.execute(
+            "SELECT title, title_locked FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if conv is None:
+            raise NotFoundError("Conversation not found")
+        insert = (
+            "INSERT INTO messages (conversation_id, role, content, sources, created_at) "
+            "VALUES (?, ?, ?, ?, ?)"
+        )
+        conn.execute(insert, (conversation_id, "user", question, None, stamp))
+        cur = conn.execute(insert, (conversation_id, "assistant", answer, json.dumps(sources), stamp))
+        title = conv["title"]
+        if not conv["title_locked"]:
+            title = make_title(question)
+        conn.execute(
+            "UPDATE conversations SET title = ?, title_locked = 1, updated_at = ? WHERE id = ?",
+            (title, stamp, conversation_id),
+        )
+    return {"message_id": cur.lastrowid, "title": title}
+
+
+def export_markdown(conversation_id: str) -> tuple[str, str]:
+    """(markdown text, safe filename) for a conversation."""
+    conv = get_conversation(conversation_id)
+    messages = get_messages(conversation_id)
+    workspace = workspaces.get_workspace(conv["workspace_id"])
+    exported = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [
+        f"# {conv['title']}",
+        "",
+        f"_Workspace: {workspace['name']} · Exported {exported} from Sentinel RAG_",
+        "",
+    ]
+    for m in messages:
+        if m["role"] == "user":
+            lines += ["---", "", f"**You:** {m['content']}", ""]
+        else:
+            lines += ["**Sentinel:**", "", m["content"], ""]
+            if m["sources"]:
+                lines.append("Sources:")
+                for s in m["sources"]:
+                    where = f"{s['filename']}, page {s['page']}" if s.get("page") else s["filename"]
+                    lines.append(f"{s['n']}. {where}")
+                lines.append("")
+    filename = re.sub(r"[^\w\- ]", "_", conv["title"]).strip()[:80] or "conversation"
+    return "\n".join(lines).rstrip() + "\n", f"{filename}.md"

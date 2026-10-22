@@ -1,12 +1,22 @@
-"""Application configuration — all settings from environment variables, validated."""
+"""Application settings, loaded from environment variables (and .env) and validated at startup."""
+
 from pathlib import Path
-from typing import List
-from pydantic import Field, field_validator
+from typing import Literal
+from urllib.parse import urlparse
+
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+LLMProvider = Literal["groq", "ollama"]
+
+# Values copied from .env.example that mean "not filled in yet".
+_PLACEHOLDER_KEYS = {"", "your_groq_api_key_here", "changeme"}
 
 
 class Settings(BaseSettings):
-    """Validated app settings. Fails fast at startup if anything is missing."""
+    """Validated settings. Secrets are SecretStr so they never appear in logs or reprs."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -15,60 +25,91 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Required
-    groq_api_key: str = Field(..., min_length=10, description="Groq API key")
+    # Language model
+    llm_provider: LLMProvider = "groq"
+    groq_api_key: SecretStr | None = None
+    llm_model: str = "llama-3.3-70b-versatile"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1:8b"
+    llm_temperature: float = Field(default=0.2, ge=0.0, le=1.0)
+    llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
 
-    # Environment
-    environment: str = Field(default="development")
-    allowed_origins: str = Field(default="http://localhost:8000,http://127.0.0.1:8000")
+    # Embeddings
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
 
-    # Models
-    llm_model: str = Field(default="llama-3.3-70b-versatile")
-    embedding_model: str = Field(default="BAAI/bge-small-en-v1.5")
-
-    # Limits
-    max_upload_size_mb: int = Field(default=20, ge=1, le=100)
+    # Server
+    environment: str = "development"
+    allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
     rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
 
-    # Paths
-    base_dir: Path = Field(default_factory=lambda: Path(__file__).resolve().parent.parent)
+    # Ingestion and retrieval
+    max_upload_size_mb: int = Field(default=20, ge=1, le=100)
+    max_chunks_per_document: int = Field(default=3000, ge=1)
+    chunk_size: int = Field(default=1000, ge=200, le=4000)
+    chunk_overlap: int = Field(default=150, ge=0, le=1000)
+    retrieval_k: int = Field(default=4, ge=1, le=12)
+    history_turns: int = Field(default=5, ge=0, le=20)
+
+    # Storage. DATA_DIR lets you keep data outside a synced folder such as OneDrive.
+    data_dir: Path = BASE_DIR / "data"
+    static_dir: Path = BASE_DIR / "static"
+
+    @field_validator("environment")
+    @classmethod
+    def _validate_environment(cls, v: str) -> str:
+        v = v.lower()
+        if v not in ("development", "production"):
+            raise ValueError("environment must be 'development' or 'production'")
+        return v
+
+    @field_validator("groq_api_key", mode="before")
+    @classmethod
+    def _drop_placeholder_key(cls, v):
+        if v is None:
+            return None
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else str(v)
+        return None if raw.strip() in _PLACEHOLDER_KEYS else raw.strip()
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def _validate_ollama_url(cls, v: str) -> str:
+        parsed = urlparse(v)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("OLLAMA_BASE_URL must be an http(s) URL")
+        return v.rstrip("/")
 
     @property
-    def upload_dir(self) -> Path:
-        d = self.base_dir / "data" / "uploads"
-        d.mkdir(parents=True, exist_ok=True)
-        return d
-
-    @property
-    def chroma_dir(self) -> Path:
-        d = self.base_dir / "data" / "chroma_db"
-        d.mkdir(parents=True, exist_ok=True)
-        return d
-
-    @property
-    def static_dir(self) -> Path:
-        return self.base_dir / "static"
+    def groq_configured(self) -> bool:
+        return self.groq_api_key is not None and bool(self.groq_api_key.get_secret_value())
 
     @property
     def is_production(self) -> bool:
-        return self.environment.lower() == "production"
+        return self.environment == "production"
 
     @property
-    def cors_origins(self) -> List[str]:
+    def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
 
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
 
-    @field_validator("environment")
-    @classmethod
-    def validate_environment(cls, v: str) -> str:
-        v = v.lower()
-        if v not in ("development", "production"):
-            raise ValueError("environment must be 'development' or 'production'")
-        return v
+    @property
+    def upload_dir(self) -> Path:
+        d = self.data_dir / "uploads"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    @property
+    def chroma_dir(self) -> Path:
+        d = self.data_dir / "chroma_db"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    @property
+    def db_path(self) -> Path:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        return self.data_dir / "sentinel.db"
 
 
-# Singleton — fails at import time if .env is missing required values
 settings = Settings()

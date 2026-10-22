@@ -1,18 +1,24 @@
-"""FastAPI application entry point."""
+"""FastAPI application factory, middleware and error handling."""
+
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import __version__, db
 from app.config import settings
-from app.routes import chat, health, upload
+from app.errors import AppError
+from app.limiter import limiter
+from app.routes import conversations, documents, health, workspaces
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,96 +26,146 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Windows can map .js to text/plain in the registry, which breaks ES modules under nosniff.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
 
-limiter = Limiter(key_func=get_remote_address)
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+class SecurityHeadersMiddleware:
+    """Adds security headers to every response. Pure ASGI, so streaming isn't buffered."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.headers = {
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+        }
+        if settings.is_production:
+            self.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for key, value in self.headers.items():
+                    headers[key] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+class RequestSizeLimitMiddleware:
+    """Rejects bodies larger than the upload limit before they are parsed or spooled."""
+
+    OVERHEAD = 1024 * 1024  # room for multipart boundaries and form fields
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            length = Headers(scope=scope).get("content-length")
+            if length and length.isdigit() and int(length) > settings.max_upload_bytes + self.OVERHEAD:
+                response = JSONResponse(
+                    {"detail": f"File exceeds the {settings.max_upload_size_mb} MB limit"},
+                    status_code=413,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Warm up models at startup so first request isn't slow."""
-    logger.info("Starting up — warming embeddings model…")
+    from app.rag import embeddings
+    from app.services import workspaces as workspace_service
+
+    db.init_db()
+    workspace_service.ensure_default_workspace()
+    logger.info("Loading embeddings model (first run downloads it)...")
     try:
-        from app.rag.embeddings import get_embeddings
-        get_embeddings()
+        await anyio.to_thread.run_sync(embeddings.get_embeddings)
         logger.info("Embeddings model ready")
     except Exception:
-        logger.exception("Failed to warm embeddings (will load on first use)")
+        logger.exception("Could not load the embeddings model; it will be retried on first use")
     yield
-    logger.info("Shutting down")
 
 
-app = FastAPI(
-    title="Sentinel RAG",
-    description="Secure Retrieval-Augmented Generation Q&A over your documents",
-    version="1.0.0",
-    docs_url="/api/docs" if not settings.is_production else None,
-    redoc_url=None,
-    lifespan=lifespan,
-)
-
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+async def _app_error(request: Request, exc: AppError) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-        if settings.is_production:
-            response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline'; "
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' https://fonts.gstatic.com; "
-            "img-src 'self' data:; "
-            "connect-src 'self'; "
-            "frame-ancestors 'none'"
-        )
-        return response
+async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
 
-app.add_middleware(SecurityHeadersMiddleware)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type"],
-)
-
-
-@app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error"},
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Sentinel RAG",
+        description="Local-first, citation-grounded question answering over your documents",
+        version=__version__,
+        docs_url=None if settings.is_production else "/api/docs",
+        redoc_url=None,
+        openapi_url=None if settings.is_production else "/api/openapi.json",
+        lifespan=lifespan,
     )
 
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(Exception, _unhandled_error)
 
-app.include_router(health.router, prefix="/api", tags=["health"])
-app.include_router(upload.router, prefix="/api", tags=["upload"])
-app.include_router(chat.router, prefix="/api", tags=["chat"])
-
-
-static_dir = settings.static_dir
-if static_dir.exists():
-    app.mount(
-        "/static",
-        StaticFiles(directory=str(static_dir)),
-        name="static",
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type"],
     )
+    app.add_middleware(RequestSizeLimitMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
 
-    @app.get("/", include_in_schema=False)
-    async def index():
-        return FileResponse(str(static_dir / "index.html"))
+    for router in (health.router, workspaces.router, documents.router, conversations.router):
+        app.include_router(router, prefix="/api")
+
+    static_dir = settings.static_dir
+    if static_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+        @app.get("/", include_in_schema=False)
+        def index() -> FileResponse:
+            return FileResponse(static_dir / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+app = create_app()
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)

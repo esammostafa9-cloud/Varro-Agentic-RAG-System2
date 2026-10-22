@@ -1,0 +1,149 @@
+"""Answer a question: condense follow-ups, retrieve passages, stream a cited answer, save it.
+
+`prepare` does all the checks and the retrieval before any bytes are sent, so input errors come
+back as normal HTTP errors. `stream` then yields Server-Sent Events:
+
+    sources -> token* -> done        (or)        sources -> token* -> error
+"""
+
+import json
+import logging
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import groq
+import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
+
+from app.config import settings
+from app.errors import ValidationError
+from app.rag import llm, prompts, vectorstore
+from app.security import clean_query
+from app.services import conversations, documents
+
+logger = logging.getLogger(__name__)
+
+SNIPPET_CHARS = 280
+
+
+@dataclass(frozen=True)
+class Passage:
+    n: int
+    document_id: str
+    filename: str
+    kind: str
+    page: int | None
+    chunk_index: int
+    text: str
+
+    def public(self) -> dict:
+        snippet = " ".join(self.text.split())
+        if len(snippet) > SNIPPET_CHARS:
+            snippet = snippet[:SNIPPET_CHARS].rsplit(" ", 1)[0] + "…"
+        return {
+            "n": self.n,
+            "document_id": self.document_id,
+            "filename": self.filename,
+            "kind": self.kind,
+            "page": self.page,
+            "chunk_index": self.chunk_index,
+            "snippet": snippet,
+        }
+
+
+@dataclass(frozen=True)
+class PreparedTurn:
+    conversation_id: str
+    question: str
+    passages: list[Passage]
+    history: list[tuple[str, str]]
+    model: BaseChatModel
+
+
+def prepare(conversation_id: str, query: str, document_ids: list[str] | None) -> PreparedTurn:
+    conversation = conversations.get_conversation(conversation_id)
+    question = clean_query(query)
+    workspace_id = conversation["workspace_id"]
+
+    if documents.count_documents(workspace_id) == 0:
+        raise ValidationError("This workspace has no documents yet. Upload a file first.")
+    if document_ids and not documents.ids_in_workspace(workspace_id, document_ids):
+        raise ValidationError("Some selected documents are not in this workspace")
+
+    model = llm.get_chat_model()
+    history = conversations.recent_history(conversation_id, settings.history_turns)
+
+    search_query = question
+    if history:
+        try:
+            reply = model.invoke(prompts.build_condense_messages(history, question))
+            rewritten = str(reply.content).strip().strip('"')
+            if 0 < len(rewritten) <= 1000:
+                search_query = rewritten
+        except Exception as exc:
+            # Retrieval still works with the raw question; the answer call will surface real errors.
+            logger.warning("Could not rewrite follow-up question (%s)", type(exc).__name__)
+
+    hits = vectorstore.search(search_query, workspace_id, document_ids or None, settings.retrieval_k)
+    passages = []
+    for doc, _score in hits:
+        meta = doc.metadata
+        passages.append(
+            Passage(
+                n=len(passages) + 1,
+                document_id=meta["document_id"],
+                filename=meta.get("filename", "document"),
+                kind=meta.get("kind", "txt"),
+                page=int(meta.get("page") or 0) or None,
+                chunk_index=int(meta.get("chunk_index", 0)),
+                text=doc.page_content,
+            )
+        )
+    return PreparedTurn(conversation_id, question, passages, history, model)
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def friendly_error(exc: Exception) -> str:
+    if isinstance(exc, groq.AuthenticationError):
+        return "The Groq API key was rejected. Check GROQ_API_KEY in your .env file."
+    if isinstance(exc, groq.RateLimitError):
+        return "Groq's rate limit was reached. Wait a minute and try again."
+    if isinstance(exc, groq.APIConnectionError):
+        return "Could not reach Groq. Check your internet connection."
+    if isinstance(exc, httpx.ConnectError | ConnectionError):
+        return f"Could not reach Ollama at {settings.ollama_base_url}. Is it running?"
+    return "Could not generate an answer. Please try again."
+
+
+def stream(turn: PreparedTurn) -> Iterator[str]:
+    yield _sse("sources", {"sources": [p.public() for p in turn.passages]})
+
+    parts: list[str] = []
+    if turn.passages:
+        messages = prompts.build_answer_messages(
+            [(p.n, p.filename, p.page, p.text) for p in turn.passages],
+            turn.history,
+            turn.question,
+        )
+        try:
+            for chunk in turn.model.stream(messages):
+                text = chunk.content if isinstance(chunk.content, str) else ""
+                if text:
+                    parts.append(text)
+                    yield _sse("token", {"text": text})
+        except Exception as exc:
+            logger.warning("Answer generation failed (%s)", type(exc).__name__)
+            yield _sse("error", {"detail": friendly_error(exc)})
+            return
+    else:
+        parts.append(prompts.NOT_FOUND)
+        yield _sse("token", {"text": prompts.NOT_FOUND})
+
+    answer = "".join(parts).strip() or prompts.NOT_FOUND
+    cited = prompts.extract_citations(answer, len(turn.passages))
+    sources = [{**p.public(), "cited": p.n in cited} for p in turn.passages]
+    saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources)
+    yield _sse("done", {"message_id": saved["message_id"], "title": saved["title"], "cited": cited})

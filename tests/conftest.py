@@ -1,0 +1,161 @@
+"""Shared fixtures. Tests never touch the network, the real data folder or a real model."""
+
+import os
+
+# Must be set before the app (and pydantic-settings) is imported. Environment variables
+# take precedence over any developer .env file, so a real key is never used by tests.
+os.environ["GROQ_API_KEY"] = "gsk_test_placeholder_key_000000"
+os.environ["LLM_PROVIDER"] = "groq"
+os.environ["ENVIRONMENT"] = "development"
+os.environ["ANONYMIZED_TELEMETRY"] = "False"
+os.environ["HF_HUB_OFFLINE"] = "1"
+
+import re
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.embeddings import DeterministicFakeEmbedding
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from pydantic import Field
+
+from app.rag import prompts
+
+
+class ScriptedChatModel(BaseChatModel):
+    """Fake chat model. Routes each call by its system prompt and records every call."""
+
+    answers: list[str] = Field(default_factory=list)
+    condensed: list[str] = Field(default_factory=list)
+    summary: str = (
+        '{"summary": "A short test summary.", '
+        '"questions": ["What is it?", "Who wrote it?", "Why does it matter?"]}'
+    )
+    fail_with: Exception | None = None
+    calls: list[dict] = Field(default_factory=list)
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted-test-model"
+
+    def _kind(self, messages: list[BaseMessage]) -> str:
+        system = str(messages[0].content) if messages else ""
+        if system.startswith(prompts.CONDENSE_SYSTEM[:40]):
+            return "condense"
+        if system.startswith(prompts.SUMMARY_SYSTEM[:40]):
+            return "summary"
+        return "answer"
+
+    def _reply(self, messages: list[BaseMessage]) -> str:
+        kind = self._kind(messages)
+        self.calls.append({"kind": kind, "messages": messages})
+        if self.fail_with is not None and kind != "summary":
+            raise self.fail_with
+        if kind == "condense":
+            return self.condensed.pop(0) if self.condensed else "standalone question"
+        if kind == "summary":
+            return self.summary
+        return self.answers.pop(0) if self.answers else "Default answer [1]."
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        text = self._reply(messages)
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text))])
+
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> Iterator[ChatGenerationChunk]:
+        text = self._reply(messages)
+        for piece in re.split(r"(\s+)", text):
+            if piece:
+                yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
+
+    def calls_of(self, kind: str) -> list[dict]:
+        return [c for c in self.calls if c["kind"] == kind]
+
+
+@pytest.fixture
+def fake_llm() -> ScriptedChatModel:
+    return ScriptedChatModel()
+
+
+@pytest.fixture
+def app_env(tmp_path, monkeypatch, fake_llm):
+    """Point the app at a temp data folder and swap in fake embeddings and LLM."""
+    from app import limiter as limiter_mod
+    from app.config import settings
+    from app.rag import embeddings, llm, vectorstore
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    fake_embeddings = DeterministicFakeEmbedding(size=64)
+    monkeypatch.setattr(embeddings, "get_embeddings", lambda: fake_embeddings)
+    vectorstore.reset()
+
+    def _fake_get_chat_model(provider: str | None = None) -> BaseChatModel:
+        llm.ensure_available(provider)
+        return fake_llm
+
+    monkeypatch.setattr(llm, "get_chat_model", _fake_get_chat_model)
+    monkeypatch.setattr(
+        llm, "ollama_status", lambda: (False, "Ollama isn't running at http://localhost:11434")
+    )
+    limiter_mod.limiter.enabled = False
+    yield settings
+    limiter_mod.limiter.enabled = True
+    vectorstore.reset()
+
+
+@pytest.fixture
+def client(app_env) -> Iterator[TestClient]:
+    from app.main import create_app
+
+    with TestClient(create_app()) as c:
+        yield c
+
+
+@pytest.fixture
+def workspace_id(client) -> str:
+    return client.get("/api/workspaces").json()["workspaces"][0]["id"]
+
+
+@pytest.fixture
+def upload(client) -> Callable[..., dict]:
+    def _upload(
+        workspace: str, name: str, data: bytes, content_type: str = "application/octet-stream"
+    ) -> Any:
+        return client.post(
+            f"/api/workspaces/{workspace}/documents",
+            files={"file": (name, data, content_type)},
+        )
+
+    return _upload
+
+
+def parse_sse(body: str) -> list[dict]:
+    """Split a text/event-stream body into [{'event': ..., 'data': {...}}]."""
+    import json
+
+    events = []
+    for block in body.strip().split("\n\n"):
+        event, data = "message", ""
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event = line[6:].strip()
+            elif line.startswith("data:"):
+                data += line[5:].strip()
+        if data:
+            events.append({"event": event, "data": json.loads(data)})
+    return events

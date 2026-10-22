@@ -1,0 +1,71 @@
+"""Conversation endpoints, including the streaming chat endpoint."""
+
+from fastapi import APIRouter, Request, Response, status
+from fastapi.responses import StreamingResponse
+
+from app.config import settings
+from app.limiter import limiter
+from app.models.schemas import (
+    ConversationIn,
+    ConversationList,
+    ConversationOut,
+    ConversationRename,
+    MessageIn,
+    MessageList,
+)
+from app.routes.deps import ConversationId, WorkspaceId
+from app.services import chat, conversations
+
+router = APIRouter()
+
+
+@router.get("/workspaces/{workspace_id}/conversations", response_model=ConversationList)
+def list_conversations(workspace_id: WorkspaceId) -> ConversationList:
+    return ConversationList(conversations=conversations.list_conversations(workspace_id))
+
+
+@router.post(
+    "/workspaces/{workspace_id}/conversations",
+    response_model=ConversationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_conversation(workspace_id: WorkspaceId, body: ConversationIn) -> ConversationOut:
+    return ConversationOut(**conversations.create_conversation(workspace_id, body.title))
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+def rename_conversation(conversation_id: ConversationId, body: ConversationRename) -> ConversationOut:
+    return ConversationOut(**conversations.rename_conversation(conversation_id, body.title))
+
+
+@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_conversation(conversation_id: ConversationId) -> Response:
+    conversations.delete_conversation(conversation_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=MessageList)
+def get_messages(conversation_id: ConversationId) -> MessageList:
+    return MessageList(messages=conversations.get_messages(conversation_id))
+
+
+@router.post("/conversations/{conversation_id}/messages")
+@limiter.limit(f"{settings.rate_limit_per_minute}/minute")
+def send_message(request: Request, conversation_id: ConversationId, body: MessageIn) -> StreamingResponse:
+    """Ask a question. Responds with a text/event-stream of sources, tokens and a final event."""
+    turn = chat.prepare(conversation_id, body.query, body.document_ids)
+    return StreamingResponse(
+        chat.stream(turn),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/conversations/{conversation_id}/export")
+def export_conversation(conversation_id: ConversationId) -> Response:
+    text, filename = conversations.export_markdown(conversation_id)
+    return Response(
+        content=text,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

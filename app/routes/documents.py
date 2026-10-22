@@ -1,0 +1,114 @@
+"""Document endpoints: upload, add from URL, list, view, delete."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, File, Path, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse
+
+from app.config import settings
+from app.errors import PayloadTooLargeError
+from app.limiter import limiter
+from app.models.schemas import ChunkOut, DocumentList, DocumentOut, UrlIn
+from app.routes.deps import DocumentIdPath, WorkspaceId
+from app.services import documents, summaries
+
+router = APIRouter()
+
+PageNumber = Annotated[int, Path(ge=1, le=100000)]
+ChunkIndex = Annotated[int, Path(ge=0, le=1000000)]
+_READ_BLOCK = 1024 * 1024
+
+
+def _read_limited(file: UploadFile) -> bytes:
+    """Read an upload without ever holding more than the size limit in memory."""
+    buf = bytearray()
+    while block := file.file.read(_READ_BLOCK):
+        buf += block
+        if len(buf) > settings.max_upload_bytes:
+            raise PayloadTooLargeError(f"File exceeds the {settings.max_upload_size_mb} MB limit")
+    return bytes(buf)
+
+
+def _queue_summary(background: BackgroundTasks, doc: dict) -> None:
+    if doc["summary_status"] == "pending":
+        background.add_task(summaries.summarize_document, doc["id"])
+
+
+@router.get("/workspaces/{workspace_id}/documents", response_model=DocumentList)
+def list_documents(workspace_id: WorkspaceId) -> DocumentList:
+    return DocumentList(documents=documents.list_documents(workspace_id))
+
+
+@router.post(
+    "/workspaces/{workspace_id}/documents",
+    response_model=DocumentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("60/minute")
+def upload_document(
+    request: Request,
+    workspace_id: WorkspaceId,
+    background: BackgroundTasks,
+    file: UploadFile = File(...),
+) -> DocumentOut:
+    data = _read_limited(file)
+    doc = documents.add_upload(workspace_id, file.filename or "document", data)
+    _queue_summary(background, doc)
+    return DocumentOut(**doc)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/documents/url",
+    response_model=DocumentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("30/minute")
+def add_url(
+    request: Request,
+    workspace_id: WorkspaceId,
+    body: UrlIn,
+    background: BackgroundTasks,
+) -> DocumentOut:
+    doc = documents.add_url(workspace_id, body.url)
+    _queue_summary(background, doc)
+    return DocumentOut(**doc)
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(document_id: DocumentIdPath) -> Response:
+    documents.delete_document(document_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/documents/{document_id}/summary", response_model=DocumentOut)
+@limiter.limit("20/minute")
+def regenerate_summary(request: Request, document_id: DocumentIdPath) -> DocumentOut:
+    documents.get_document(document_id)
+    return DocumentOut(**summaries.summarize_document(document_id))
+
+
+@router.get("/documents/{document_id}/file")
+def get_file(document_id: DocumentIdPath) -> FileResponse:
+    path, media_type, filename = documents.file_for_download(document_id)
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=filename,
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/documents/{document_id}/pages/{page}/image")
+def get_page_image(document_id: DocumentIdPath, page: PageNumber) -> Response:
+    png = documents.page_image(document_id, page)
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get("/documents/{document_id}/chunks/{index}", response_model=ChunkOut)
+def get_chunk(document_id: DocumentIdPath, index: ChunkIndex) -> ChunkOut:
+    return ChunkOut(**documents.chunk_detail(document_id, index))

@@ -1,3 +1,4 @@
+# Web server
 fastapi==0.115.5
 uvicorn[standard]==0.32.1
 python-multipart==0.0.18
@@ -5,16 +6,20 @@ pydantic==2.10.3
 pydantic-settings==2.7.0
 python-dotenv==1.0.1
 slowapi==0.1.9
+httpx==0.28.1
 
-# RAG stack
-langchain==0.3.13
-langchain-community==0.3.13
+# RAG stack (LangChain breaks its API often, so every package is pinned)
+langchain-core==0.3.63
+langchain-text-splitters==0.3.8
 langchain-groq==0.2.2
+langchain-ollama==0.2.3
 langchain-huggingface==0.1.2
 langchain-chroma==0.1.4
 chromadb==0.5.23
 sentence-transformers==3.3.1
-pypdf==5.1.0
+groq==0.37.1
 
-# Security
-python-magic==0.4.27
+# Document handling
+pypdfium2==5.14.0
+docx2txt==0.9
+pillow==13.0.0

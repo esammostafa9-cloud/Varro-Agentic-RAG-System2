@@ -1,4 +1,5 @@
 """Local embeddings — runs on CPU, no API, no rate limits."""
+
 from functools import lru_cache
 
 from langchain_huggingface import HuggingFaceEmbeddings
