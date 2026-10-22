@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Sentinel RAG — secure retrieval-augmented Q&A over your documents">
+<title>Sentinel RAG · Document Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Inter+Tight:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+
+<div class="grain"></div>
+
+<header class="masthead">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2 4 6v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V6z"/>
+        <path d="m9 12 2 2 4-4"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>Sentinel<span class="brand-accent">·</span>RAG</h1>
+      <p class="kicker">Document Intelligence Engine</p>
+    </div>
+  </div>
+  <div class="meta">
+    <span class="dot" id="status-dot"></span>
+    <span class="status-text" id="status-text">Connecting…</span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <aside class="panel kb-panel">
+    <div class="panel-head">
+      <h2 class="panel-title"><em>Knowledge</em> Base</h2>
+      <span class="badge" id="doc-count">0 documents</span>
+    </div>
+
+    <label for="file-input" class="dropzone" id="dropzone">
+      <div class="dropzone-inner">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <p class="dropzone-headline">Drop a PDF here</p>
+        <p class="dropzone-sub">or click to browse · max 20 MB</p>
+      </div>
+      <input type="file" id="file-input" accept="application/pdf,.pdf" hidden>
+    </label>
+
+    <div class="upload-progress hidden" id="upload-progress">
+      <div class="upload-meta">
+        <span id="upload-name">document.pdf</span>
+        <span id="upload-stage">processing…</span>
+      </div>
+      <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+    </div>
+
+    <div class="doc-list" id="doc-list"></div>
+
+    <div class="footnote">
+      <p>Files are validated, embedded locally, then deleted from disk. Only vector representations remain.</p>
+    </div>
+  </aside>
+
+  <section class="panel chat-panel">
+    <div class="panel-head">
+      <h2 class="panel-title"><em>Inquiry</em></h2>
+      <button class="ghost-btn" id="reset-btn" type="button" title="Clear conversation">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>
+        </svg>
+        Reset
+      </button>
+    </div>
+
+    <div class="chat-scroll" id="chat-scroll">
+      <div class="welcome" id="welcome">
+        <p class="welcome-eyebrow">Begin</p>
+        <h3 class="welcome-title">Ask anything of your <em>documents</em>.</h3>
+        <p class="welcome-body">Upload one or more PDFs, then pose questions in natural language. Answers are grounded strictly in retrieved passages, with sources cited.</p>
+        <div class="examples">
+          <button class="example-chip" type="button">Summarize the key findings.</button>
+          <button class="example-chip" type="button">What methodology was used?</button>
+          <button class="example-chip" type="button">List all limitations mentioned.</button>
+        </div>
+      </div>
+    </div>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea
+        id="query-input"
+        placeholder="Pose a question…"
+        rows="1"
+        maxlength="2000"
+        required></textarea>
+      <button class="send-btn" type="submit" id="send-btn" disabled>
+        <span class="send-label">Send</span>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+          <polyline points="12 5 19 12 12 19"/>
+        </svg>
+      </button>
+    </form>
+  </section>
+
+</main>
+
+<footer class="colophon">
+  <span>Sentinel RAG</span>
+  <span class="sep">·</span>
+  <span>Llama 3.3 70B via Groq</span>
+  <span class="sep">·</span>
+  <span>BGE-Small embeddings</span>
+  <span class="sep">·</span>
+  <span>Chroma vector store</span>
+</footer>
+
+<template id="msg-user-tpl">
+  <article class="msg msg-user">
+    <div class="msg-role">You</div>
+    <div class="msg-body"></div>
+  </article>
+</template>
+
+<template id="msg-assistant-tpl">
+  <article class="msg msg-assistant">
+    <div class="msg-role">Sentinel</div>
+    <div class="msg-body"></div>
+    <details class="sources hidden">
+      <summary>
+        <span class="sources-label">Sources</span>
+        <span class="sources-count">0</span>
+      </summary>
+      <div class="sources-list"></div>
+    </details>
+  </article>
+</template>
+
+<template id="msg-thinking-tpl">
+  <article class="msg msg-assistant msg-thinking">
+    <div class="msg-role">Sentinel</div>
+    <div class="msg-body">
+      <span class="thinking-dots"><span></span><span></span><span></span></span>
+    </div>
+  </article>
+</template>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
