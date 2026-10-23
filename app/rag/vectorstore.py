@@ -106,6 +106,15 @@ def get_chunk(document_id: str, index: int) -> Document | None:
     return Document(page_content=result["documents"][0], metadata=result["metadatas"][0])
 
 
+def workspace_chunks(workspace_id: str) -> list[Document]:
+    """Every chunk in one workspace (used to build the keyword index)."""
+    result = get_store().get(where={"workspace_id": workspace_id}, include=["documents", "metadatas"])
+    return [
+        Document(page_content=text, metadata=meta)
+        for text, meta in zip(result["documents"], result["metadatas"], strict=True)
+    ]
+
+
 def document_chunks(document_id: str, limit: int | None = None) -> list[Document]:
     """All chunks of one document, in reading order."""
     result = get_store().get(where={"document_id": document_id}, include=["documents", "metadatas"])

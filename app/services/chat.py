@@ -17,7 +17,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 
 from app.config import settings
 from app.errors import ValidationError
-from app.rag import llm, prompts, vectorstore
+from app.rag import llm, prompts, retrieval
 from app.security import clean_query
 from app.services import conversations, documents
 
@@ -84,9 +84,9 @@ def prepare(conversation_id: str, query: str, document_ids: list[str] | None) ->
             # Retrieval still works with the raw question; the answer call will surface real errors.
             logger.warning("Could not rewrite follow-up question (%s)", type(exc).__name__)
 
-    hits = vectorstore.search(search_query, workspace_id, document_ids or None, settings.retrieval_k)
+    hits = retrieval.retrieve(search_query, workspace_id, document_ids or None, settings.retrieval_k)
     passages = []
-    for doc, _score in hits:
+    for doc in hits:
         meta = doc.metadata
         passages.append(
             Passage(

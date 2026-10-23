@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 LLMProvider = Literal["groq", "ollama"]
+RetrievalMode = Literal["hybrid", "dense", "keyword"]
 
 # Values copied from .env.example that mean "not filled in yet".
 _PLACEHOLDER_KEYS = {"", "your_groq_api_key_here", "changeme"}
@@ -50,6 +51,8 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=1000, ge=200, le=4000)
     chunk_overlap: int = Field(default=150, ge=0, le=1000)
     retrieval_k: int = Field(default=4, ge=1, le=12)
+    # hybrid = semantic + keyword (BM25) merged with reciprocal rank fusion
+    retrieval_mode: RetrievalMode = "hybrid"
     history_turns: int = Field(default=5, ge=0, le=20)
 
     # Storage. DATA_DIR lets you keep data outside a synced folder such as OneDrive.

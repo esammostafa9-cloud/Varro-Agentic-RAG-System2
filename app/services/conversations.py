@@ -5,7 +5,7 @@ import re
 from datetime import UTC, datetime
 
 from app import db
-from app.errors import NotFoundError
+from app.errors import NotFoundError, ValidationError
 from app.services import workspaces
 
 DEFAULT_TITLE = "New conversation"
@@ -70,7 +70,7 @@ def get_messages(conversation_id: str) -> list[dict]:
     get_conversation(conversation_id)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content, sources, created_at FROM messages "
+            "SELECT id, role, content, sources, feedback, created_at FROM messages "
             "WHERE conversation_id = ? ORDER BY id",
             (conversation_id,),
         ).fetchall()
@@ -80,6 +80,18 @@ def get_messages(conversation_id: str) -> list[dict]:
         d["sources"] = json.loads(d["sources"]) if d["sources"] else []
         out.append(d)
     return out
+
+
+def set_feedback(message_id: int, rating: str | None) -> dict:
+    """Record thumbs up/down (or clear it) on an answer."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT role FROM messages WHERE id = ?", (message_id,)).fetchone()
+        if row is None:
+            raise NotFoundError("Message not found")
+        if row["role"] != "assistant":
+            raise ValidationError("Only answers can be rated")
+        conn.execute("UPDATE messages SET feedback = ? WHERE id = ?", (rating, message_id))
+    return {"message_id": message_id, "rating": rating}
 
 
 def recent_history(conversation_id: str, turns: int) -> list[tuple[str, str]]:

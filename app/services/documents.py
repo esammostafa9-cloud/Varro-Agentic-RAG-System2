@@ -7,7 +7,7 @@ from pathlib import Path
 from app import db
 from app.config import settings
 from app.errors import NotFoundError, ValidationError
-from app.rag import ingestion, llm, pdf, vectorstore, web
+from app.rag import ingestion, keyword, llm, pdf, vectorstore, web
 from app.security import detect_kind, sanitize_filename
 from app.services import workspaces
 
@@ -147,6 +147,7 @@ def _ingest(*, workspace_id: str, kind: str, display_name: str, data: bytes, sou
     except BaseException:
         _cleanup(document_id, storage_name)
         raise
+    keyword.invalidate(workspace_id)
     logger.info("Indexed document %s (%s, %d chunks)", document_id, kind, len(chunks))
     return get_document(document_id)
 
@@ -165,6 +166,7 @@ def _cleanup(document_id: str, storage_name: str) -> None:
 def delete_document(document_id: str) -> None:
     row = _get_row(document_id)
     vectorstore.delete_document(document_id)
+    keyword.invalidate(row["workspace_id"])
     with db.connect() as conn:
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
     try:

@@ -1,6 +1,8 @@
 """Conversation endpoints, including the streaming chat endpoint."""
 
-from fastapi import APIRouter, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.config import settings
@@ -10,6 +12,8 @@ from app.models.schemas import (
     ConversationList,
     ConversationOut,
     ConversationRename,
+    FeedbackIn,
+    FeedbackOut,
     MessageIn,
     MessageList,
 )
@@ -17,6 +21,8 @@ from app.routes.deps import ConversationId, WorkspaceId
 from app.services import chat, conversations
 
 router = APIRouter()
+
+MessageId = Annotated[int, Path(ge=1, le=2**53, description="Message id")]
 
 
 @router.get("/workspaces/{workspace_id}/conversations", response_model=ConversationList)
@@ -59,6 +65,13 @@ def send_message(request: Request, conversation_id: ConversationId, body: Messag
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.put("/messages/{message_id}/feedback", response_model=FeedbackOut)
+@limiter.limit("60/minute")
+def rate_answer(request: Request, message_id: MessageId, body: FeedbackIn) -> FeedbackOut:
+    """Thumbs up or down on an answer; null clears it."""
+    return FeedbackOut(**conversations.set_feedback(message_id, body.rating))
 
 
 @router.get("/conversations/{conversation_id}/export")

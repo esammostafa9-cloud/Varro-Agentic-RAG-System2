@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS messages (
     role             TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
     content          TEXT NOT NULL,
     sources          TEXT,
+    feedback         TEXT CHECK (feedback IN ('up', 'down')),
     created_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
@@ -91,9 +92,17 @@ def init_db() -> None:
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        _migrate(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring databases created by earlier versions up to the current schema."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
+    if "feedback" not in columns:
+        conn.execute("ALTER TABLE messages ADD COLUMN feedback TEXT CHECK (feedback IN ('up', 'down'))")
 
 
 def get_setting(key: str) -> str | None:

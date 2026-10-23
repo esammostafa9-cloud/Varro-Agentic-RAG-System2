@@ -145,11 +145,21 @@ class MessageOut(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     sources: list[SourceOut]
+    feedback: Literal["up", "down"] | None = None
     created_at: str
 
 
 class MessageList(BaseModel):
     messages: list[MessageOut]
+
+
+class FeedbackIn(BaseModel):
+    rating: Literal["up", "down"] | None
+
+
+class FeedbackOut(BaseModel):
+    message_id: int
+    rating: Literal["up", "down"] | None
 
 
 class MessageIn(BaseModel):

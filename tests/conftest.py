@@ -98,12 +98,13 @@ def app_env(tmp_path, monkeypatch, fake_llm):
     """Point the app at a temp data folder and swap in fake embeddings and LLM."""
     from app import limiter as limiter_mod
     from app.config import settings
-    from app.rag import embeddings, llm, vectorstore
+    from app.rag import embeddings, keyword, llm, vectorstore
 
     monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
     fake_embeddings = DeterministicFakeEmbedding(size=64)
     monkeypatch.setattr(embeddings, "get_embeddings", lambda: fake_embeddings)
     vectorstore.reset()
+    keyword.invalidate()
 
     def _fake_get_chat_model(provider: str | None = None) -> BaseChatModel:
         llm.ensure_available(provider)
