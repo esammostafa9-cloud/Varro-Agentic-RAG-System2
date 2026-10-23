@@ -108,3 +108,13 @@ class TestConfig:
         s = Settings(groq_api_key="gsk_supersecretvalue123", _env_file=None)
         assert "supersecret" not in repr(s)
         assert "supersecret" not in str(s.model_dump())
+
+
+class TestPrivacy:
+    def test_vector_store_telemetry_is_disabled(self, app_env, monkeypatch):
+        """Chroma must never send usage telemetry, even if the environment turns it on."""
+        from app.rag import vectorstore
+
+        monkeypatch.setenv("ANONYMIZED_TELEMETRY", "True")
+        vectorstore.reset()
+        assert vectorstore.get_store()._client.get_settings().anonymized_telemetry is False

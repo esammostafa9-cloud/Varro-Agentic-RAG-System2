@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # Language model
     llm_provider: LLMProvider = "groq"
     groq_api_key: SecretStr | None = None
-    llm_model: str = "llama-3.3-70b-versatile"
+    llm_model: str = "openai/gpt-oss-120b"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
     llm_temperature: float = Field(default=0.2, ge=0.0, le=1.0)

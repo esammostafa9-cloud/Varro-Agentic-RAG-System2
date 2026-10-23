@@ -1,12 +1,10 @@
 """Persistent Chroma vector store. One collection; chunks are scoped by workspace and document."""
 
-import os
-
-os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
-
+import logging
 from collections.abc import Sequence
 from functools import lru_cache
 
+from chromadb.config import Settings as ChromaSettings
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
@@ -16,6 +14,10 @@ from app.rag import embeddings
 COLLECTION_NAME = "sentinel_chunks"
 NO_PAGE = 0  # Chroma metadata cannot hold None; 0 means "this source has no pages".
 
+# With telemetry off, Chroma still calls its analytics client, which errors harmlessly on the
+# installed posthog version. Nothing is sent; this only keeps that noise out of the logs.
+logging.getLogger("chromadb.telemetry.product.posthog").setLevel(logging.CRITICAL)
+
 
 @lru_cache(maxsize=4)
 def _open(persist_directory: str) -> Chroma:
@@ -24,6 +26,13 @@ def _open(persist_directory: str) -> Chroma:
         embedding_function=embeddings.get_embeddings(),
         persist_directory=persist_directory,
         collection_metadata={"hnsw:space": "cosine"},
+        # Set explicitly so no environment variable can turn usage telemetry back on. Passing
+        # settings means persistence must be spelled out too, or Chroma falls back to memory.
+        client_settings=ChromaSettings(
+            anonymized_telemetry=False,
+            is_persistent=True,
+            persist_directory=persist_directory,
+        ),
     )
 
 

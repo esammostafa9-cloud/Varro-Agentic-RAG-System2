@@ -2,7 +2,7 @@
 
 Local-first question answering over your own documents. Add PDFs, Word files, notes or web pages, ask questions in plain language, and get answers where every claim cites the passage it came from. Click a citation and the original page opens with that passage highlighted.
 
-Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come from Llama 3.3 70B on Groq, or from any model running on your own machine through Ollama.
+Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come from GPT-OSS 120B on Groq, or from any model running on your own machine through Ollama.
 
 ## Features
 
@@ -82,7 +82,7 @@ All settings are environment variables (or entries in `.env`).
 |---|---|---|
 | `GROQ_API_KEY` | none | Key for Groq. Required only when using Groq. |
 | `LLM_PROVIDER` | `groq` | Starting provider: `groq` or `ollama`. Can be switched in the UI. |
-| `LLM_MODEL` | `llama-3.3-70b-versatile` | Groq model. |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | Groq model (`openai/gpt-oss-20b` is faster). Check [Groq's model list](https://console.groq.com/docs/models) if it changes. |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running. |
 | `OLLAMA_MODEL` | `llama3.1:8b` | Ollama model. |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model. |
@@ -136,7 +136,7 @@ The chat endpoint streams `sources`, then `token` events, then `done` (or `error
 pip install -r requirements-dev.txt
 pytest --cov
 ruff check . && ruff format --check .
-node --test tests/js/markdown.test.mjs
+node --test tests/js/markdown.test.mjs tests/js/background.test.mjs
 ```
 
 Tests use a temporary data folder, fake embeddings and a scripted chat model, so they need no network access and no API key.

@@ -207,3 +207,12 @@ class TestUrlIngestion:
             json={"url": "http://127.0.0.1:8000/api/health"},
         )
         assert resp.status_code == 400
+
+
+class TestPersistence:
+    def test_index_survives_a_restart(self, client, workspace_id, upload, app_env):
+        """Chunks must be written to disk, not kept in memory."""
+        doc = upload(workspace_id, "notes.txt", b"Persistent notes about retrieval.").json()
+        vectorstore.reset()  # drop the open store, as a process restart would
+        assert len(vectorstore.document_chunks(doc["id"])) == doc["chunk_count"]
+        assert any(app_env.chroma_dir.iterdir()), "nothing was written to the Chroma folder"

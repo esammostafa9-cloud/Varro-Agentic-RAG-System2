@@ -1,5 +1,6 @@
 /* Sentinel RAG: application controller. */
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
+import { createBackground } from './background.js';
 import { renderMarkdown } from './markdown.js';
 import { createViewer } from './viewer.js';
 
@@ -81,6 +82,9 @@ function svgIcon(path, size = 14) {
 }
 const ICON_TRASH = 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6';
 const ICON_CHEVRON = 'm6 9 6 6 6-6';
+const ICON_CHAT = 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z';
+const ICON_COPY = 'M9 9h10v10H9zM5 15V5h10';
+const ICON_SHIELD = 'M12 3 5 6.2v5c0 4.3 3 7.9 7 8.8 4-.9 7-4.5 7-8.8v-5z';
 
 function toast(message, kind = '') {
   const node = el('div', { class: `toast ${kind}`.trim(), role: kind === 'error' ? 'alert' : 'status', text: message });
@@ -193,7 +197,8 @@ function renderModels() {
   }
   const active = m.providers.find((p) => p.id === m.active);
   dot.className = `dot ${active && active.available ? 'live' : 'warn'}`;
-  label.textContent = active ? `${active.label.split(' ')[0]} · ${active.model}` : 'No model';
+  label.textContent = active ? active.model.split('/').pop() : 'No model';
+  $('model-btn').title = active ? `${active.label}: ${active.model}` : 'Choose a model';
   if (active && !active.available) {
     banner.hidden = false;
     banner.textContent = `Questions can't be answered yet: ${active.reason}`;
@@ -244,6 +249,14 @@ function renderWorkspaces() {
   const select = $('workspace-select');
   select.replaceChildren(...state.workspaces.map((w) => el('option', { value: w.id, text: w.name })));
   select.value = state.workspaceId || '';
+  syncWorkspaceLabels();
+}
+
+function syncWorkspaceLabels() {
+  const ws = state.workspaces.find((w) => w.id === state.workspaceId);
+  const name = ws ? ws.name : 'Workspace';
+  $('crumb-workspace').textContent = name;
+  $('ws-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'W';
 }
 
 async function loadWorkspaces(preferId) {
@@ -261,6 +274,7 @@ async function selectWorkspace(id) {
   state.workspaceId = id;
   store.set('workspace', id);
   $('workspace-select').value = id;
+  syncWorkspaceLabels();
   try {
     state.excluded = new Set(JSON.parse(store.get(`excluded.${id}`) || '[]'));
   } catch {
@@ -414,7 +428,7 @@ function renderDocuments() {
 
     item.appendChild(el('div', { class: 'doc-row' },
       check,
-      el('span', { class: 'doc-kind', text: KIND_LABEL[doc.kind] || doc.kind }),
+      el('span', { class: `doc-kind kind-${doc.kind}`, text: KIND_LABEL[doc.kind] || doc.kind }),
       el('div', { class: 'doc-info' },
         el('span', { class: 'doc-name', title: doc.filename, text: doc.filename }),
         docMeta(doc)),
@@ -456,6 +470,43 @@ function renderScope() {
     ? `Searching all ${total} documents`
     : `Searching ${included} of ${total} documents`;
   $('scope-all').hidden = included === total;
+
+  const chip = $('scope-chip');
+  let label = 'No documents yet';
+  if (total === 1) label = included ? '1 document' : 'No document selected';
+  else if (total > 1) label = included === total ? `All ${total} documents` : `${included} of ${total} documents`;
+  $('scope-chip-label').textContent = label;
+  chip.classList.toggle('partial', total > 0 && included < total);
+}
+
+/** Show the library so the user can tick or untick documents. */
+function revealLibrary() {
+  setSection('library', true);
+  if (window.matchMedia('(max-width: 820px)').matches) {
+    $('sidebar').classList.add('open');
+    $('sidebar-toggle').setAttribute('aria-expanded', 'true');
+  }
+  $('library-section').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const first = document.querySelector('#doc-list .doc-check');
+  (first || $('dropzone')).focus({ preventScroll: true });
+}
+
+/* ---------- Collapsible sidebar sections ---------- */
+
+function setSection(name, open) {
+  const toggle = document.querySelector(`.section-toggle[data-section="${name}"]`);
+  if (!toggle) return;
+  toggle.setAttribute('aria-expanded', String(open));
+  $(toggle.getAttribute('aria-controls')).hidden = !open;
+  store.set(`section.${name}`, open ? null : 'closed');
+}
+
+function setupSections() {
+  document.querySelectorAll('.section-toggle').forEach((toggle) => {
+    const name = toggle.dataset.section;
+    setSection(name, store.get(`section.${name}`) !== 'closed');
+    toggle.addEventListener('click', () => setSection(name, toggle.getAttribute('aria-expanded') !== 'true'));
+  });
 }
 
 async function removeDocument(doc) {
@@ -581,19 +632,46 @@ function renderConversations() {
     list.replaceChildren(el('li', { class: 'empty-note', text: 'No saved conversations yet.' }));
     return;
   }
-  list.replaceChildren(...state.conversations.map((c) => el('li', { class: `conv-item${c.id === state.conversationId ? ' active' : ''}` },
-    el('button', {
-      type: 'button',
-      class: 'conv-open',
-      'aria-current': c.id === state.conversationId ? 'true' : null,
-      onclick: () => { openConversation(c.id); closeSidebar(); },
-    }, el('span', { class: 'conv-title', text: c.title }), el('span', { class: 'conv-time', text: timeAgo(c.updated_at) })),
-    el('button', {
-      type: 'button',
-      class: 'icon-btn',
-      'aria-label': `Delete conversation ${c.title}`,
-      onclick: () => removeConversation(c),
-    }, svgIcon(ICON_TRASH)))));
+  const items = [];
+  let lastGroup = null;
+  for (const c of state.conversations) {
+    const group = dateGroup(c.updated_at);
+    if (group !== lastGroup) {
+      items.push(el('li', { class: 'conv-group', role: 'presentation', text: group }));
+      lastGroup = group;
+    }
+    items.push(el('li', { class: `conv-item${c.id === state.conversationId ? ' active' : ''}` },
+      el('button', {
+        type: 'button',
+        class: 'conv-open',
+        title: `${c.title} (${timeAgo(c.updated_at)})`,
+        'aria-current': c.id === state.conversationId ? 'true' : null,
+        onclick: () => { openConversation(c.id); closeSidebar(); },
+      }, svgIcon(ICON_CHAT), el('span', { class: 'conv-title', text: c.title })),
+      el('button', {
+        type: 'button',
+        class: 'icon-btn',
+        'aria-label': `Delete conversation ${c.title}`,
+        onclick: () => removeConversation(c),
+      }, svgIcon(ICON_TRASH))));
+  }
+  list.replaceChildren(...items);
+}
+
+/** Today / Yesterday / Previous 7 days / Previous 30 days / Older, in local time. */
+function dateGroup(iso) {
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return 'Older';
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const thenDay = new Date(then);
+  thenDay.setHours(0, 0, 0, 0);
+  const days = Math.round((startOfToday - thenDay) / 86400000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return 'Previous 7 days';
+  if (days < 30) return 'Previous 30 days';
+  return 'Older';
 }
 
 async function refreshConversations() {
@@ -714,6 +792,7 @@ function sourceCard(source, cited) {
   },
   el('span', { class: 'source-head' },
     el('span', { class: 'source-n', text: String(source.n) }),
+    el('span', { class: `doc-kind kind-${source.kind}`, text: KIND_LABEL[source.kind] || 'DOC' }),
     el('span', { class: 'source-file', text: source.filename }),
     source.page ? el('span', { class: 'source-page', text: `p. ${source.page}` }) : null),
   el('span', { class: 'source-snippet', text: source.snippet }));
@@ -721,9 +800,16 @@ function sourceCard(source, cited) {
 
 function assistantMessage() {
   const body = el('div', { class: 'msg-body' });
-  const sourcesEl = el('div', { class: 'sources', hidden: true });
+  const sourcesEl = el('div', { class: 'sources' });
+  const sourcesCount = el('span', { class: 'count' });
+  const sourcesBlock = el('div', { class: 'sources-block', hidden: true },
+    el('div', { class: 'sources-head' }, el('span', { text: 'Sources' }), sourcesCount),
+    sourcesEl);
   const tools = el('div', { class: 'msg-tools', hidden: true });
-  const root = el('article', { class: 'msg msg-assistant' }, el('div', { class: 'msg-role', text: 'Sentinel' }), body, sourcesEl, tools);
+  const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, svgIcon(ICON_SHIELD, 13));
+  const root = el('article', { class: 'msg msg-assistant' },
+    el('div', { class: 'msg-head' }, avatar, el('span', { text: 'Sentinel' })),
+    body, sourcesBlock, tools);
   $('messages').appendChild(root);
   let text = '';
   let sources = [];
@@ -731,11 +817,14 @@ function assistantMessage() {
 
   const renderSources = (cited) => {
     sourcesEl.replaceChildren(...sources.map((s) => sourceCard(s, cited ? cited.has(s.n) : true)));
-    sourcesEl.hidden = !sources.length;
+    sourcesBlock.hidden = !sources.length;
+    sourcesCount.textContent = cited && cited.size
+      ? `\u00b7 ${cited.size} cited of ${sources.length}`
+      : `\u00b7 ${sources.length} found`;
   };
   const addCopy = () => {
     tools.replaceChildren(el('button', {
-      type: 'button', class: 'ghost-btn', text: 'Copy',
+      type: 'button', class: 'ghost-btn', 'aria-label': 'Copy answer',
       onclick: async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -744,7 +833,7 @@ function assistantMessage() {
           toast('Copy failed. Select the text instead.', 'error');
         }
       },
-    }));
+    }, svgIcon(ICON_COPY), 'Copy'));
     tools.hidden = false;
   };
 
@@ -804,13 +893,14 @@ function renderWelcome() {
   if (hasMessages) return;
   const examples = $('examples');
   const docs = state.documents;
-  const body = $('welcome-body');
-  if (!docs.length) {
-    body.textContent = 'Add PDFs, Word files, notes or web pages to the library, then ask questions in plain language. Every answer cites the passages it came from; click a citation to see it highlighted in the original.';
-    examples.replaceChildren();
-    return;
-  }
-  body.textContent = `${plural(docs.length, 'document')} ready. Ask a question, or start with one of these:`;
+  $('welcome-empty').hidden = docs.length > 0;
+  $('welcome-ready').hidden = docs.length === 0;
+  if (!docs.length) return;
+
+  const ws = state.workspaces.find((w) => w.id === state.workspaceId);
+  $('welcome-body').textContent = `${plural(docs.length, 'document')} ready in ${ws ? ws.name : 'this workspace'}. `
+    + 'Ask anything, or start with a suggestion.';
+  renderDocCards(docs);
   const suggestions = [];
   const seen = new Set();
   const ready = docs.filter((d) => d.questions && d.questions.length);
@@ -829,9 +919,29 @@ function renderWelcome() {
   })));
 }
 
+function renderDocCards(docs) {
+  const shown = docs.slice(0, 4);
+  $('welcome-docs').style.setProperty('--cols', String(shown.length === 4 ? 2 : shown.length));
+  $('welcome-docs').replaceChildren(...shown.map((d) => {
+    const parts = [];
+    if (d.page_count) parts.push(plural(d.page_count, 'page'));
+    parts.push(plural(d.chunk_count, 'passage'));
+    let summary = 'No summary yet.';
+    if (d.summary_status === 'ready' && d.summary) summary = d.summary;
+    else if (d.summary_status === 'pending') summary = 'Writing a summary\u2026';
+    return el('div', { class: 'doc-card' },
+      el('div', { class: 'doc-card-head' },
+        el('span', { class: `doc-kind kind-${d.kind}`, text: KIND_LABEL[d.kind] || d.kind }),
+        el('span', { class: 'doc-card-name', title: d.filename, text: d.filename })),
+      el('span', { class: 'doc-card-meta', text: parts.join(' \u00b7 ') }),
+      el('p', { class: 'doc-card-summary', text: summary }));
+  }));
+}
+
 /* ---------- Asking ---------- */
 
 function setStreaming(on) {
+  if (background) background.setBusy(on);
   $('send-btn').hidden = on;
   $('stop-btn').hidden = !on;
   $('chat-scroll').setAttribute('aria-busy', String(on));
@@ -1058,7 +1168,7 @@ function bindEvents() {
     $('sidebar-toggle').setAttribute('aria-expanded', String(open));
   });
   document.addEventListener('click', (e) => {
-    if ($('sidebar').classList.contains('open') && !e.target.closest('#sidebar, #sidebar-toggle, .dialog')) closeSidebar();
+    if ($('sidebar').classList.contains('open') && !e.target.closest('#sidebar, #sidebar-toggle, #scope-chip, .dialog')) closeSidebar();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -1074,8 +1184,61 @@ function bindEvents() {
   });
 }
 
+/* ---------- Animated background ---------- */
+
+let background = null;
+
+function setupBackground() {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  background = createBackground($('chat-bg'), { reducedMotion });
+  const button = $('motion-btn');
+  const apply = (on) => {
+    background.setEnabled(on);
+    button.setAttribute('aria-pressed', String(on && !reducedMotion));
+    button.title = reducedMotion
+      ? 'Background animation is off because your system asks for reduced motion'
+      : `Background animation: ${on ? 'on' : 'off'}`;
+  };
+  button.disabled = reducedMotion;
+  apply(store.get('motion') !== 'off');
+  button.addEventListener('click', () => {
+    const on = button.getAttribute('aria-pressed') !== 'true';
+    store.set('motion', on ? null : 'off');
+    apply(on);
+  });
+}
+
+/* ---------- Theme ---------- */
+
+function currentTheme() {
+  const saved = document.documentElement.getAttribute('data-theme');
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function syncThemeButton() {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  $('theme-btn').setAttribute('aria-label', `Switch to ${next} theme`);
+  $('theme-btn').title = `Switch to ${next} theme`;
+}
+
+function setupTheme() {
+  $('theme-btn').addEventListener('click', () => {
+    const next = currentTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    store.set('theme', next);
+    syncThemeButton();
+  });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeButton);
+  syncThemeButton();
+}
+
 async function init() {
+  setupTheme();
+  setupBackground();
+  setupSections();
   bindEvents();
+  $('scope-chip').addEventListener('click', revealLibrary);
   await loadModels();
   setInterval(loadModels, 30000);
   try {
