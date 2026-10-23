@@ -230,3 +230,85 @@ class TestPersistence:
         vectorstore.reset()  # drop the open store, as a process restart would
         assert len(vectorstore.document_chunks(doc["id"])) == doc["chunk_count"]
         assert any(app_env.chroma_dir.iterdir()), "nothing was written to the Chroma folder"
+
+
+class TestDuplicates:
+    def test_same_file_twice_is_refused(self, client, workspace_id, upload, app_env):
+        first = upload(workspace_id, "notes.txt", b"Retrieval augmented generation notes.")
+        assert first.status_code == 201
+        stored = sorted(p.name for p in app_env.upload_dir.iterdir())
+        chunks = vectorstore.get_store()._collection.count()
+
+        again = upload(workspace_id, "notes (copy).txt", b"Retrieval augmented generation notes.")
+        assert again.status_code == 409
+        assert "notes.txt" in again.json()["detail"] and "already" in again.json()["detail"]
+        docs = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
+        assert [d["filename"] for d in docs] == ["notes.txt"]
+        # Nothing was left behind by the refused copy.
+        assert sorted(p.name for p in app_env.upload_dir.iterdir()) == stored
+        assert vectorstore.get_store()._collection.count() == chunks
+
+    def test_same_file_in_another_workspace_is_fine(self, client, workspace_id, upload):
+        other = client.post("/api/workspaces", json={"name": "Other"}).json()["id"]
+        assert upload(workspace_id, "a.txt", b"Shared reading list.").status_code == 201
+        assert upload(other, "a.txt", b"Shared reading list.").status_code == 201
+
+    def test_parallel_copy_is_caught_by_the_database(self, workspace_id, upload, app_env, monkeypatch):
+        from app.services import documents
+
+        upload(workspace_id, "a.txt", b"Race condition notes.")
+        stored = len(list(app_env.upload_dir.iterdir()))
+        # As if both requests checked for duplicates before either had saved.
+        monkeypatch.setattr(documents, "_existing_name", lambda *args, **kwargs: None)
+        resp = upload(workspace_id, "b.txt", b"Race condition notes.")
+        assert resp.status_code == 409
+        assert len(list(app_env.upload_dir.iterdir())) == stored
+
+    def test_deleted_file_can_be_added_again(self, client, workspace_id, upload):
+        doc = upload(workspace_id, "a.txt", b"Temporary notes.").json()
+        client.delete(f"/api/documents/{doc['id']}")
+        assert upload(workspace_id, "a.txt", b"Temporary notes.").status_code == 201
+
+    def test_same_web_page_twice_is_refused_without_fetching_it(self, client, workspace_id, monkeypatch):
+        from app.rag import web
+
+        fetched = []
+
+        def fake_fetch(url):
+            fetched.append(url)
+            return web.FetchedPage(url=url, title="RAG explained", text="Retrieval augmented generation " * 3)
+
+        monkeypatch.setattr(web, "fetch_page", fake_fetch)
+        body = {"url": "https://example.com/rag"}
+        assert client.post(f"/api/workspaces/{workspace_id}/documents/url", json=body).status_code == 201
+        again = client.post(f"/api/workspaces/{workspace_id}/documents/url", json=body)
+        assert again.status_code == 409
+        assert "RAG explained" in again.json()["detail"]
+        assert fetched == ["https://example.com/rag"]
+
+    def test_existing_libraries_are_backfilled(self, app_env):
+        """Databases from before duplicate detection get hashes for their stored files."""
+        import hashlib
+        import sqlite3
+
+        from app import db
+
+        old_schema = db.SCHEMA.replace("    content_hash    TEXT,\n", "")
+        assert old_schema != db.SCHEMA
+        conn = sqlite3.connect(app_env.db_path)
+        conn.executescript(old_schema)
+        conn.execute("INSERT INTO workspaces VALUES ('w1', 'Old', '2026-01-01')")
+        for doc_id in ("d1", "d2"):  # the same bytes stored twice by an older version
+            conn.execute(
+                "INSERT INTO documents (id, workspace_id, filename, kind, storage_name, chunk_count, "
+                "size_bytes, created_at) VALUES (?, 'w1', ?, 'txt', ?, 1, 5, '2026-01-01')",
+                (doc_id, f"{doc_id}.txt", f"{doc_id}.txt"),
+            )
+            (app_env.upload_dir / f"{doc_id}.txt").write_bytes(b"hello")
+        conn.commit()
+        conn.close()
+
+        db.init_db()
+        with db.connect() as conn:
+            hashes = dict(conn.execute("SELECT id, content_hash FROM documents").fetchall())
+        assert hashes == {"d1": hashlib.sha256(b"hello").hexdigest(), "d2": None}

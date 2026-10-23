@@ -88,21 +88,55 @@ class ScriptedChatModel(BaseChatModel):
         return [c for c in self.calls if c["kind"] == kind]
 
 
+class FakeReranker:
+    """Stands in for the cross-encoder: scores a passage by how many query words it contains,
+    plus a large bonus if it contains `favour`. `fail` makes loading the model fail."""
+
+    def __init__(self) -> None:
+        self.favour: str | None = None
+        self.fail = False
+        self.calls = 0
+        self.load_attempts = 0
+
+    def load(self) -> "FakeReranker":
+        self.load_attempts += 1
+        if self.fail:
+            raise OSError("model not downloaded")
+        return self
+
+    def predict(self, pairs: list[tuple[str, str]]) -> list[float]:
+        self.calls += 1
+        scores = []
+        for query, text in pairs:
+            score = sum(word in text.lower() for word in query.lower().split())
+            if self.favour and self.favour in text:
+                score += 100
+            scores.append(float(score))
+        return scores
+
+
 @pytest.fixture
 def fake_llm() -> ScriptedChatModel:
     return ScriptedChatModel()
 
 
 @pytest.fixture
-def app_env(tmp_path, monkeypatch, fake_llm):
-    """Point the app at a temp data folder and swap in fake embeddings and LLM."""
+def fake_reranker() -> FakeReranker:
+    return FakeReranker()
+
+
+@pytest.fixture
+def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
+    """Point the app at a temp data folder and swap in fake embeddings, reranker and LLM."""
     from app import limiter as limiter_mod
     from app.config import settings
-    from app.rag import embeddings, keyword, llm, vectorstore
+    from app.rag import embeddings, keyword, llm, reranker, vectorstore
 
     monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
     fake_embeddings = DeterministicFakeEmbedding(size=64)
     monkeypatch.setattr(embeddings, "get_embeddings", lambda: fake_embeddings)
+    monkeypatch.setattr(reranker, "load_model", fake_reranker.load)
+    reranker.reset()
     vectorstore.reset()
     keyword.invalidate()
 

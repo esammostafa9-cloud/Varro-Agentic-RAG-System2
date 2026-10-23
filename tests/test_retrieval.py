@@ -157,3 +157,45 @@ class TestIndexCache:
         with pytest.raises(RuntimeError):
             documents.add_upload(workspace_id, "b.txt", b"The zephyr model is quieter.")
         assert keyword.search("zephyr", workspace_id, None, k=3) == []
+
+
+class TestReranking:
+    """The cross-encoder is replaced by a fake (conftest), so no model is downloaded."""
+
+    def _docs(self, workspace_id, upload):
+        upload(workspace_id, "fleet.txt", b"Fleet notes: bikes, stations and batteries across the city.")
+        target = upload(
+            workspace_id, "helmets.txt", b"Helmet lockers raised helmet use to 81 percent."
+        ).json()
+        upload(workspace_id, "other.txt", b"Station opening hours and staff rotas.")
+        return target
+
+    def test_reranker_puts_the_best_passage_first(self, client, workspace_id, upload, fake_reranker):
+        target = self._docs(workspace_id, upload)
+        fake_reranker.favour = "Helmet lockers"
+        hits = retrieval.retrieve("bikes and stations", workspace_id, None, k=2)
+        assert hits[0].metadata["document_id"] == target["id"]
+        assert fake_reranker.calls == 1
+
+    def test_reranking_can_be_turned_off(
+        self, client, workspace_id, upload, fake_reranker, app_env, monkeypatch
+    ):
+        self._docs(workspace_id, upload)
+        monkeypatch.setattr(app_env, "rerank", False)
+        retrieval.retrieve("bikes", workspace_id, None, k=2)
+        assert fake_reranker.calls == 0
+
+    def test_unavailable_reranker_falls_back_and_backs_off(
+        self, client, workspace_id, upload, fake_reranker, caplog
+    ):
+        from app.rag import reranker
+
+        self._docs(workspace_id, upload)
+        fake_reranker.fail = True
+        reranker.reset()  # as if the app had started offline, before the model was downloaded
+        attempts = fake_reranker.load_attempts
+        first = retrieval.retrieve("bikes and stations", workspace_id, None, k=2)
+        second = retrieval.retrieve("bikes and stations", workspace_id, None, k=2)
+        assert len(first) == len(second) == 2  # the fused order is used instead
+        assert fake_reranker.load_attempts == attempts + 1  # no new attempt on every question
+        assert "Reranking unavailable" in caplog.text

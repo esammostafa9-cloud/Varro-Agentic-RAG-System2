@@ -2,11 +2,12 @@
 
 import json
 import logging
+import sqlite3
 from pathlib import Path
 
 from app import db
 from app.config import settings
-from app.errors import NotFoundError, ValidationError
+from app.errors import ConflictError, NotFoundError, ValidationError
 from app.rag import ingestion, keyword, llm, pdf, vectorstore, web
 from app.security import detect_kind, sanitize_filename
 from app.services import workspaces
@@ -27,6 +28,7 @@ def _row_to_dict(row) -> dict:
     d = dict(row)
     d["questions"] = json.loads(d["questions"]) if d.get("questions") else []
     d.pop("storage_name", None)
+    d.pop("content_hash", None)
     return d
 
 
@@ -76,33 +78,63 @@ def _store_path(storage_name: str) -> Path:
     return settings.upload_dir / storage_name
 
 
+def _existing_name(
+    workspace_id: str, *, digest: str | None = None, source_url: str | None = None
+) -> str | None:
+    """Name of a document in the workspace with the same bytes or the same web address."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT filename FROM documents WHERE workspace_id = ? AND (content_hash = ? OR source_url = ?)",
+            (workspace_id, digest, source_url),
+        ).fetchone()
+    return row["filename"] if row else None
+
+
 def add_upload(workspace_id: str, filename: str, data: bytes) -> dict:
     workspaces.get_workspace(workspace_id)
     kind = detect_kind(filename, data)
+    digest = db.content_hash(data)
+    existing = _existing_name(workspace_id, digest=digest)
+    if existing:
+        raise ConflictError(f"“{existing}” is already in this workspace.")
     return _ingest(
         workspace_id=workspace_id,
         kind=kind,
         display_name=sanitize_filename(filename),
         data=data,
         source_url=None,
+        digest=digest,
     )
 
 
 def add_url(workspace_id: str, url: str) -> dict:
     workspaces.get_workspace(workspace_id)
+    # The same address as before: say so without fetching the page again.
+    existing = _existing_name(workspace_id, source_url=url)
+    if existing:
+        raise ConflictError(f"That page is already in this workspace as “{existing}”.")
     page = web.fetch_page(url)
     display = sanitize_filename(page.title) if page.title else url
     text = (f"{page.title}\n\n" if page.title else "") + page.text
+    data = text.encode("utf-8")
+    digest = db.content_hash(data)
+    # A redirect can land on a page that is already here under another address.
+    existing = _existing_name(workspace_id, digest=digest, source_url=page.url)
+    if existing:
+        raise ConflictError(f"That page is already in this workspace as “{existing}”.")
     return _ingest(
         workspace_id=workspace_id,
         kind="url",
         display_name=display[:200],
-        data=text.encode("utf-8"),
+        data=data,
         source_url=page.url,
+        digest=digest,
     )
 
 
-def _ingest(*, workspace_id: str, kind: str, display_name: str, data: bytes, source_url: str | None) -> dict:
+def _ingest(
+    *, workspace_id: str, kind: str, display_name: str, data: bytes, source_url: str | None, digest: str
+) -> dict:
     document_id = db.new_id()
     storage_name = f"{document_id}{STORAGE_EXT[kind]}"
     path = _store_path(storage_name)
@@ -128,8 +160,8 @@ def _ingest(*, workspace_id: str, kind: str, display_name: str, data: bytes, sou
         with db.connect() as conn:
             conn.execute(
                 """INSERT INTO documents (id, workspace_id, filename, kind, source_url, storage_name,
-                       page_count, chunk_count, size_bytes, summary_status, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       page_count, chunk_count, size_bytes, content_hash, summary_status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     document_id,
                     workspace_id,
@@ -140,14 +172,18 @@ def _ingest(*, workspace_id: str, kind: str, display_name: str, data: bytes, sou
                     parsed.page_count,
                     len(chunks),
                     len(data),
+                    digest,
                     summary_status,
                     db.now(),
                 ),
             )
-    except BaseException:
+    except BaseException as exc:
         _cleanup(document_id, storage_name)
         # A search during the upload may have cached an index holding the removed chunks.
         keyword.invalidate(workspace_id)
+        if isinstance(exc, sqlite3.IntegrityError) and "content_hash" in str(exc):
+            # The same file finished uploading first in a parallel request.
+            raise ConflictError("This file is already in this workspace.") from exc
         raise
     keyword.invalidate(workspace_id)
     logger.info("Indexed document %s (%s, %d chunks)", document_id, kind, len(chunks))

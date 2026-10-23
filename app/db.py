@@ -4,6 +4,7 @@ Uses the standard library driver with one short-lived connection per unit of wor
 is safe across FastAPI's threadpool. Vectors live in Chroma; this database holds everything else.
 """
 
+import hashlib
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS documents (
     page_count      INTEGER,
     chunk_count     INTEGER NOT NULL,
     size_bytes      INTEGER NOT NULL,
+    content_hash    TEXT,
     summary         TEXT,
     questions       TEXT,
     summary_status  TEXT NOT NULL DEFAULT 'pending'
@@ -98,11 +100,40 @@ def init_db() -> None:
         conn.close()
 
 
+def content_hash(data: bytes) -> str:
+    """Fingerprint of a document's stored bytes, used to spot the same file added twice."""
+    return hashlib.sha256(data).hexdigest()
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     """Bring databases created by earlier versions up to the current schema."""
     columns = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
     if "feedback" not in columns:
         conn.execute("ALTER TABLE messages ADD COLUMN feedback TEXT CHECK (feedback IN ('up', 'down'))")
+    doc_columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)")}
+    if "content_hash" not in doc_columns:
+        conn.execute("ALTER TABLE documents ADD COLUMN content_hash TEXT")
+        _backfill_content_hashes(conn)
+    # Here rather than in SCHEMA: on an old database the column only exists after the ALTER above.
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_content "
+        "ON documents(workspace_id, content_hash) WHERE content_hash IS NOT NULL"
+    )
+
+
+def _backfill_content_hashes(conn: sqlite3.Connection) -> None:
+    """Fingerprint documents stored before duplicate detection existed."""
+    seen: set[tuple[str, str]] = set()
+    rows = conn.execute("SELECT id, workspace_id, storage_name FROM documents ORDER BY created_at, id")
+    for doc_id, workspace_id, storage_name in rows.fetchall():
+        path = settings.upload_dir / storage_name
+        if not path.is_file():
+            continue
+        digest = content_hash(path.read_bytes())
+        if (workspace_id, digest) in seen:
+            continue  # a copy an older version let in keeps no fingerprint; the first one does
+        seen.add((workspace_id, digest))
+        conn.execute("UPDATE documents SET content_hash = ? WHERE id = ?", (digest, doc_id))
 
 
 def get_setting(key: str) -> str | None:

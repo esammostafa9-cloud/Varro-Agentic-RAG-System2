@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import anyio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from starlette.datastructures import Headers, MutableHeaders
@@ -53,6 +53,24 @@ CONTENT_SECURITY_POLICY = (
     "form-action 'self'; "
     "frame-ancestors 'none'"
 )
+
+
+API_DOCS_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel RAG API</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/vendor/swagger-ui/swagger-ui.css">
+</head>
+<body>
+<div id="swagger-ui"></div>
+<script src="/static/vendor/swagger-ui/swagger-ui-bundle.js"></script>
+<script src="/static/js/api-docs.js"></script>
+</body>
+</html>
+"""
 
 
 class SecurityHeadersMiddleware:
@@ -254,6 +272,12 @@ async def lifespan(app: FastAPI):
         logger.info("Embeddings model ready")
     except Exception:
         logger.exception("Could not load the embeddings model; it will be retried on first use")
+    if settings.rerank:
+        # Load now so the first question isn't slow; failures are logged and retried later.
+        from app.rag import reranker
+
+        if await anyio.to_thread.run_sync(reranker.get_model) is not None:
+            logger.info("Reranking model ready")
     yield
 
 
@@ -274,7 +298,7 @@ def create_app() -> FastAPI:
         title="Sentinel RAG",
         description="Local-first, citation-grounded question answering over your documents",
         version=__version__,
-        docs_url=None if settings.is_production else "/api/docs",
+        docs_url=None,  # FastAPI's page loads Swagger UI from a CDN with an inline script; see below
         redoc_url=None,
         openapi_url=None if settings.is_production else "/api/openapi.json",
         lifespan=lifespan,
@@ -310,6 +334,12 @@ def create_app() -> FastAPI:
         @app.get("/", include_in_schema=False)
         def index() -> FileResponse:
             return FileResponse(static_dir / "index.html", headers={"Cache-Control": "no-cache"})
+
+        if not settings.is_production:
+            # Swagger UI served by the app itself, so it works under the strict CSP.
+            @app.get("/api/docs", include_in_schema=False)
+            def api_docs() -> HTMLResponse:
+                return HTMLResponse(API_DOCS_PAGE, headers={"Cache-Control": "no-cache"})
 
     return app
 

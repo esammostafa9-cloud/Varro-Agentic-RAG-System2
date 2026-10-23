@@ -42,6 +42,36 @@ class TestHealthAndHeaders:
         assert font.content[:4] == b"wOF2"
         assert "SIL Open Font License" in client.get("/static/fonts/LICENSE.txt").text
 
+    def test_api_docs_work_under_the_csp(self, client):
+        page = client.get("/api/docs")
+        assert page.status_code == 200
+        html = page.text
+        assert "/static/vendor/swagger-ui/swagger-ui-bundle.js" in html
+        assert "cdn.jsdelivr" not in html and "unpkg" not in html
+        assert "<script>" not in html  # the CSP blocks inline scripts
+        for asset in (
+            "/static/vendor/swagger-ui/swagger-ui-bundle.js",
+            "/static/vendor/swagger-ui/swagger-ui.css",
+            "/static/js/api-docs.js",
+        ):
+            assert client.get(asset).status_code == 200, asset
+        assert client.get("/api/openapi.json").json()["info"]["title"] == "Sentinel RAG"
+
+    def test_api_docs_are_off_in_production(self, app_env, monkeypatch):
+        import base64
+
+        from fastapi.testclient import TestClient
+        from pydantic import SecretStr
+
+        from app.main import create_app
+
+        monkeypatch.setattr(app_env, "environment", "production")
+        monkeypatch.setattr(app_env, "app_password", SecretStr("correct horse battery staple"))
+        auth = {"Authorization": "Basic " + base64.b64encode(b"me:correct horse battery staple").decode()}
+        with TestClient(create_app()) as c:
+            assert c.get("/api/docs", headers=auth).status_code == 404
+            assert c.get("/api/openapi.json", headers=auth).status_code == 404
+
     def test_unknown_route_is_json_404(self, client):
         resp = client.get("/api/nope")
         assert resp.status_code == 404

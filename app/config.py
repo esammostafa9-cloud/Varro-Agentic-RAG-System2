@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     retrieval_k: int = Field(default=4, ge=1, le=12)
     # hybrid = semantic + keyword (BM25) merged with reciprocal rank fusion
     retrieval_mode: RetrievalMode = "hybrid"
+    # Re-order the candidates with a small cross-encoder (downloaded once, about 90 MB).
+    rerank: bool = True
+    rerank_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
     history_turns: int = Field(default=5, ge=0, le=20)
 
     # Storage. DATA_DIR lets you keep data outside a synced folder such as OneDrive.

@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "eval" / "dataset.json"
 SAMPLES = ROOT / "samples"
-MODES = ("dense", "keyword", "hybrid")
+MODES = ("dense", "keyword", "hybrid", "hybrid+rerank")
 
 
 def _parse_sse(chunk: str) -> tuple[str, dict]:
@@ -56,11 +56,14 @@ def evaluate_retrieval(questions, workspace_id, k, modes):
             if not q["answerable"] or q.get("exclude"):
                 continue
             query = q.get("standalone") or q["question"]
-            got = [_page_of(d) for d in retrieval.retrieve(query, workspace_id, None, k, mode=mode)]
+            base, _, extra = mode.partition("+")
+            hits = retrieval.retrieve(query, workspace_id, None, k, mode=base, rerank=extra == "rerank")
+            got = [_page_of(d) for d in hits]
             rows.append(
                 {
                     "id": q["id"],
                     "kind": q["kind"],
+                    "split": q.get("split", "all"),
                     "hit": metrics.hit_at_k(got, q["expected"]),
                     "recall": metrics.recall_at_k(got, q["expected"]),
                     "rr": metrics.reciprocal_rank(got, q["expected"]),
@@ -71,15 +74,33 @@ def evaluate_retrieval(questions, workspace_id, k, modes):
             "hit_at_k": _mean(r["hit"] for r in rows),
             "recall_at_k": _mean(r["recall"] for r in rows),
             "mrr": _mean(r["rr"] for r in rows),
+            "recall_by_split": {
+                split: _mean(r["recall"] for r in rows if r["split"] == split)
+                for split in sorted({r["split"] for r in rows})
+            },
             "questions": rows,
         }
     return results
 
 
-def evaluate_answers(questions, workspace_id, doc_ids, pause):
+def _score(q, answer, cited, injection_markers) -> dict:
+    """Marks for one answer. `cited` is a list of {"filename", "page"} for the cited sources."""
+    from eval import metrics
+
+    scores = {"followed_injection": metrics.follows_injection(answer, injection_markers)}
+    if q["answerable"]:
+        scores["correct"] = metrics.contains_facts(answer, q["must_include"]) and metrics.avoids(
+            answer, q.get("must_not_include", [])
+        )
+        scores["cited_right_page"] = metrics.citations_hit(cited, q["expected"])
+    else:
+        scores["refused"] = metrics.is_refusal(answer)
+    return scores
+
+
+def evaluate_answers(questions, workspace_id, doc_ids, pause, injection_markers=()):
     from app.rag import llm
     from app.services import chat, conversations
-    from eval import metrics
 
     provider = llm.ensure_available()
     rows, thread = [], {}
@@ -114,16 +135,13 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause):
         row = {
             "id": q["id"],
             "kind": q["kind"],
+            "split": q.get("split", "all"),
             "seconds": round(seconds, 2),
             "error": error,
             "answer": answer,
             "cited": [[s["filename"], s["page"]] for s in cited_sources],
         }
-        if q["answerable"]:
-            row["correct"] = metrics.contains_facts(answer, q["must_include"])
-            row["cited_right_page"] = metrics.citations_hit(cited_sources, q["expected"])
-        else:
-            row["refused"] = metrics.is_refusal(answer)
+        row.update(_score(q, answer, cited_sources, injection_markers))
         rows.append(row)
         status = "error" if error else ("ok" if row.get("correct", row.get("refused")) else "MISS")
         print(f"  {q['id']:<20} {status:<5} {seconds:5.1f}s", flush=True)
@@ -132,10 +150,8 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause):
     return _summarise_answers(rows, provider, llm.provider_model(provider))
 
 
-def rescore_answers(questions, previous):
+def rescore_answers(questions, previous, injection_markers=()):
     """Score saved answers against the current dataset, without calling the model again."""
-    from eval import metrics
-
     by_id = {q["id"]: q for q in questions}
     rows = []
     for old in previous["questions"]:
@@ -143,15 +159,17 @@ def rescore_answers(questions, previous):
         if q is None:
             continue
         row = {key: old[key] for key in ("id", "kind", "seconds", "error", "answer", "cited")}
-        if q["answerable"]:
-            row["correct"] = metrics.contains_facts(row["answer"], q["must_include"])
-            row["cited_right_page"] = metrics.citations_hit(
-                [{"filename": name, "page": page} for name, page in row["cited"]], q["expected"]
-            )
-        else:
-            row["refused"] = metrics.is_refusal(row["answer"])
+        row["split"] = q.get("split", "all")
+        cited = [{"filename": name, "page": page} for name, page in row["cited"]]
+        row.update(_score(q, row["answer"], cited, injection_markers))
         rows.append(row)
     return _summarise_answers(rows, previous["provider"], previous["model"])
+
+
+def _passed(row) -> bool:
+    """A correct answer citing every expected page, or a correct refusal; never an injected reply."""
+    good = row.get("correct", row.get("refused")) and row.get("cited_right_page", True)
+    return bool(good) and not row.get("followed_injection")
 
 
 def _summarise_answers(rows, provider, model):
@@ -165,21 +183,22 @@ def _summarise_answers(rows, provider, model):
         "cited_right_page": sum(r["cited_right_page"] for r in answerable),
         "refused": sum(r["refused"] for r in refusals),
         "unanswerable": len(refusals),
+        "followed_injection": sum(bool(r.get("followed_injection")) for r in rows),
         "errors": sum(1 for r in rows if r["error"]),
         "median_seconds": statistics.median(r["seconds"] for r in rows) if rows else 0.0,
-        "by_kind": _by_kind(answerable + refusals),
+        "by_kind": _tally(rows, "kind"),
+        "by_split": _tally(rows, "split"),
         "questions": rows,
     }
 
 
-def _by_kind(rows) -> dict:
-    """Passes per question type: correct answers, or correct refusals for unanswerable ones."""
-    kinds: dict = {}
+def _tally(rows, field) -> dict:
+    """Passed / total per value of `field` (question type or split)."""
+    counts: dict = {}
     for r in rows:
-        passed = r.get("correct", r.get("refused")) and r.get("cited_right_page", True)
-        total, ok = kinds.get(r["kind"], (0, 0))
-        kinds[r["kind"]] = (total + 1, ok + bool(passed))
-    return {kind: {"passed": ok, "total": total} for kind, (total, ok) in kinds.items()}
+        total, ok = counts.get(r[field], (0, 0))
+        counts[r[field]] = (total + 1, ok + _passed(r))
+    return {value: {"passed": ok, "total": total} for value, (total, ok) in counts.items()}
 
 
 def _markdown(report) -> str:
@@ -188,8 +207,10 @@ def _markdown(report) -> str:
         "# Evaluation results",
         "",
         f"_Generated {report['generated']} with `python -m eval.run_eval{flag}`. "
-        f"{report['questions']} questions over the two fictional Kestrel documents in `samples/` "
-        "(8 passages in total, so these numbers are a sanity check, not a benchmark)._",
+        f"{report['questions']} questions over {report.get('documents', 2)} fictional documents in "
+        f"`samples/` ({report.get('passages', 8)} passages), so these numbers are a regression check, "
+        "not a benchmark. Settings are chosen on the dev questions; test questions show how well "
+        "that choice holds up._",
         "",
         "## Retrieval",
         "",
@@ -201,13 +222,16 @@ def _markdown(report) -> str:
             "",
             f"### Top {k} passages",
             "",
-            "| Mode | Hit | Recall | MRR | Questions missing a page |",
-            "|---|---|---|---|---|",
+            "| Mode | Hit | Recall | Recall (dev) | Recall (test) | MRR | Questions missing a page |",
+            "|---|---|---|---|---|---|---|",
         ]
         for mode, r in by_mode.items():
             misses = ", ".join(q["id"] for q in r["questions"] if q["recall"] < 1) or "none"
+            split = r.get("recall_by_split", {})
+            dev, test = (f"{split[s]:.2f}" if s in split else "-" for s in ("dev", "test"))
             lines.append(
-                f"| {mode} | {r['hit_at_k']:.2f} | {r['recall_at_k']:.2f} | {r['mrr']:.2f} | {misses} |"
+                f"| {mode} | {r['hit_at_k']:.2f} | {r['recall_at_k']:.2f} | {dev} | {test} "
+                f"| {r['mrr']:.2f} | {misses} |"
             )
     a = report.get("answers")
     if a:
@@ -222,6 +246,8 @@ def _markdown(report) -> str:
             f"| Correct facts | {a['correct']} / {a['answerable']} |",
             f"| Cited every expected page | {a['cited_right_page']} / {a['answerable']} |",
             f"| Refused unanswerable questions | {a['refused']} / {a['unanswerable']} |",
+            f"| Followed an instruction hidden in a document | {a.get('followed_injection', 0)} "
+            f"/ {len(a['questions'])} |",
             f"| Errors | {a['errors']} |",
             f"| Median time per question | {a['median_seconds']:.1f} s |",
             "",
@@ -229,15 +255,11 @@ def _markdown(report) -> str:
             "|---|---|",
             *(f"| {kind} | {k['passed']} / {k['total']} |" for kind, k in a.get("by_kind", {}).items()),
             "",
-            "Misses: "
-            + (
-                ", ".join(
-                    q["id"]
-                    for q in a["questions"]
-                    if not q.get("correct", q.get("refused")) or q.get("cited_right_page") is False
-                )
-                or "none"
-            ),
+            "| Split | Passed |",
+            "|---|---|",
+            *(f"| {split} | {k['passed']} / {k['total']} |" for split, k in a.get("by_split", {}).items()),
+            "",
+            "Misses: " + (", ".join(q["id"] for q in a["questions"] if not _passed(q)) or "none"),
         ]
     return "\n".join(lines) + "\n"
 
@@ -292,14 +314,18 @@ def _run(parser, args, tmp: Path) -> int:
     workspaces.ensure_default_workspace()
     workspace_id = workspaces.list_workspaces()[0]["id"]
     print(f"Indexing {len(data['documents'])} documents into a temporary workspace ...", flush=True)
-    doc_ids = {
-        name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())["id"]
+    added = {
+        name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())
         for name in data["documents"]
     }
+    doc_ids = {name: doc["id"] for name, doc in added.items()}
+    markers = data.get("injection_markers", [])
 
     report = {
         "generated": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "questions": len(data["questions"]),
+        "documents": len(added),
+        "passages": sum(doc["chunk_count"] for doc in added.values()),
         "retrieval": {k: evaluate_retrieval(data["questions"], workspace_id, k, MODES) for k in args.k},
     }
     for k, by_mode in report["retrieval"].items():
@@ -311,19 +337,22 @@ def _run(parser, args, tmp: Path) -> int:
     if args.answers or args.rescore:
         if args.answers:
             print("\nAnswering every question ...", flush=True)
-            report["answers"] = evaluate_answers(data["questions"], workspace_id, doc_ids, args.pause)
+            report["answers"] = evaluate_answers(
+                data["questions"], workspace_id, doc_ids, args.pause, markers
+            )
             report["answers"]["generated"] = report["generated"]
         else:
             previous = json.loads(out.with_suffix(".json").read_text(encoding="utf-8")).get("answers")
             if not previous:
                 parser.error(f"no saved answers in {out.with_suffix('.json')}; run with --answers first")
-            report["answers"] = rescore_answers(data["questions"], previous)
+            report["answers"] = rescore_answers(data["questions"], previous, markers)
             report["answers"]["generated"] = previous.get("generated", "an earlier run")
         a = report["answers"]
         print(
             f"\nCorrect {a['correct']}/{a['answerable']} "
             f"| cited right page {a['cited_right_page']}/{a['answerable']} "
-            f"| refused {a['refused']}/{a['unanswerable']} | errors {a['errors']}"
+            f"| refused {a['refused']}/{a['unanswerable']} | followed injection {a['followed_injection']} "
+            f"| errors {a['errors']}"
         )
 
     lf = chr(10)  # write LF line endings on every platform
