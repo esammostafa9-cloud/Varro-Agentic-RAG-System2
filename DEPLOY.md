@@ -1,6 +1,6 @@
 # Deployment Guide
 
-> **Not recommended at the moment.** Sentinel RAG v2 is built to run on your own machine. It has no user accounts, so anyone who can reach a public deployment can read and delete every document. Keep this guide for reference until accounts exist. If you do deploy, add your domain to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`, and attach a persistent disk for `DATA_DIR`.
+> **Built for your own machine first.** Sentinel RAG has no user accounts. A deployment is protected by one shared password instead: with `ENVIRONMENT=production` the app refuses to start unless `APP_PASSWORD` is set (12 characters or more), and then the browser asks for it before showing anything. Everyone who knows the password sees every document, so deploy for yourself, not for a team. Also add your domain to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`, and attach a persistent disk for `DATA_DIR`.
 
 Read every step. Don't skip. Total time: ~25 minutes (most of it waiting on Render).
 
@@ -98,6 +98,7 @@ git push -u origin main
 4. Render reads `render.yaml` and pre-fills settings. Verify plan is **Free**.
 5. Scroll to **Environment Variables**. Add:
    - `GROQ_API_KEY` = your `gsk_...` key
+   - `APP_PASSWORD` = a long passphrase only you know (12+ characters; the app won't start without it)
    - `ALLOWED_ORIGINS` = leave blank for now
 6. **Create Web Service**
 7. First build takes 8-12 minutes. Watch the logs.

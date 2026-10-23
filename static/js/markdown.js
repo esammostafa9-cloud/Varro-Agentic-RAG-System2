@@ -8,9 +8,25 @@
 // Each renderInline call makes its own RegExp from this pattern. The function recurses (bold,
 // italic), and a shared global regex would have its lastIndex reset by the inner call, which
 // makes the outer loop re-match the same text forever.
-// Citations: [1] and [2, 3], plus forms some models emit: full-width 【1】 or ［1］ and
-// annotated [1†L1-L4]. The server stores the plain form; this covers live streaming.
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s\n][^*\n]*\*)|([[［【]\s*\d+(?:\s*[,，]\s*\d+)*\s*(?:†[^\]］】]*)?[\]］】])/;
+// Citations: [1], [2, 3], [1-3] and [2; 4], plus forms some models emit: full-width 【1】 or ［1］
+// and annotated [1†L1-L4]. Passage numbers are 1 to 999, so [0] and years such as [2019] stay
+// text. Mirrors app/rag/prompts.py; the server stores the plain form, this covers streaming.
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s\n][^*\n]*\*)|([[［【]\s*[1-9][0-9]{0,2}(?:\s*[-–,，;]\s*[1-9][0-9]{0,2})*\s*(?:†[^\]］】]*)?[\]］】])/;
+const MAX_RANGE = 20; // [1-999] is not a real range; keep its endpoints only
+
+function citationNumbers(token) {
+  const numbers = [];
+  for (const part of token.slice(1, -1).split('†')[0].split(/[,，;]/)) {
+    const bounds = part.split(/[-–]/).map((b) => parseInt(b.trim(), 10));
+    const [lo, hi] = [bounds[0], bounds[bounds.length - 1]];
+    if (bounds.length === 2 && lo < hi && hi <= lo + MAX_RANGE) {
+      for (let n = lo; n <= hi; n++) numbers.push(n);
+    } else {
+      numbers.push(...bounds);
+    }
+  }
+  return [...new Set(numbers)];
+}
 
 function citeNode(n, maxCite) {
   if (n >= 1 && n <= maxCite) {
@@ -50,9 +66,7 @@ function renderInline(parent, text, maxCite) {
       renderInline(em, token.slice(1, -1), maxCite);
       parent.appendChild(em);
     } else if (m[4]) {
-      token.slice(1, -1).split('†')[0].split(/[,，]/).forEach((part) => {
-        parent.appendChild(citeNode(parseInt(part.trim(), 10), maxCite));
-      });
+      citationNumbers(token).forEach((n) => parent.appendChild(citeNode(n, maxCite)));
     }
     last = m.index + token.length;
   }
@@ -100,7 +114,8 @@ export function renderMarkdown(container, source, { maxCite = 0 } = {}) {
       flushPara();
       flushList();
       const h = document.createElement('h4');
-      renderInline(h, heading[1].replace(/#+\s*$/, ''), maxCite);
+      // Only a closing run after a space ("## Title ##"), so "C#" keeps its "#".
+      renderInline(h, heading[1].replace(/\s+#+\s*$/, ''), maxCite);
       frag.appendChild(h);
       continue;
     }

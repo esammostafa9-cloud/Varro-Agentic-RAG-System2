@@ -1,7 +1,11 @@
 """FastAPI application factory, middleware and error handling."""
 
+import base64
+import binascii
+import hmac
 import logging
 import mimetypes
+import traceback
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -10,9 +14,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -27,17 +31,21 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+# At INFO these log every request URL (web pages, Groq, Ollama), and signed links carry tokens.
+for _name in ("httpx", "httpcore", "groq"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 # Windows can map .js to text/plain in the registry, which breaks ES modules under nosniff.
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("font/woff2", ".woff2")
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-    "font-src 'self' https://fonts.gstatic.com; "
+    "style-src 'self'; "
+    "font-src 'self'; "
     "img-src 'self' data: blob:; "
     "connect-src 'self'; "
     "object-src 'none'; "
@@ -78,25 +86,118 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+class UnhandledErrorMiddleware:
+    """Turn unexpected exceptions into a generic 500 inside the security-header layer.
+
+    Starlette's own handler sits outside every middleware, so its 500s would miss the security
+    headers, and the server would then log the exception message, which can quote document
+    text. This logs the exception type and the stack frames only.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except Exception as exc:
+            # Locations only: even source lines can carry text (a literal in a raise, for example).
+            stack = reversed(traceback.extract_tb(exc.__traceback__))
+            frames = " <- ".join(f"{f.filename}:{f.lineno} in {f.name}" for f in stack)
+            logger.error(
+                "Unhandled %s on %s %s\n%s", type(exc).__name__, scope["method"], scope["path"], frames
+            )
+            if not started:
+                response = JSONResponse({"detail": "Internal server error"}, status_code=500)
+                await response(scope, receive, send)
+
+
+class PasswordMiddleware:
+    """Ask for APP_PASSWORD (HTTP Basic, any user name) before every page and API call.
+
+    Only installed when a password is set, which production requires. Browsers remember the
+    password for the site and send it with the app's own requests, so the frontend needs no
+    changes. /api/health stays open for the host's health check; it reveals no content.
+    """
+
+    OPEN_PATHS = frozenset({"/api/health"})
+    CHALLENGE = 'Basic realm="Sentinel RAG", charset="UTF-8"'
+
+    def __init__(self, app: ASGIApp, password: str) -> None:
+        self.app = app
+        self.password = password.encode("utf-8")
+
+    def _authorized(self, header: str | None) -> bool:
+        scheme, _, encoded = (header or "").partition(" ")
+        if scheme.lower() != "basic":
+            return False
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            return False
+        _, sep, password = decoded.partition(b":")
+        return bool(sep) and hmac.compare_digest(password, self.password)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        needs_password = scope["type"] == "http" and scope["path"] not in self.OPEN_PATHS
+        if needs_password and not self._authorized(Headers(scope=scope).get("authorization")):
+            headers = {"WWW-Authenticate": self.CHALLENGE}
+            response = JSONResponse({"detail": "Password required"}, status_code=401, headers=headers)
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
 class RequestSizeLimitMiddleware:
-    """Rejects bodies larger than the upload limit before they are parsed or spooled."""
+    """Rejects bodies larger than the upload limit before they are parsed or spooled.
+
+    Content-Length is checked up front. Chunked bodies have none, so their bytes are also
+    counted as they arrive.
+    """
 
     OVERHEAD = 1024 * 1024  # room for multipart boundaries and form fields
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
+    @staticmethod
+    def _message() -> str:
+        return f"File exceeds the {settings.max_upload_size_mb} MB limit"
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            length = Headers(scope=scope).get("content-length")
-            if length and length.isdigit() and int(length) > settings.max_upload_bytes + self.OVERHEAD:
-                response = JSONResponse(
-                    {"detail": f"File exceeds the {settings.max_upload_size_mb} MB limit"},
-                    status_code=413,
-                )
-                await response(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit = settings.max_upload_bytes + self.OVERHEAD
+        length = Headers(scope=scope).get("content-length")
+        if length and length.isdigit() and int(length) > limit:
+            await JSONResponse({"detail": self._message()}, status_code=413)(scope, receive, send)
+            return
+
+        received = 0
+
+        async def counting_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # FastAPI re-raises HTTPExceptions from body parsing instead of turning them into 400s.
+                    raise HTTPException(status_code=413, detail=self._message())
+            return message
+
+        await self.app(scope, counting_receive, send)
 
 
 class RevalidatingStaticFiles(StaticFiles):
@@ -160,9 +261,12 @@ async def _app_error(request: Request, exc: AppError) -> JSONResponse:
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
-async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse({"detail": "Internal server error"}, status_code=500)
+async def _rate_limited(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        {"detail": "Too many requests. Wait a minute and try again."},
+        status_code=429,
+        headers={"Retry-After": "60"},
+    )
 
 
 def create_app() -> FastAPI:
@@ -177,9 +281,8 @@ def create_app() -> FastAPI:
     )
 
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(RateLimitExceeded, _rate_limited)
     app.add_exception_handler(AppError, _app_error)
-    app.add_exception_handler(Exception, _unhandled_error)
 
     app.add_middleware(
         CORSMiddleware,
@@ -190,7 +293,11 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(SameOriginWriteMiddleware)
     app.add_middleware(RequestSizeLimitMiddleware)
+    if settings.app_password is not None:
+        # Before the size limit, so strangers can't even start an upload.
+        app.add_middleware(PasswordMiddleware, password=settings.app_password.get_secret_value())
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
     for router in (health.router, workspaces.router, documents.router, conversations.router):

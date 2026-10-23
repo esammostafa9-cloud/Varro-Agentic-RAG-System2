@@ -7,9 +7,8 @@
 <meta name="color-scheme" content="light dark">
 <title>Sentinel RAG</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%233451C7'/%3E%3Cpath d='M9.5 6.5H7v11h2.5M14.5 6.5H17v11h-2.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='12' r='1.9' fill='white'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- Fonts are served by the app itself; the body text face is fetched early to avoid a flash. -->
+<link rel="preload" href="/static/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/styles.css">
 <!-- Classic (blocking) script so the saved light/dark choice applies before first paint. -->
 <script src="/static/js/theme.js"></script>
@@ -66,7 +65,7 @@
             </span>
             <span class="dropzone-text">
               <span class="dropzone-headline">Add files</span>
-              <span class="dropzone-sub">PDF, Word, TXT, Markdown &middot; up to <span id="max-mb">20</span> MB</span>
+              <span class="dropzone-sub">PDF, Word, TXT, Markdown &middot; <span class="nowrap">up to <span id="max-mb">20</span> MB</span></span>
             </span>
           </label>
           <input type="file" id="file-input" accept=".pdf,.docx,.txt,.md,.markdown" multiple hidden>
@@ -78,7 +77,7 @@
             <button class="btn" type="submit" id="url-btn">Add</button>
           </form>
 
-          <ul class="upload-queue" id="upload-queue" aria-live="polite"></ul>
+          <ul class="upload-queue" id="upload-queue"></ul>
 
           <div class="scope-row" id="scope-row" hidden>
             <span id="scope-text">Searching all documents</span>
@@ -264,7 +263,7 @@
   </aside>
 </main>
 
-<dialog class="dialog" id="dialog">
+<dialog class="dialog" id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-body">
   <form method="dialog" class="dialog-form" id="dialog-form">
     <h3 class="dialog-title" id="dialog-title"></h3>
     <p class="dialog-body" id="dialog-body"></p>
@@ -295,6 +294,7 @@
 </dialog>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
 </body>
 </html>

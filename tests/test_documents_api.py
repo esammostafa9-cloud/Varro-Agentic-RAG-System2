@@ -73,6 +73,21 @@ class TestUpload:
         stored = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"][0]
         assert stored["summary_status"] == "failed"
 
+    def test_summary_of_a_document_deleted_meanwhile_does_not_raise(
+        self, client, workspace_id, upload, monkeypatch
+    ):
+        from app.services import documents, summaries
+
+        doc = upload(workspace_id, "paper.pdf", _pdf()).json()
+        real_parse = summaries.prompts.parse_summary
+
+        def delete_then_parse(raw):
+            documents.delete_document(doc["id"])
+            return real_parse(raw)
+
+        monkeypatch.setattr(summaries.prompts, "parse_summary", delete_then_parse)
+        assert summaries.summarize_document(doc["id"]) == {}
+
     def test_upload_docx_txt_md(self, client, workspace_id, upload):
         assert upload(workspace_id, "a.docx", make_docx(["Alpha.", "Beta."])).json()["kind"] == "docx"
         assert upload(workspace_id, "b.txt", b"Some plain notes about RAG.").json()["kind"] == "txt"
@@ -127,10 +142,9 @@ class TestDocumentAccess:
         assert f.status_code == 200
         assert f.headers["content-type"] == "application/pdf"
         assert f.content.startswith(b"%PDF-")
-        assert "inline" in f.headers["content-disposition"]
-        saved = client.get(f"/api/documents/{doc['id']}/file?download=true")
-        assert saved.headers["content-disposition"].startswith("attachment")
-        assert 'filename="paper.pdf"' in saved.headers["content-disposition"]
+        # Always a download: an uploaded file must never render on the app's own origin.
+        assert f.headers["content-disposition"].startswith("attachment")
+        assert 'filename="paper.pdf"' in f.headers["content-disposition"]
 
         img = client.get(f"/api/documents/{doc['id']}/pages/2/image")
         assert img.status_code == 200

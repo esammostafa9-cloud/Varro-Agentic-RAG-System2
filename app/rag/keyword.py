@@ -8,6 +8,7 @@ that workspace's documents change.
 import math
 import re
 import threading
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -17,8 +18,10 @@ from langchain_core.documents import Document
 from app.config import settings
 from app.rag import vectorstore
 
-# Words, and numbers that keep their separators ("6.8", "1,240").
-_TOKEN = re.compile(r"[a-z0-9]+(?:[.,][0-9]+)*")
+# Words in any script, and numbers with their separators ("6.8", "1,240"). Thousands
+# separators are then dropped so "1,240" and "1240" match; other comma runs are lists.
+_TOKEN = re.compile(r"[^\W_]+(?:[.,][0-9]+)*")
+_THOUSANDS = re.compile(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
 STOPWORDS = frozenset(
     (  # noqa: SIM905 - a word list reads better as one string than 60 literals
         "a an and are as at be but by can did do does for from had has have how i if in into is it its "
@@ -31,7 +34,17 @@ B = 0.75
 
 
 def tokenize(text: str) -> list[str]:
-    return [t for t in _TOKEN.findall(text.lower()) if t not in STOPWORDS]
+    tokens = []
+    for token in _TOKEN.findall(unicodedata.normalize("NFKC", text).casefold()):
+        if "," in token:
+            if _THOUSANDS.fullmatch(token):
+                token = token.replace(",", "")
+            else:
+                tokens.extend(part for part in token.split(",") if part not in STOPWORDS)
+                continue
+        if token not in STOPWORDS:
+            tokens.append(token)
+    return tokens
 
 
 @dataclass
@@ -79,11 +92,14 @@ class BM25Index:
 
 _cache: dict[tuple[str, str], BM25Index] = {}
 _lock = threading.Lock()
+_generation = 0  # bumped by every invalidate()
 
 
 def invalidate(workspace_id: str | None = None) -> None:
     """Forget cached indexes (one workspace, or all)."""
+    global _generation
     with _lock:
+        _generation += 1
         if workspace_id is None:
             _cache.clear()
         else:
@@ -95,10 +111,16 @@ def _index(workspace_id: str) -> BM25Index:
     key = (str(settings.chroma_dir), workspace_id)
     with _lock:
         index = _cache.get(key)
-        if index is None:
-            index = BM25Index.build(vectorstore.workspace_chunks(workspace_id))
-            _cache[key] = index
+        generation = _generation
+    if index is not None:
         return index
+    # Build outside the lock so one large workspace doesn't stall every other search. If the
+    # documents changed meanwhile, use this index once but don't cache it.
+    index = BM25Index.build(vectorstore.workspace_chunks(workspace_id))
+    with _lock:
+        if _generation == generation:
+            _cache[key] = index
+    return index
 
 
 def search(

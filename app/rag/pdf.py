@@ -5,6 +5,7 @@ it goes through one lock.
 """
 
 import io
+import math
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ from app.errors import ValidationError
 
 _LOCK = threading.Lock()
 MAX_PAGES = 2000
+MAX_RENDER_PIXELS = 16_000_000  # about 64 MB as RGBA
 
 
 @dataclass(frozen=True)
@@ -64,9 +66,14 @@ def render_page_png(path: Path, page_number: int, width: int = 1400) -> bytes:
                 raise ValidationError(f"Page {page_number} does not exist in this document")
             page = doc[page_number - 1]
             try:
-                page_width, _ = page.get_size()
-                scale = max(0.5, min(4.0, width / page_width))
+                page_width, page_height = (max(side, 1.0) for side in page.get_size())
+                # A hostile page size must not turn into a giant bitmap: cap the pixel count too.
+                # 0.99: PDFium rounds each side up to a whole pixel.
+                pixel_cap = math.sqrt(MAX_RENDER_PIXELS / (page_width * page_height)) * 0.99
+                scale = min(4.0, width / page_width, pixel_cap)
                 image = page.render(scale=scale).to_pil()
+            except pdfium.PdfiumError as exc:
+                raise ValidationError("This page could not be rendered") from exc
             finally:
                 page.close()
         finally:

@@ -112,7 +112,18 @@ def validate_public_url(url: str) -> str:
     Blocks file://, credentials in URLs, localhost, private ranges and cloud metadata
     addresses (SSRF). Re-run this for every redirect hop.
     """
+    return resolve_public_url(url)[0]
+
+
+def resolve_public_url(url: str) -> tuple[str, str]:
+    """Validate like `validate_public_url` and return (url, checked IP address).
+
+    Connect to that IP rather than the host name: a second DNS lookup could return a private
+    address (DNS rebinding).
+    """
     url = (url or "").strip()
+    if not url.isprintable():
+        raise ValidationError("That doesn't look like a valid web address")
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -130,8 +141,10 @@ def validate_public_url(url: str) -> str:
     except (socket.gaierror, UnicodeError) as exc:
         raise ValidationError(f"Could not find the website {host}") from exc
 
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+    addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+    for ip in addresses:
         if not ip.is_global or ip.is_multicast:
             raise ValidationError("That address points to a private or local network, which is not allowed")
-    return url
+    if not addresses:
+        raise ValidationError(f"Could not find the website {host}")
+    return url, str(addresses[0])

@@ -60,7 +60,7 @@ class TestFetchPage:
 
     def test_follows_public_redirect(self, serve):
         def handler(req):
-            if req.url.host == "example.com":
+            if req.headers["host"] == "example.com":
                 return httpx.Response(302, headers={"location": "https://other.example/final"})
             return httpx.Response(200, headers={"content-type": "text/html"}, text=HTML)
 
@@ -101,6 +101,38 @@ class TestFetchPage:
         )
         with pytest.raises(ValidationError, match="No readable text"):
             web.fetch_page("https://example.com/empty")
+
+    def test_connects_to_the_address_that_was_checked(self, serve, monkeypatch):
+        """DNS rebinding: a second lookup could return a private address, so there must be none."""
+        answers = iter(["93.184.215.14", "127.0.0.1"])
+
+        def rebinding_dns(host, port, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (next(answers), port))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", rebinding_dns)
+        seen = []
+
+        def handler(req):
+            seen.append((req.url.host, req.headers["host"], req.extensions.get("sni_hostname")))
+            return httpx.Response(200, headers={"content-type": "text/html"}, text=HTML)
+
+        serve(handler)
+        web.fetch_page("https://example.com/guide")
+        assert seen == [("93.184.215.14", "example.com", "example.com")]
+
+    def test_network_failure_is_a_clear_message(self, serve):
+        def handler(req):
+            raise httpx.ConnectTimeout("timed out")
+
+        serve(handler)
+        with pytest.raises(ValidationError, match="Could not load"):
+            web.fetch_page("https://example.com/guide")
+
+    def test_slow_page_hits_the_overall_deadline(self, serve, monkeypatch):
+        monkeypatch.setattr(web, "DEADLINE_SECONDS", 0)
+        serve(lambda req: httpx.Response(200, headers={"content-type": "text/html"}, text=HTML))
+        with pytest.raises(ValidationError, match="too long"):
+            web.fetch_page("https://example.com/slow")
 
 
 class TestOllamaStatus:
@@ -154,6 +186,10 @@ class TestFriendlyErrors:
 
     def test_groq_unreachable(self):
         assert "internet" in chat.friendly_error(groq.APIConnectionError(request=self._req()))
+
+    def test_timeouts_say_so(self):
+        assert "too long" in chat.friendly_error(groq.APITimeoutError(request=self._req()))
+        assert "too long" in chat.friendly_error(httpx.ReadTimeout("slow"))
 
     def test_ollama_unreachable(self):
         assert "Ollama" in chat.friendly_error(httpx.ConnectError("refused"))

@@ -1,6 +1,7 @@
 """Scoring functions for the evaluation harness. Pure functions, no app imports.
 
-Pages are (filename, page_number) pairs.
+Pages are (filename, page_number) pairs. NOT_FOUND mirrors app.rag.prompts.NOT_FOUND, normalised
+(a test keeps the two in step).
 """
 
 import re
@@ -50,21 +51,28 @@ def reciprocal_rank(retrieved: Iterable[Sequence], expected: Iterable[Sequence])
     return 0.0
 
 
+def _mentions(haystack: str, fact: str) -> bool:
+    """Whole-word match, so "16" is not found in "2016" or "16.5"."""
+    return re.search(r"(?<![\w.,])" + re.escape(_norm(fact)) + r"(?!\w|[.,]\d)", haystack) is not None
+
+
 def contains_facts(text: str, facts: Sequence[str | Sequence[str]]) -> bool:
     """Every fact must appear; a fact given as a list accepts any one of its alternatives."""
     haystack = _norm(text)
     for fact in facts:
         options = [fact] if isinstance(fact, str) else list(fact)
-        if not any(_norm(option) in haystack for option in options):
+        if not any(_mentions(haystack, option) for option in options):
             return False
     return True
 
 
 def is_refusal(text: str) -> bool:
-    return NOT_FOUND in _norm(text).strip(" \"'.")
+    """The answer is the refusal sentence and nothing else (no extra claims slipped in after it)."""
+    return _norm(text).strip(" \"'.") == NOT_FOUND
 
 
 def citations_hit(cited: Iterable[dict], expected: Iterable[Sequence]) -> bool:
-    """True if at least one cited source is on an expected page."""
+    """True if every expected page is among the cited sources (cross-document answers need all)."""
+    got = {(c.get("filename"), int(c.get("page") or 0)) for c in cited}
     wanted = set(_pages(expected))
-    return any((c.get("filename"), int(c.get("page") or 0)) in wanted for c in cited)
+    return bool(wanted) and wanted <= got

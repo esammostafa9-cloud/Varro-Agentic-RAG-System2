@@ -135,6 +135,13 @@ function toast(message, kind = '') {
   }, kind === 'error' ? 6000 : 3200);
 }
 
+/** Tell screen readers about a finished step (answers, uploads) without reading every change. */
+function announce(message) {
+  const region = $('sr-status');
+  region.textContent = '';
+  requestAnimationFrame(() => { region.textContent = message; });
+}
+
 function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
@@ -188,11 +195,14 @@ const promptDialog = (opts) => openDialog({ ...opts, input: opts.value ?? '' });
 
 /* ---------- Menus ---------- */
 
+const menus = [];
+
 function setupMenu(button, menu) {
   const close = () => {
     menu.hidden = true;
     button.setAttribute('aria-expanded', 'false');
   };
+  menus.push({ button, menu, close });
   button.addEventListener('click', (e) => {
     e.stopPropagation();
     const willOpen = menu.hidden;
@@ -244,6 +254,8 @@ function renderModels() {
   } else {
     banner.hidden = true;
   }
+  // The 30-second refresh must not rebuild the menu under someone using it.
+  if (!menu.hidden) return;
   menu.replaceChildren(
     ...m.providers.map((p) => el('button', {
       type: 'button',
@@ -322,9 +334,10 @@ async function selectWorkspace(id) {
   state.expanded.clear();
   stopPolling();
   await Promise.all([refreshDocuments(), refreshConversations()]);
+  if (id !== state.workspaceId) return; // the user switched again while this one loaded
   const saved = store.get(`conversation.${id}`);
   if (saved && state.conversations.some((c) => c.id === saved)) await openConversation(saved);
-  else showNewChat();
+  else showNewChat({ focus: false }); // keep focus on the workspace picker
 }
 
 async function workspaceAction(action) {
@@ -374,11 +387,14 @@ function includedIds() {
   return state.documents.filter((d) => !state.excluded.has(d.id)).map((d) => d.id);
 }
 
-async function refreshDocuments() {
+/** Reload the library. A background poll only re-renders when something actually changed. */
+async function refreshDocuments({ poll = false } = {}) {
   const ws = state.workspaceId;
+  let changed = true;
   try {
     const { documents } = await api.documents(ws);
     if (ws !== state.workspaceId) return;
+    changed = JSON.stringify(documents) !== JSON.stringify(state.documents);
     state.documents = documents;
     const ids = new Set(documents.map((d) => d.id));
     state.excluded = new Set([...state.excluded].filter((id) => ids.has(id)));
@@ -386,9 +402,11 @@ async function refreshDocuments() {
   } catch (err) {
     toast(err.message, 'error');
   }
-  renderDocuments();
-  renderScope();
-  renderWelcome();
+  if (changed || !poll) {
+    renderDocuments();
+    renderScope();
+    renderWelcome();
+  }
   schedulePolling();
 }
 
@@ -407,7 +425,7 @@ function schedulePolling() {
     return;
   }
   state.pollCount += 1;
-  state.pollTimer = setTimeout(refreshDocuments, SUMMARY_POLL_MS);
+  state.pollTimer = setTimeout(() => refreshDocuments({ poll: true }), SUMMARY_POLL_MS);
 }
 
 function docMeta(doc) {
@@ -421,6 +439,10 @@ function docMeta(doc) {
 
 function renderDocuments() {
   const list = $('doc-list');
+  // Rebuilding the list drops keyboard focus, so note which control had it and restore it below.
+  const active = list.contains(document.activeElement) ? document.activeElement : null;
+  const focusDoc = active?.closest('.doc-item')?.dataset.docId;
+  const focusRole = active?.dataset.role;
   const count = state.documents.length;
   $('doc-count').textContent = plural(count, 'document');
   if (!count) {
@@ -431,11 +453,12 @@ function renderDocuments() {
     const excluded = state.excluded.has(doc.id);
     const expanded = state.expanded.has(doc.id);
     const summaryId = `summary-${doc.id}`;
-    const item = el('li', { class: `doc-item${excluded ? ' excluded' : ''}` });
+    const item = el('li', { class: `doc-item${excluded ? ' excluded' : ''}`, dataset: { docId: doc.id } });
 
     const check = el('input', {
       type: 'checkbox',
       class: 'doc-check',
+      dataset: { role: 'include' },
       checked: !excluded,
       'aria-label': `Include ${doc.filename} when searching`,
       onchange: (e) => {
@@ -449,6 +472,7 @@ function renderDocuments() {
     const expandBtn = el('button', {
       type: 'button',
       class: 'icon-btn',
+      dataset: { role: 'summary' },
       'aria-label': expanded ? 'Hide summary' : 'Show summary',
       'aria-expanded': String(expanded),
       'aria-controls': summaryId,
@@ -461,6 +485,7 @@ function renderDocuments() {
     const previewBtn = el('button', {
       type: 'button',
       class: 'icon-btn',
+      dataset: { role: 'preview' },
       'aria-label': `Preview ${doc.filename}`,
       title: 'Preview',
       onclick: () => previewDocument(doc),
@@ -468,6 +493,7 @@ function renderDocuments() {
     const deleteBtn = el('button', {
       type: 'button',
       class: 'icon-btn delete',
+      dataset: { role: 'delete' },
       'aria-label': `Remove ${doc.filename}`,
       onclick: () => removeDocument(doc),
     }, svgIcon(ICON_TRASH));
@@ -506,6 +532,9 @@ function renderDocuments() {
     }
     return item;
   }));
+  if (focusDoc && focusRole) {
+    list.querySelector(`.doc-item[data-doc-id="${CSS.escape(focusDoc)}"] [data-role="${focusRole}"]`)?.focus();
+  }
 }
 
 function renderScope() {
@@ -644,9 +673,12 @@ async function processUploads() {
         onSent: () => ui.working('Reading and indexing…'),
       });
       ui.done(`Added · ${plural(doc.chunk_count, 'passage')}`);
+      announce(`Added ${file.name}`);
+      state.pollCount = 0; // a new document gets its own summary polling budget
       if (ws === state.workspaceId) await refreshDocuments();
     } catch (err) {
       ui.fail(err.message);
+      announce(`Could not add ${file.name}: ${err.message}`);
     }
   }
   state.uploading = false;
@@ -661,10 +693,13 @@ async function addUrl(url) {
   try {
     const doc = await api.addUrl(ws, url);
     ui.done(`Added · ${plural(doc.chunk_count, 'passage')}`);
+    announce(`Added ${doc.filename}`);
     $('url-input').value = '';
+    state.pollCount = 0;
     if (ws === state.workspaceId) await refreshDocuments();
   } catch (err) {
     ui.fail(err.message);
+    announce(`Could not add the page: ${err.message}`);
   } finally {
     $('url-btn').disabled = false;
   }
@@ -674,7 +709,8 @@ async function addUrl(url) {
 
 function renderConversations() {
   const list = $('conv-list');
-  $('conv-search-row').hidden = state.conversations.length < 4 && !state.convQuery;
+  const searching = state.convQuery || document.activeElement === $('conv-search');
+  $('conv-search-row').hidden = state.conversations.length < 4 && !searching;
   if (!state.conversations.length) {
     list.replaceChildren(el('li', { class: 'empty-note', text: 'No saved conversations yet.' }));
     return;
@@ -690,7 +726,7 @@ function renderConversations() {
   for (const c of shown) {
     const group = dateGroup(c.updated_at);
     if (group !== lastGroup) {
-      items.push(el('li', { class: 'conv-group', role: 'presentation', text: group }));
+      items.push(el('li', { class: 'conv-group', text: group }));
       lastGroup = group;
     }
     items.push(el('li', { class: `conv-item${c.id === state.conversationId ? ' active' : ''}` },
@@ -745,7 +781,7 @@ function setChatHeader(conv) {
   $('export-btn').hidden = !conv;
 }
 
-function showNewChat() {
+function showNewChat({ focus = true } = {}) {
   abortStream();
   state.conversationId = null;
   store.set(`conversation.${state.workspaceId}`, null);
@@ -753,10 +789,12 @@ function showNewChat() {
   setChatHeader(null);
   renderConversations();
   renderWelcome();
-  $('query-input').focus();
+  if (focus) $('query-input').focus();
 }
 
 async function openConversation(id) {
+  // Clicking the conversation that is being answered must not stop the answer.
+  if (id === state.conversationId && state.stream) return;
   abortStream();
   state.conversationId = id;
   store.set(`conversation.${state.workspaceId}`, id);
@@ -837,12 +875,14 @@ function userMessage(text) {
 }
 
 function sourceCard(source, cited) {
+  // The accessible name is the visible text plus a hidden "Open source" lead-in, so what a
+  // screen reader says matches what is on screen (and voice control can target it).
   return el('button', {
     type: 'button',
     class: `source-card${cited ? '' : ' uncited'}`,
     dataset: { n: String(source.n) },
-    'aria-label': `Open source ${source.n}: ${source.filename}${source.page ? `, page ${source.page}` : ''}`,
   },
+  el('span', { class: 'sr-only', text: 'Open source ' }),
   el('span', { class: 'source-head' },
     el('span', { class: 'source-n', text: String(source.n) }),
     fileIcon(source.kind, 13),
@@ -878,6 +918,7 @@ function assistantMessage() {
 
   const feedbackButtons = (messageId, initial) => {
     let rating = initial || null;
+    let pending = false; // one request at a time, so replies can't arrive out of order
     const make = (value, icon, label) => el('button', {
       type: 'button',
       class: 'ghost-btn icon-only',
@@ -886,9 +927,11 @@ function assistantMessage() {
       'aria-pressed': String(rating === value),
       dataset: { rating: value },
       onclick: async (e) => {
+        if (pending) return;
         // currentTarget is cleared once the event finishes dispatching, so keep the group now.
         const group = e.currentTarget.parentElement;
         const next = rating === value ? null : value;
+        pending = true;
         try {
           await api.rateAnswer(messageId, next);
           rating = next;
@@ -897,6 +940,8 @@ function assistantMessage() {
           });
         } catch (err) {
           toast(err.message, 'error');
+        } finally {
+          pending = false;
         }
       },
     }, svgIcon(icon));
@@ -948,6 +993,7 @@ function assistantMessage() {
       renderMarkdown(body, text, { maxCite: sources.length });
       renderSources(new Set(citedList));
       showTools(messageId, null);
+      announce('Answer ready');
     },
     /** Show an error; `retry` (optional) adds a Try again button. */
     fail(message, partial = true, retry = null) {
@@ -956,9 +1002,9 @@ function assistantMessage() {
       body.classList.remove('streaming');
       if (partial && text) renderMarkdown(body, text, { maxCite: sources.length });
       else body.replaceChildren();
-      body.appendChild(el('p', { class: 'msg-error', text: message }));
+      body.appendChild(el('p', { class: 'msg-error', role: 'alert', text: message }));
       if (retry) {
-        tools.replaceChildren(el('button', { type: 'button', class: 'ghost-btn', onclick: retry },
+        tools.replaceChildren(el('button', { type: 'button', class: 'ghost-btn retry-btn', onclick: retry },
           svgIcon(ICON_RETRY), 'Try again'));
         tools.hidden = false;
       }
@@ -1067,6 +1113,12 @@ async function sendQuery(raw) {
   const query = raw.trim();
   if (!query || !readyToAsk()) return;
   const included = includedIds();
+  // An older failed answer's Try again would now resend its question out of order.
+  document.querySelectorAll('#messages .retry-btn').forEach((b) => {
+    const tools = b.parentElement;
+    b.remove();
+    tools.hidden = !tools.children.length;
+  });
 
   const controller = new AbortController();
   state.stream = controller;
@@ -1132,8 +1184,9 @@ async function sendQuery(raw) {
     });
     if (!finished) reply.fail('The connection closed before the answer finished.', true, retry);
   } catch (err) {
+    // Keep whatever had already arrived: a dropped connection mid-answer shouldn't wipe it.
     if (err.name === 'AbortError') reply.fail('Stopped. This answer was not saved.', true, retry);
-    else reply.fail(err.message, false, retry);
+    else reply.fail(err.message, true, retry);
   } finally {
     if (state.stream === controller) state.stream = null;
     setStreaming(false);
@@ -1144,25 +1197,38 @@ async function sendQuery(raw) {
 
 // A conversation created for a question that never got an answer has nothing in it; remove it.
 async function discardEmptyConversation(id) {
-  try {
-    await api.deleteConversation(id);
-  } catch { /* harmless if it is already gone */ }
+  // Let go of it first, so a question asked while the delete is in flight starts a new one.
   if (state.conversationId === id) {
     state.conversationId = null;
     store.set(`conversation.${state.workspaceId}`, null);
     setChatHeader(null);
   }
+  try {
+    await api.deleteConversation(id);
+  } catch { /* harmless if it is already gone */ }
 }
 
 /* ---------- Source viewer ---------- */
+
+let viewerOpener = null; // the control that opened the viewer gets focus back when it closes
 
 const viewer = createViewer({
   onClose: () => {
     $('shell').classList.remove('viewer-open');
     document.querySelectorAll('.cite.active, .source-card.active').forEach((n) => n.classList.remove('active'));
+    const opener = viewerOpener;
+    viewerOpener = null;
+    // Focus may still sit on a control inside the now-hidden viewer, or already be on <body>.
+    const lost = document.activeElement === document.body || $('viewer').contains(document.activeElement);
+    if (opener && opener.isConnected && lost) opener.focus({ preventScroll: true });
   },
   onError: (message) => toast(message, 'error'),
 });
+
+function rememberOpener() {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active !== document.body && !$('viewer').contains(active)) viewerOpener = active;
+}
 
 function openSource(messageEl, n, trigger) {
   const sources = messageSources.get(messageEl) || [];
@@ -1175,16 +1241,24 @@ function openSource(messageEl, n, trigger) {
   }
   document.querySelectorAll('.cite.active, .source-card.active').forEach((x) => x.classList.remove('active'));
   messageEl.querySelectorAll(`.cite[data-n="${n}"], .source-card[data-n="${n}"]`).forEach((x) => x.classList.add('active'));
+  if (trigger) viewerOpener = trigger;
   $('shell').classList.add('viewer-open');
   viewer.open(source, doc);
-  if (trigger && window.matchMedia('(max-width: 1100px)').matches) $('viewer-close').focus();
+  focusViewerOnNarrowScreens();
 }
 
 function previewDocument(doc) {
+  rememberOpener();
   document.querySelectorAll('.cite.active, .source-card.active').forEach((x) => x.classList.remove('active'));
   $('shell').classList.add('viewer-open');
   viewer.open({ n: null, chunk_index: 0, page: doc.page_count ? 1 : null, snippet: doc.summary || '' }, doc, { preview: true });
   closeSidebar();
+  focusViewerOnNarrowScreens();
+}
+
+/** Below 1100px the viewer covers the chat, so keyboard focus has to move into it. */
+function focusViewerOnNarrowScreens() {
+  if (window.matchMedia('(max-width: 1100px)').matches) $('viewer-close').focus();
 }
 
 /* ---------- Keyboard shortcuts ---------- */
@@ -1203,12 +1277,14 @@ function setupShortcuts() {
     if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       $('sidebar').classList.add('open');
+      $('sidebar-toggle').setAttribute('aria-expanded', 'true');
       setSection('conversations', true);
       $('conv-search-row').hidden = false;
       $('conv-search').focus();
       return;
     }
-    if (e.altKey && !mod && e.key.toLowerCase() === 'n') {
+    // e.code, not e.key: on a Mac, Option+N produces a dead key instead of "n".
+    if (e.altKey && !mod && e.code === 'KeyN') {
       e.preventDefault();
       showNewChat();
       return;
@@ -1273,9 +1349,11 @@ function bindEvents() {
   ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
   dz.addEventListener('drop', (e) => enqueueFiles([...e.dataTransfer.files]));
-  // Dropping a file anywhere else must not navigate away from the app.
-  window.addEventListener('dragover', (e) => e.preventDefault());
-  window.addEventListener('drop', (e) => e.preventDefault());
+  // Dropping a file anywhere else must not navigate away from the app. Text drags (into the
+  // question box, say) are left alone.
+  const carriesFiles = (e) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes('Files'));
+  window.addEventListener('dragover', (e) => { if (carriesFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', (e) => { if (carriesFiles(e)) e.preventDefault(); });
 
   $('url-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1328,10 +1406,12 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || $('dialog').open) return;
-    const openMenu = [...document.querySelectorAll('.menu')].some((m) => !m.hidden);
+    // A modal dialog handles its own Escape; it must not also close what is behind it.
+    if (e.key !== 'Escape' || $('dialog').open || $('shortcuts-dialog').open) return;
+    const openMenu = menus.find(({ menu }) => !menu.hidden);
     if (openMenu) {
-      document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; });
+      openMenu.close();
+      openMenu.button.focus();
     } else if (viewer.isOpen()) {
       viewer.close();
     } else {

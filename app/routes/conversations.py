@@ -1,6 +1,8 @@
 """Conversation endpoints, including the streaming chat endpoint."""
 
+import re
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Request, Response, status
 from fastapi.responses import StreamingResponse
@@ -77,8 +79,16 @@ def rate_answer(request: Request, message_id: MessageId, body: FeedbackIn) -> Fe
 @router.get("/conversations/{conversation_id}/export")
 def export_conversation(conversation_id: ConversationId) -> Response:
     text, filename = conversations.export_markdown(conversation_id)
+    # HTTP headers are Latin-1, so send an ASCII name plus the real one (RFC 6266), which
+    # keeps Arabic, Chinese or accented titles intact in every current browser.
+    stem = filename.removesuffix(".md")
+    fallback = " ".join(re.sub(r"[^A-Za-z0-9_\- ]", "", stem).split()) or "conversation"
     return Response(
         content=text,
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{fallback}.md\"; filename*=UTF-8''{quote(filename)}"
+            )
+        },
     )

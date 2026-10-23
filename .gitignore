@@ -1,9 +1,16 @@
 # Secrets — NEVER commit these
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.key
 *.pem
+
+# Databases anywhere, not just under data/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
 
 # Python
 __pycache__/

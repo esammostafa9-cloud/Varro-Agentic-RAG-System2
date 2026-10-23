@@ -6,11 +6,16 @@ services:
     region: oregon
     buildCommand: "pip install --upgrade pip && pip install -r requirements.txt"
     startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.10
       - key: ENVIRONMENT
         value: production
+      # Required: production refuses to start without it (12+ characters). Set it in the
+      # Render dashboard; every page and API call then asks for it.
+      - key: APP_PASSWORD
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: ALLOWED_ORIGINS

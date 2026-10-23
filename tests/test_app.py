@@ -19,6 +19,11 @@ class TestHealthAndHeaders:
         assert "default-src 'self'" in csp
         assert "frame-ancestors 'none'" in csp
         assert "script-src 'self';" in csp
+        assert "unsafe-inline" not in csp
+        # Everything, fonts included, comes from the app itself: no third-party hosts at all.
+        assert "style-src 'self';" in csp
+        assert "font-src 'self';" in csp
+        assert "https:" not in csp
         assert headers["x-frame-options"] == "DENY"
         assert headers["x-content-type-options"] == "nosniff"
 
@@ -27,6 +32,15 @@ class TestHealthAndHeaders:
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/javascript")
         assert resp.headers["cache-control"] == "no-cache"
+
+    def test_fonts_are_served_by_the_app(self, client):
+        page = client.get("/").text
+        assert "fonts.googleapis" not in page and "fonts.gstatic" not in page
+        font = client.get("/static/fonts/IBMPlexSans-Regular.woff2")
+        assert font.status_code == 200
+        assert font.headers["content-type"] == "font/woff2"
+        assert font.content[:4] == b"wOF2"
+        assert "SIL Open Font License" in client.get("/static/fonts/LICENSE.txt").text
 
     def test_unknown_route_is_json_404(self, client):
         resp = client.get("/api/nope")
@@ -46,6 +60,63 @@ class TestHealthAndHeaders:
             resp = c.get("/api/workspaces")
         assert resp.status_code == 500
         assert resp.json() == {"detail": "Internal server error"}
+
+
+class TestHardening:
+    def test_crash_response_keeps_security_headers_and_logs_no_message(self, client, monkeypatch, caplog):
+        from app.services import workspaces
+
+        def boom():
+            raise RuntimeError("text from a private document")
+
+        monkeypatch.setattr(workspaces, "list_workspaces", boom)
+        resp = client.get("/api/workspaces")
+        assert resp.status_code == 500
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert "default-src 'self'" in resp.headers["content-security-policy"]
+        assert "RuntimeError" in caplog.text
+        assert "private document" not in caplog.text
+
+    def test_chunked_body_over_the_limit_is_refused(self, client, workspace_id, app_env, monkeypatch):
+        monkeypatch.setattr(app_env, "max_upload_size_mb", 1)
+
+        def body():
+            for _ in range(3):
+                yield b"x" * (1024 * 1024)
+
+        resp = client.post(
+            f"/api/workspaces/{workspace_id}/documents/url",
+            content=body(),
+            headers={"content-type": "application/json"},
+        )
+        assert resp.status_code == 413
+        assert "1 MB" in resp.json()["detail"]
+
+    def test_rate_limit_uses_the_standard_error_shape(self, client):
+        from app.limiter import limiter
+
+        limiter.reset()
+        limiter.enabled = True
+        try:
+            for _ in range(61):
+                resp = client.put("/api/messages/999999/feedback", json={"rating": "up"})
+        finally:
+            limiter.enabled = False
+            limiter.reset()
+        assert resp.status_code == 429
+        assert set(resp.json()) == {"detail"}
+        assert resp.headers["retry-after"] == "60"
+
+    def test_unknown_fields_are_rejected(self, client):
+        resp = client.post("/api/workspaces", json={"name": "Thesis", "nmae": "typo"})
+        assert resp.status_code == 422
+
+    def test_http_libraries_do_not_log_request_urls(self, client):
+        import logging
+
+        # Their own level, not the effective one: pytest sets up root logging before the app does.
+        for name in ("httpx", "httpcore", "groq"):
+            assert logging.getLogger(name).level >= logging.WARNING, name
 
 
 class TestModels:
@@ -84,6 +155,8 @@ class TestModelFactory:
         ollama_model = llm.build_chat_model("ollama")
         assert isinstance(ollama_model, ChatOllama)
         assert ollama_model.model == app_env.ollama_model
+        # A stalled local model must not pin a server thread forever.
+        assert ollama_model.client_kwargs.get("timeout")
 
     def test_missing_groq_key_is_unavailable(self, app_env, monkeypatch):
         import pytest
@@ -109,6 +182,16 @@ class TestConfig:
         assert "supersecret" not in repr(s)
         assert "supersecret" not in str(s.model_dump())
 
+    def test_ollama_url_with_credentials_is_refused(self):
+        """The Ollama URL is shown in the model menu, so it must never carry a password."""
+        import pytest
+        from pydantic import ValidationError
+
+        from app.config import Settings
+
+        with pytest.raises(ValidationError, match="username or password"):
+            Settings(ollama_base_url="http://me:hunter2@localhost:11434", _env_file=None)
+
 
 class TestPrivacy:
     def test_vector_store_telemetry_is_disabled(self, app_env, monkeypatch):
@@ -118,3 +201,57 @@ class TestPrivacy:
         monkeypatch.setenv("ANONYMIZED_TELEMETRY", "True")
         vectorstore.reset()
         assert vectorstore.get_store()._client.get_settings().anonymized_telemetry is False
+
+
+class TestPasswordProtection:
+    """Deployed copies must not be open to anyone who finds the URL."""
+
+    PASSWORD = "correct horse battery staple"
+
+    def _client(self, app_env, monkeypatch, password):
+        from fastapi.testclient import TestClient
+        from pydantic import SecretStr
+
+        from app.main import create_app
+
+        monkeypatch.setattr(app_env, "app_password", SecretStr(password) if password else None)
+        return TestClient(create_app())
+
+    @staticmethod
+    def _basic(password, user="me"):
+        import base64
+
+        return {"Authorization": "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()}
+
+    def test_production_refuses_to_start_without_a_password(self):
+        import pytest
+        from pydantic import ValidationError
+
+        from app.config import Settings
+
+        with pytest.raises(ValidationError, match="APP_PASSWORD"):
+            Settings(environment="production", _env_file=None)
+        with pytest.raises(ValidationError, match="12 characters"):
+            Settings(environment="production", app_password="short", _env_file=None)
+        assert Settings(environment="production", app_password=self.PASSWORD, _env_file=None).is_production
+
+    def test_every_page_and_api_needs_the_password(self, app_env, monkeypatch):
+        with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            for path in ("/", "/static/js/app.js", "/api/workspaces"):
+                resp = c.get(path)
+                assert resp.status_code == 401, path
+                assert resp.headers["www-authenticate"].startswith("Basic")
+                assert resp.headers["x-content-type-options"] == "nosniff"
+            assert c.get("/api/workspaces", headers=self._basic("wrong password!!")).status_code == 401
+            assert c.get("/api/workspaces", headers={"Authorization": "Basic !!notbase64"}).status_code == 401
+            assert c.get("/api/workspaces", headers=self._basic(self.PASSWORD)).status_code == 200
+            assert c.get("/", headers=self._basic(self.PASSWORD, user="")).status_code == 200
+
+    def test_health_check_stays_open_for_the_host(self, app_env, monkeypatch):
+        with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            data = c.get("/api/health").json()
+        assert data["status"] == "ok"
+        assert self.PASSWORD not in str(data)
+
+    def test_local_use_needs_no_password(self, client):
+        assert client.get("/api/workspaces").status_code == 200

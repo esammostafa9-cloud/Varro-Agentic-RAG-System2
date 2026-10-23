@@ -80,6 +80,7 @@ export function createViewer({ onClose, onError }) {
   }
 
   async function open(source, doc, { preview = false } = {}) {
+    view.pageToken++; // a page still loading for the previous document must not land here
     view.doc = doc;
     view.chunk = null;
     const token = ++view.openToken;

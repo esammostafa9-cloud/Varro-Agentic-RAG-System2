@@ -8,7 +8,7 @@ def _pdf_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
-def make_pdf(pages: list[list[str]]) -> bytes:
+def make_pdf(pages: list[list[str]], size: tuple[int, int] = (612, 792)) -> bytes:
     """Return a PDF with one page per entry; each entry is a list of text lines."""
     objects: list[bytes] = []
     page_count = len(pages)
@@ -20,7 +20,7 @@ def make_pdf(pages: list[list[str]]) -> bytes:
     for i, lines in enumerate(pages):
         content_num = 5 + i * 2
         objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {size[0]} {size[1]}] "
             f"/Contents {content_num} 0 R /Resources << /Font << /F1 3 0 R >> >> >>".encode()
         )
         ops = ["BT", "/F1 12 Tf", "16 TL", "72 720 Td"]

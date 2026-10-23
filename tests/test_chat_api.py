@@ -145,6 +145,47 @@ class TestFailures:
         assert "Invalid API Key" not in events[-1]["data"]["detail"]
         assert client.get(f"/api/conversations/{conv}/messages").json()["messages"] == []
 
+    def test_failure_while_saving_is_reported(self, client, workspace_id, upload, fake_llm, monkeypatch):
+        """The tokens are already sent, so a save error must still end the stream with an event."""
+        from app.errors import NotFoundError
+        from app.services import conversations
+
+        upload(workspace_id, "a.txt", b"Some content to search.")
+        conv = _new_conversation(client, workspace_id)
+
+        def deleted_meanwhile(*args, **kwargs):
+            raise NotFoundError("Conversation not found")
+
+        monkeypatch.setattr(conversations, "add_exchange", deleted_meanwhile)
+        events = parse_sse(_ask(client, conv, "Question?").text)
+        assert events[-1]["event"] == "error"
+        assert "could not be saved" in events[-1]["data"]["detail"]
+
+    def test_empty_reply_shows_the_not_found_message(self, client, workspace_id, upload, fake_llm):
+        from app.rag import prompts
+
+        upload(workspace_id, "a.txt", b"Some content to search.")
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = ["  "]  # e.g. a reasoning model that spent its whole budget thinking
+        events = parse_sse(_ask(client, conv, "Question?").text)
+        shown = "".join(e["data"]["text"] for e in events if e["event"] == "token")
+        assert shown.strip() == prompts.NOT_FOUND
+        assert events[-1]["event"] == "done"
+
+    def test_absurd_citation_does_not_break_the_stream(self, client, workspace_id, upload, fake_llm):
+        upload(workspace_id, "a.txt", b"Some content to search.")
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = ["Odd [" + "9" * 5000 + "] reply [1]."]
+        events = parse_sse(_ask(client, conv, "Question?").text)
+        assert events[-1]["event"] == "done"
+        assert events[-1]["data"]["cited"] == [1]
+
+    def test_misspelt_field_is_rejected_not_ignored(self, client, workspace_id, upload):
+        """A typo such as document_id must not silently widen the search to every document."""
+        doc = upload(workspace_id, "a.txt", b"Some content to search.").json()["id"]
+        conv = _new_conversation(client, workspace_id)
+        assert _ask(client, conv, "Question?", document_id=[doc]).status_code == 422
+
 
 class TestCitationNormalisation:
     def test_fullwidth_citations_are_saved_in_plain_form(self, client, workspace_id, upload, fake_llm):

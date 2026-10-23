@@ -11,9 +11,9 @@ class TestTokenize:
     def test_lowercases_and_drops_stopwords(self):
         assert keyword.tokenize("What is THE Payback time?") == ["payback", "time"]
 
-    def test_keeps_numbers_with_separators(self):
+    def test_keeps_decimals_and_drops_thousands_separators(self):
         assert keyword.tokenize("1,240 bikes, 6.8 years, 25 km/h") == [
-            "1,240",
+            "1240",
             "bikes",
             "6.8",
             "years",
@@ -21,6 +21,15 @@ class TestTokenize:
             "km",
             "h",
         ]
+        assert keyword.tokenize("1240") == keyword.tokenize("1,240")
+
+    def test_splits_comma_separated_numbers(self):
+        assert keyword.tokenize("2023,2024,2025") == ["2023", "2024", "2025"]
+
+    def test_handles_any_language(self):
+        assert keyword.tokenize("Café Müller, naïve") == ["café", "müller", "naïve"]
+        assert keyword.tokenize("سياسة السلامة") == ["سياسة", "السلامة"]
+        assert keyword.tokenize("１２ km") == ["12", "km"]
 
 
 class TestBM25:
@@ -107,8 +116,44 @@ class TestHybridRetrieval:
         other = client.post("/api/workspaces", json={"name": "Other"}).json()["id"]
         mine = upload(workspace_id, "mine.txt", b"Kestrel helmet policy notes.").json()["id"]
         upload(workspace_id, "mine2.txt", b"Kestrel helmet usage figures.")
-        upload(other, "theirs.txt", b"Kestrel helmet secrets.")
+        theirs = upload(other, "theirs.txt", b"Kestrel helmet secrets.").json()["id"]
         ids = {d.metadata["document_id"] for d, _ in keyword.search("helmet", workspace_id, None, k=10)}
-        assert "theirs" not in str(ids) and len(ids) == 2
+        assert theirs not in ids and len(ids) == 2
         only = keyword.search("helmet", workspace_id, [mine], k=10)
         assert {d.metadata["document_id"] for d, _ in only} == {mine}
+
+
+class TestIndexCache:
+    def test_change_during_a_build_is_not_lost(self, app_env, monkeypatch):
+        from app.rag import vectorstore
+
+        builds = []
+
+        def chunks_while_a_document_changes(workspace_id):
+            builds.append(workspace_id)
+            keyword.invalidate(workspace_id)  # an upload finishes while the index is being built
+            return [_doc("a", 0, "zephyr notes")]
+
+        monkeypatch.setattr(vectorstore, "workspace_chunks", chunks_while_a_document_changes)
+        keyword.search("zephyr", "ws", None, k=3)
+        keyword.search("zephyr", "ws", None, k=3)
+        assert len(builds) == 2  # the first index was already stale, so it was not cached
+
+    def test_failed_upload_leaves_no_ghost_passages(self, client, workspace_id, upload, monkeypatch):
+        import pytest
+
+        from app.rag import vectorstore
+        from app.services import documents
+
+        upload(workspace_id, "a.txt", b"Alpha notes about stations.")
+        real_add = vectorstore.add_chunks
+
+        def add_then_fail(**kwargs):
+            real_add(**kwargs)
+            keyword.search("zephyr", workspace_id, None, k=3)  # a question arrives mid-upload
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(vectorstore, "add_chunks", add_then_fail)
+        with pytest.raises(RuntimeError):
+            documents.add_upload(workspace_id, "b.txt", b"The zephyr model is quieter.")
+        assert keyword.search("zephyr", workspace_id, None, k=3) == []

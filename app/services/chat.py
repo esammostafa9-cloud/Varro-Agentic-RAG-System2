@@ -111,6 +111,9 @@ def friendly_error(exc: Exception) -> str:
         return "The Groq API key was rejected. Check GROQ_API_KEY in your .env file."
     if isinstance(exc, groq.RateLimitError):
         return "Groq's rate limit was reached. Wait a minute and try again."
+    # Timeouts first: Groq's timeout error is a kind of connection error.
+    if isinstance(exc, groq.APITimeoutError | httpx.TimeoutException):
+        return "The model took too long to answer. Please try again."
     if isinstance(exc, groq.APIConnectionError):
         return "Could not reach Groq. Check your internet connection."
     if isinstance(exc, httpx.ConnectError | ConnectionError):
@@ -138,13 +141,20 @@ def stream(turn: PreparedTurn) -> Iterator[str]:
             logger.warning("Answer generation failed (%s)", type(exc).__name__)
             yield _sse("error", {"detail": friendly_error(exc)})
             return
-    else:
-        parts.append(prompts.NOT_FOUND)
+    if not "".join(parts).strip():
+        # No passages, or the model sent nothing: say so rather than show an empty answer.
+        parts = [prompts.NOT_FOUND]
         yield _sse("token", {"text": prompts.NOT_FOUND})
 
-    # Store citations in one plain form, whatever bracket style the model used.
-    answer = prompts.normalize_citations("".join(parts).strip()) or prompts.NOT_FOUND
-    cited = prompts.extract_citations(answer, len(turn.passages))
-    sources = [{**p.public(), "cited": p.n in cited} for p in turn.passages]
-    saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources)
+    # The tokens are out, so from here a failure must still end the stream with an event.
+    try:
+        # Store citations in one plain form, whatever bracket style the model used.
+        answer = prompts.normalize_citations("".join(parts).strip())
+        cited = prompts.extract_citations(answer, len(turn.passages))
+        sources = [{**p.public(), "cited": p.n in cited} for p in turn.passages]
+        saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources)
+    except Exception as exc:
+        logger.warning("Could not save answer for %s (%s)", turn.conversation_id, type(exc).__name__)
+        yield _sse("error", {"detail": "The answer could not be saved. Please try again."})
+        return
     yield _sse("done", {"message_id": saved["message_id"], "title": saved["title"], "cited": cited})

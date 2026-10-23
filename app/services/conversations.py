@@ -148,30 +148,35 @@ def add_exchange(conversation_id: str, question: str, answer: str, sources: list
     return {"message_id": cur.lastrowid, "title": title}
 
 
+def _md_text(text: str) -> str:
+    """Neutralise HTML: a Markdown previewer would load an <img> a document slipped into an answer."""
+    return text.replace("<", "&lt;")
+
+
 def export_markdown(conversation_id: str) -> tuple[str, str]:
-    """(markdown text, safe filename) for a conversation."""
+    """(markdown text, filename) for a conversation. The filename may contain any letters."""
     conv = get_conversation(conversation_id)
     messages = get_messages(conversation_id)
     workspace = workspaces.get_workspace(conv["workspace_id"])
     exported = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
-        f"# {conv['title']}",
+        f"# {_md_text(conv['title'])}",
         "",
-        f"_Workspace: {workspace['name']} · Exported {exported} from Sentinel RAG_",
+        f"_Workspace: {_md_text(workspace['name'])} · Exported {exported} from Sentinel RAG_",
         "",
     ]
     for m in messages:
         if m["role"] == "user":
-            lines += ["---", "", f"**You:** {m['content']}", ""]
+            lines += ["---", "", f"**You:** {_md_text(m['content'])}", ""]
         else:
-            lines += ["**Sentinel:**", "", m["content"], ""]
+            lines += ["**Sentinel:**", "", _md_text(m["content"]), ""]
             # List what the answer cites; older answers without citation flags list everything.
             listed = [s for s in m["sources"] if s.get("cited")] or m["sources"]
             if listed:
                 lines.append("Sources:")
                 for s in listed:
                     where = f"{s['filename']}, page {s['page']}" if s.get("page") else s["filename"]
-                    lines.append(f"{s['n']}. {where}")
+                    lines.append(f"{s['n']}. {_md_text(where)}")
                 lines.append("")
     filename = re.sub(r"[^\w\- ]", "_", conv["title"]).strip()[:80] or "conversation"
     return "\n".join(lines).rstrip() + "\n", f"{filename}.md"

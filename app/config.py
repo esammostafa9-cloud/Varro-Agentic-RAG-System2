@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -14,6 +14,7 @@ RetrievalMode = Literal["hybrid", "dense", "keyword"]
 
 # Values copied from .env.example that mean "not filled in yet".
 _PLACEHOLDER_KEYS = {"", "your_groq_api_key_here", "changeme"}
+MIN_PASSWORD_LENGTH = 12
 
 
 class Settings(BaseSettings):
@@ -40,6 +41,9 @@ class Settings(BaseSettings):
 
     # Server
     environment: str = "development"
+    # Password for every page and API call (HTTP Basic; any user name). Required in production,
+    # because there are no accounts: without it anyone who finds the URL could read everything.
+    app_password: SecretStr | None = None
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
     # Host headers the app answers to. Blocks DNS-rebinding attacks from other websites.
     allowed_hosts: str = "localhost,127.0.0.1,[::1]"
@@ -81,7 +85,28 @@ class Settings(BaseSettings):
         parsed = urlparse(v)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise ValueError("OLLAMA_BASE_URL must be an http(s) URL")
+        if parsed.username or parsed.password:
+            # The URL is shown in the model menu and in error messages.
+            raise ValueError("OLLAMA_BASE_URL must not contain a username or password")
         return v.rstrip("/")
+
+    @field_validator("app_password", mode="before")
+    @classmethod
+    def _drop_placeholder_password(cls, v):
+        if v is None:
+            return None
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else str(v)
+        return None if raw.strip() in _PLACEHOLDER_KEYS else raw
+
+    @model_validator(mode="after")
+    def _deployments_need_a_password(self) -> "Settings":
+        # Fail closed: a production deployment with no password would be open to the internet.
+        if self.environment == "production":
+            if self.app_password is None:
+                raise ValueError("APP_PASSWORD must be set when ENVIRONMENT=production")
+            if len(self.app_password.get_secret_value()) < MIN_PASSWORD_LENGTH:
+                raise ValueError(f"APP_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters")
+        return self
 
     @property
     def groq_configured(self) -> bool:

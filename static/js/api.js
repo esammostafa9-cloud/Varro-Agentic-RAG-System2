@@ -65,8 +65,7 @@ export const api = {
   deleteDocument: (id) => request(`/api/documents/${enc(id)}`, { method: 'DELETE' }),
   regenerateSummary: (id) => request(`/api/documents/${enc(id)}/summary`, { method: 'POST' }),
   chunk: (id, index) => request(`/api/documents/${enc(id)}/chunks/${enc(index)}`),
-  fileUrl: (id) => `/api/documents/${enc(id)}/file`,
-  downloadUrl: (id) => `/api/documents/${enc(id)}/file?download=true`,
+  downloadUrl: (id) => `/api/documents/${enc(id)}/file`,
   pageImageUrl: (id, page) => `/api/documents/${enc(id)}/pages/${enc(page)}/image`,
 
   conversations: (ws) => request(`/api/workspaces/${enc(ws)}/conversations`),
@@ -139,20 +138,32 @@ export async function streamMessage(conversationId, body, { signal, onEvent }) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let cut;
-    while ((cut = buffer.indexOf('\n\n')) !== -1) {
-      const evt = parseEvent(buffer.slice(0, cut));
-      buffer = buffer.slice(cut + 2);
+  try {
+    for (;;) {
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if (err.name === 'AbortError') throw err;
+        // Browsers word this differently ("network error", "Load failed"); say it plainly.
+        throw new ApiError('The connection dropped before the answer finished.', 0);
+      }
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) !== -1) {
+        const evt = parseEvent(buffer.slice(0, cut));
+        buffer = buffer.slice(cut + 2);
+        if (evt) onEvent(evt);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      const evt = parseEvent(buffer);
       if (evt) onEvent(evt);
     }
-  }
-  buffer += decoder.decode();
-  if (buffer.trim()) {
-    const evt = parseEvent(buffer);
-    if (evt) onEvent(evt);
+  } finally {
+    // If anything above threw, stop the download so the server stops generating too.
+    reader.cancel().catch(() => {});
   }
 }

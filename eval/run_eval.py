@@ -10,6 +10,7 @@ Results are printed and written to eval/results.md and eval/results.json.
 """
 
 import argparse
+import gc
 import json
 import os
 import statistics
@@ -33,6 +34,11 @@ def _parse_sse(chunk: str) -> tuple[str, dict]:
         elif line.startswith("data:"):
             data += line[5:].strip()
     return event, json.loads(data) if data else {}
+
+
+def _mean(values) -> float:
+    values = list(values)
+    return statistics.mean(values) if values else 0.0
 
 
 def _page_of(doc) -> tuple[str, int]:
@@ -62,9 +68,9 @@ def evaluate_retrieval(questions, workspace_id, k, modes):
                 }
             )
         results[mode] = {
-            "hit_at_k": statistics.mean(r["hit"] for r in rows),
-            "recall_at_k": statistics.mean(r["recall"] for r in rows),
-            "mrr": statistics.mean(r["rr"] for r in rows),
+            "hit_at_k": _mean(r["hit"] for r in rows),
+            "recall_at_k": _mean(r["recall"] for r in rows),
+            "mrr": _mean(r["rr"] for r in rows),
             "questions": rows,
         }
     return results
@@ -88,17 +94,20 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause):
 
         started = time.perf_counter()
         answer, sources, cited, error = "", [], [], None
-        turn = chat.prepare(conversation, q["question"], allowed)
-        for chunk in chat.stream(turn):
-            event, data = _parse_sse(chunk)
-            if event == "sources":
-                sources = data["sources"]
-            elif event == "token":
-                answer += data["text"]
-            elif event == "done":
-                cited = data["cited"]
-            elif event == "error":
-                error = data["detail"]
+        try:
+            turn = chat.prepare(conversation, q["question"], allowed)
+            for chunk in chat.stream(turn):
+                event, data = _parse_sse(chunk)
+                if event == "sources":
+                    sources = data["sources"]
+                elif event == "token":
+                    answer += data["text"]
+                elif event == "done":
+                    cited = data["cited"]
+                elif event == "error":
+                    error = data["detail"]
+        except Exception as exc:  # one bad question must not throw away the answers already paid for
+            error = type(exc).__name__
         seconds = time.perf_counter() - started
         cited_sources = [s for s in sources if s["n"] in cited]
 
@@ -157,9 +166,20 @@ def _summarise_answers(rows, provider, model):
         "refused": sum(r["refused"] for r in refusals),
         "unanswerable": len(refusals),
         "errors": sum(1 for r in rows if r["error"]),
-        "median_seconds": statistics.median(r["seconds"] for r in rows),
+        "median_seconds": statistics.median(r["seconds"] for r in rows) if rows else 0.0,
+        "by_kind": _by_kind(answerable + refusals),
         "questions": rows,
     }
+
+
+def _by_kind(rows) -> dict:
+    """Passes per question type: correct answers, or correct refusals for unanswerable ones."""
+    kinds: dict = {}
+    for r in rows:
+        passed = r.get("correct", r.get("refused")) and r.get("cited_right_page", True)
+        total, ok = kinds.get(r["kind"], (0, 0))
+        kinds[r["kind"]] = (total + 1, ok + bool(passed))
+    return {kind: {"passed": ok, "total": total} for kind, (total, ok) in kinds.items()}
 
 
 def _markdown(report) -> str:
@@ -200,10 +220,14 @@ def _markdown(report) -> str:
             "| Measure | Result |",
             "|---|---|",
             f"| Correct facts | {a['correct']} / {a['answerable']} |",
-            f"| Cited the right page | {a['cited_right_page']} / {a['answerable']} |",
+            f"| Cited every expected page | {a['cited_right_page']} / {a['answerable']} |",
             f"| Refused unanswerable questions | {a['refused']} / {a['unanswerable']} |",
             f"| Errors | {a['errors']} |",
             f"| Median time per question | {a['median_seconds']:.1f} s |",
+            "",
+            "| Question type | Passed |",
+            "|---|---|",
+            *(f"| {kind} | {k['passed']} / {k['total']} |" for kind, k in a.get("by_kind", {}).items()),
             "",
             "Misses: "
             + (
@@ -218,7 +242,14 @@ def _markdown(report) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv=None) -> int:
+def _depth(value: str) -> int:
+    k = int(value)
+    if not 1 <= k <= 12:  # the range the app itself accepts for RETRIEVAL_K
+        raise argparse.ArgumentTypeError("must be between 1 and 12")
+    return k
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -226,20 +257,30 @@ def main(argv=None) -> int:
         "--answers", action="store_true", help="also generate answers (uses your model quota)"
     )
     parser.add_argument(
-        "--k", type=int, nargs="+", default=[2, 4], help="retrieval depths to test (default 2 4)"
+        "--k", type=_depth, nargs="+", default=[2, 4], help="retrieval depths to test, 1-12 (default 2 4)"
     )
     parser.add_argument("--pause", type=float, default=2.0, help="seconds between answer calls (default 2)")
     parser.add_argument("--out", default=str(ROOT / "eval" / "results"), help="output path without extension")
     parser.add_argument(
         "--rescore", action="store_true", help="re-score the answers saved in --out.json (no model calls)"
     )
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if args.answers and args.rescore:
         parser.error("use either --answers or --rescore")
 
+    # Chroma may still hold its files open on Windows when we finish, hence ignore_cleanup_errors.
+    with tempfile.TemporaryDirectory(prefix="sentinel-eval-", ignore_cleanup_errors=True) as tmp:
+        return _run(parser, args, Path(tmp))
+
+
+def _run(parser, args, tmp: Path) -> int:
     # Must happen before the app is imported, so settings pick up the throwaway data folder.
-    tmp = tempfile.mkdtemp(prefix="sentinel-eval-")
-    os.environ["DATA_DIR"] = str(Path(tmp) / "data")
+    os.environ["DATA_DIR"] = str(tmp / "data")
     os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
     sys.path.insert(0, str(ROOT))
 
@@ -289,6 +330,15 @@ def main(argv=None) -> int:
     out.with_suffix(".json").write_text(json.dumps(report, indent=2) + lf, encoding="utf-8", newline=lf)
     out.with_suffix(".md").write_text(_markdown(report), encoding="utf-8", newline=lf)
     print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
+
+    # Close Chroma so its files can be deleted with the temporary folder (Windows locks open files).
+    from chromadb.api.client import SharedSystemClient
+
+    from app.rag import vectorstore
+
+    vectorstore.reset()
+    SharedSystemClient.clear_system_cache()
+    gc.collect()  # the vector index files stay memory-mapped until their objects are collected
     return 0
 
 

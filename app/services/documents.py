@@ -146,6 +146,8 @@ def _ingest(*, workspace_id: str, kind: str, display_name: str, data: bytes, sou
             )
     except BaseException:
         _cleanup(document_id, storage_name)
+        # A search during the upload may have cached an index holding the removed chunks.
+        keyword.invalidate(workspace_id)
         raise
     keyword.invalidate(workspace_id)
     logger.info("Indexed document %s (%s, %d chunks)", document_id, kind, len(chunks))

@@ -31,6 +31,14 @@ class TestAnswerMetrics:
         assert metrics.contains_facts("The fleet had 1240 E-BIKES.", ["1,240", "e-bikes"])
         assert not metrics.contains_facts("The fleet had 1,204 bikes.", ["1,240"])
 
+    def test_facts_match_whole_numbers_only(self):
+        assert not metrics.contains_facts("There were 112 bikes in 2016.", ["12"])
+        assert not metrics.contains_facts("Founded in 2016.", ["16"])
+        assert not metrics.contains_facts("Version 16.5 shipped.", ["16"])
+        assert metrics.contains_facts("Riders must be 16 or older.", ["16"])
+        assert metrics.contains_facts("It costs RM 29/month.", [["RM 29", "RM29"]])
+        assert metrics.contains_facts("Limited to 25 km/h.", ["25 km/h"])
+
     def test_refusal_detection(self):
         assert metrics.is_refusal(
             "The provided documents do not contain information to answer this question."
@@ -40,11 +48,25 @@ class TestAnswerMetrics:
         )
         assert not metrics.is_refusal("Riders must be at least 16 [1].")
 
+    def test_refusal_must_be_the_whole_answer(self):
+        refusal = "The provided documents do not contain information to answer this question."
+        assert not metrics.is_refusal(refusal + " However, the CEO is Jane Tan.")
+
+    def test_refusal_text_matches_the_app(self):
+        from app.rag import prompts
+
+        assert prompts.NOT_FOUND.lower().rstrip(".") == metrics.NOT_FOUND
+
     def test_citation_accuracy(self):
         cited = [{"filename": R, "page": 4}, {"filename": P, "page": 1}]
         assert metrics.citations_hit(cited, [(R, 4)])
+        assert metrics.citations_hit(cited, [(R, 4), (P, 1)])
         assert not metrics.citations_hit(cited, [(R, 5)])
         assert not metrics.citations_hit([], [(R, 4)])
+
+    def test_cross_document_answers_must_cite_every_expected_page(self):
+        cited = [{"filename": R, "page": 3}]
+        assert not metrics.citations_hit(cited, [(R, 3), (P, 2)])
 
 
 class TestDataset:
@@ -121,3 +143,15 @@ class TestRescore:
         result = rescore_answers(questions, previous)
         assert (result["correct"], result["cited_right_page"], result["refused"]) == (1, 1, 1)
         assert [q["id"] for q in result["questions"]] == ["a", "b"]
+
+
+class TestRunner:
+    def test_rejects_depths_outside_the_app_range(self):
+        import pytest
+
+        from eval.run_eval import build_parser
+
+        for bad in ("0", "-2", "13"):
+            with pytest.raises(SystemExit):
+                build_parser().parse_args(["--k", bad])
+        assert build_parser().parse_args(["--k", "2", "4"]).k == [2, 4]

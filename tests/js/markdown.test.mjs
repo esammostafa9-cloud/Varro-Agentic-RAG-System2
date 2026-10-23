@@ -1,4 +1,4 @@
-// Run with: node --test tests/js
+// Run with: node --test tests/js/markdown.test.mjs
 // A tiny DOM stand-in is enough because markdown.js only creates and appends nodes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,4 +102,22 @@ test('full-width and annotated citations become buttons too', () => {
   const cites = find(root, (n) => n.className === 'cite').map((n) => n.dataset.n);
   assert.deepEqual(cites, ['1', '2', '3', '1', '3']);
   assert.ok(!root.textContent.includes('【'));
+});
+
+test('citation ranges and semicolons expand like on the server', () => {
+  const root = render('Speeds [1-3] and rules [2; 3].', 3);
+  const cites = find(root, (n) => n.className === 'cite').map((n) => n.dataset.n);
+  assert.deepEqual(cites, ['1', '2', '3', '2', '3']);
+});
+
+test('years and other bracketed numbers keep their brackets', () => {
+  const root = render('See Smith [2019] and [2023] UKSC 5, and arr[0].', 3);
+  assert.equal(find(root, (n) => n.className.startsWith('cite')).length, 0);
+  assert.match(root.textContent, /Smith \[2019\] and \[2023\] UKSC 5, and arr\[0\]\./);
+});
+
+test('a heading that ends in # keeps it', () => {
+  const root = render('## Learning C#\n\n## Closed heading ##');
+  const headings = find(root, (n) => n.tagName === 'h4').map((h) => h.textContent);
+  assert.deepEqual(headings, ['Learning C#', 'Closed heading']);
 });

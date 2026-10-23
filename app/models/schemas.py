@@ -2,13 +2,19 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.security import ID_PATTERN
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 DocumentId = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
+
+
+class RequestModel(BaseModel):
+    """Request bodies refuse unknown fields, so a typo such as document_id fails loudly."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 # Health and models
@@ -42,14 +48,14 @@ class ModelsOut(BaseModel):
     providers: list[ProviderOut]
 
 
-class SetProviderIn(BaseModel):
+class SetProviderIn(RequestModel):
     provider: Literal["groq", "ollama"]
 
 
 # Workspaces
 
 
-class WorkspaceIn(BaseModel):
+class WorkspaceIn(RequestModel):
     name: Name
 
 
@@ -86,7 +92,7 @@ class DocumentList(BaseModel):
     documents: list[DocumentOut]
 
 
-class UrlIn(BaseModel):
+class UrlIn(RequestModel):
     url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=2000)]
 
 
@@ -108,11 +114,11 @@ class ChunkOut(BaseModel):
 # Conversations
 
 
-class ConversationIn(BaseModel):
+class ConversationIn(RequestModel):
     title: Title | None = None
 
 
-class ConversationRename(BaseModel):
+class ConversationRename(RequestModel):
     title: Title
 
 
@@ -153,7 +159,7 @@ class MessageList(BaseModel):
     messages: list[MessageOut]
 
 
-class FeedbackIn(BaseModel):
+class FeedbackIn(RequestModel):
     rating: Literal["up", "down"] | None
 
 
@@ -162,6 +168,6 @@ class FeedbackOut(BaseModel):
     rating: Literal["up", "down"] | None
 
 
-class MessageIn(BaseModel):
+class MessageIn(RequestModel):
     query: str = Field(..., max_length=4000)
     document_ids: list[DocumentId] | None = Field(default=None, max_length=500)

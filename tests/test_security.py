@@ -126,6 +126,7 @@ class TestValidatePublicUrl:
             "http://10.1.2.3/",
             "https://no-such-host.invalid/",
             "not a url",
+            "https://example.com/a\nb",
         ],
     )
     def test_rejects_unsafe_or_invalid(self, url):

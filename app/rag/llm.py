@@ -106,6 +106,9 @@ def build_chat_model(provider: str) -> BaseChatModel:
             base_url=settings.ollama_base_url,
             temperature=settings.llm_temperature,
             num_predict=settings.llm_max_tokens,
+            # Per-read timeout. Without one a stalled model pins a server thread forever,
+            # and Stop can't free it. Generous enough for a cold model load.
+            client_kwargs={"timeout": 180},
         )
     raise UnavailableError(f"Unknown provider: {provider}")
 

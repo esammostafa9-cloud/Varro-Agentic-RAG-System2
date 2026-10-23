@@ -4,6 +4,7 @@ import json
 import logging
 
 from app import db
+from app.errors import NotFoundError
 from app.rag import llm, prompts, vectorstore
 from app.services import documents
 
@@ -47,4 +48,7 @@ def summarize_document(document_id: str) -> dict:
         # Log the error type only: messages from the model call could echo document text.
         logger.warning("Summary failed for document %s (%s)", document_id, type(exc).__name__)
         _set(document_id, "failed")
-    return documents.get_document(document_id)
+    try:
+        return documents.get_document(document_id)
+    except NotFoundError:  # deleted while the summary was being written
+        return {}

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-10-23 16:40 UTC",
+  "generated": "2026-10-23 19:14 UTC",
   "questions": 21,
   "retrieval": {
     "2": {
@@ -2145,6 +2145,32 @@
     "unanswerable": 4,
     "errors": 0,
     "median_seconds": 4.81,
+    "by_kind": {
+      "fact": {
+        "passed": 4,
+        "total": 4
+      },
+      "follow-up": {
+        "passed": 4,
+        "total": 4
+      },
+      "cross-document": {
+        "passed": 3,
+        "total": 3
+      },
+      "buried": {
+        "passed": 5,
+        "total": 5
+      },
+      "scope": {
+        "passed": 2,
+        "total": 2
+      },
+      "unanswerable": {
+        "passed": 3,
+        "total": 3
+      }
+    },
     "questions": [
       {
         "id": "fact-fleet",
