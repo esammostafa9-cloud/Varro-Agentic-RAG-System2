@@ -10,6 +10,7 @@ class TestHealthAndHeaders:
         assert data["status"] == "ok"
         assert data["llm"]["provider"] == "groq"
         assert data["llm"]["configured"] is True
+        assert data["max_upload_mb"] == 20
         assert "gsk_" not in str(data)
 
     def test_security_headers(self, client):
@@ -25,6 +26,7 @@ class TestHealthAndHeaders:
         resp = client.get("/static/js/app.js")
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/javascript")
+        assert resp.headers["cache-control"] == "no-cache"
 
     def test_unknown_route_is_json_404(self, client):
         resp = client.get("/api/nope")

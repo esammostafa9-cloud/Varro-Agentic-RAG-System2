@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # Server
     environment: str = "development"
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
+    # Host headers the app answers to. Blocks DNS-rebinding attacks from other websites.
+    allowed_hosts: str = "localhost,127.0.0.1,[::1]"
     rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
 
     # Ingestion and retrieval
@@ -89,6 +91,10 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+
+    @property
+    def trusted_hosts(self) -> list[str]:
+        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
 
     @property
     def max_upload_bytes(self) -> int:

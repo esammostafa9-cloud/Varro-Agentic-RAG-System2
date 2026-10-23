@@ -49,6 +49,7 @@ class TestConversations:
 
     def test_export_markdown(self, client, workspace_id, upload, fake_llm):
         upload(workspace_id, "notes.txt", b"Retrieval augmented generation notes.")
+        upload(workspace_id, "unrelated.txt", b"Cooking recipes for pasta and rice.")
         conv = _create(client, workspace_id, title="RAG: notes/1").json()["id"]
         fake_llm.answers = ["RAG combines retrieval with generation [1]."]
         client.post(f"/api/conversations/{conv}/messages", json={"query": "What is RAG?"})
@@ -62,7 +63,9 @@ class TestConversations:
         assert body.startswith("# RAG: notes/1")
         assert "What is RAG?" in body
         assert "RAG combines retrieval with generation [1]." in body
-        assert "notes.txt" in body
+        assert "1. notes.txt" in body or "1. unrelated.txt" in body
+        # Only cited passages are listed as sources.
+        assert "\n2. " not in body
 
     def test_deleting_workspace_deletes_conversations(self, client):
         ws = client.post("/api/workspaces", json={"name": "Temp"}).json()["id"]

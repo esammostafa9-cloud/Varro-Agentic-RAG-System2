@@ -1,0 +1,98 @@
+// Run with: node --test tests/js
+// A tiny DOM stand-in is enough because markdown.js only creates and appends nodes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+class Node {
+  constructor(tag) {
+    this.tagName = tag;
+    this.children = [];
+    this.attrs = {};
+    this.dataset = {};
+    this.className = '';
+    this._text = '';
+  }
+  appendChild(child) {
+    if (child.tagName === '#fragment') this.children.push(...child.children);
+    else this.children.push(child);
+    return child;
+  }
+  replaceChildren(...nodes) {
+    this.children = [];
+    nodes.forEach((n) => this.appendChild(n));
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  get lastElementChild() { return [...this.children].reverse().find((c) => c.tagName !== '#text') || null; }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  get textContent() {
+    return this.tagName === '#text' ? this._text : this._text + this.children.map((c) => c.textContent).join('');
+  }
+}
+
+globalThis.document = {
+  createElement: (tag) => new Node(tag),
+  createTextNode: (text) => { const n = new Node('#text'); n._text = text; return n; },
+  createDocumentFragment: () => new Node('#fragment'),
+};
+
+const { renderMarkdown } = await import('../../static/js/markdown.js');
+
+function render(text, maxCite = 3) {
+  const root = new Node('div');
+  renderMarkdown(root, text, { maxCite });
+  return root;
+}
+
+function find(node, pred, out = []) {
+  if (pred(node)) out.push(node);
+  node.children.forEach((c) => find(c, pred, out));
+  return out;
+}
+
+test('bold text containing a citation does not loop forever', () => {
+  const root = render('A **bold claim [2]** and more text [1].');
+  const strong = find(root, (n) => n.tagName === 'strong');
+  assert.equal(strong.length, 1);
+  const cites = find(root, (n) => n.className === 'cite').map((n) => n.dataset.n);
+  assert.deepEqual(cites, ['2', '1']);
+});
+
+test('citations become buttons only when the passage exists', () => {
+  const root = render('Fact [1]. Other [2, 3]. Bad [9].', 3);
+  const buttons = find(root, (n) => n.tagName === 'button');
+  assert.deepEqual(buttons.map((b) => b.dataset.n), ['1', '2', '3']);
+  const missing = find(root, (n) => n.className === 'cite missing');
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].textContent, '9');
+});
+
+test('html in model output stays as text', () => {
+  const root = render('<img src=x onerror=alert(1)> **<script>bad()</script>**');
+  assert.equal(find(root, (n) => n.tagName === 'img' || n.tagName === 'script').length, 0);
+  assert.match(root.textContent, /<img src=x onerror=alert\(1\)>/);
+});
+
+test('lists, headings and code blocks', () => {
+  const root = render('# Title\n\n- one [1]\n- two\n\n2. second\n3. third\n\n```\ncode **not bold**\n```\nDone.');
+  assert.equal(find(root, (n) => n.tagName === 'h4').length, 1);
+  assert.equal(find(root, (n) => n.tagName === 'ul')[0].children.length, 2);
+  const ol = find(root, (n) => n.tagName === 'ol')[0];
+  assert.equal(ol.children.length, 2);
+  assert.equal(ol.start, 2);
+  const code = find(root, (n) => n.tagName === 'code')[0];
+  assert.equal(code.textContent, 'code **not bold**');
+  assert.equal(find(root, (n) => n.tagName === 'strong').length, 0);
+});
+
+test('inline code and italic', () => {
+  const root = render('Use `pip install` and *really* check.');
+  assert.equal(find(root, (n) => n.tagName === 'code')[0].textContent, 'pip install');
+  assert.equal(find(root, (n) => n.tagName === 'em')[0].textContent, 'really');
+});
+
+test('long streaming text renders quickly', () => {
+  const text = Array.from({ length: 400 }, (_, i) => `Line ${i} with **bold ${i} [1]** and \`code\` [2].`).join('\n');
+  const start = Date.now();
+  render(text);
+  assert.ok(Date.now() - start < 1000);
+});

@@ -1,389 +1,1088 @@
-/* === Sentinel RAG — Frontend === */
-(function () {
-  'use strict';
+/* Sentinel RAG: application controller. */
+import { api, ApiError, streamMessage, uploadFile } from './api.js';
+import { renderMarkdown } from './markdown.js';
+import { createViewer } from './viewer.js';
 
-  const API = {
-    health: '/api/health',
-    upload: '/api/upload',
-    documents: '/api/documents',
-    chat: '/api/chat',
-    reset: '/api/chat/reset',
+const $ = (id) => document.getElementById(id);
+
+const ACCEPTED = ['.pdf', '.docx', '.txt', '.md', '.markdown'];
+const KIND_LABEL = { pdf: 'PDF', docx: 'DOCX', txt: 'TXT', md: 'MD', url: 'WEB' };
+const SUMMARY_POLL_MS = 2500;
+const SUMMARY_POLL_LIMIT = 60;
+
+const state = {
+  maxUploadMb: 20,
+  models: null,
+  workspaces: [],
+  workspaceId: null,
+  documents: [],
+  excluded: new Set(),
+  expanded: new Set(),
+  conversations: [],
+  conversationId: null,
+  stream: null,
+  uploads: [],
+  uploading: false,
+  pollTimer: null,
+  pollCount: 0,
+};
+
+// Per-message sources, keyed by the message element.
+const messageSources = new WeakMap();
+
+/* ---------- Small helpers ---------- */
+
+const store = {
+  get(key) {
+    try { return localStorage.getItem(`sentinel.${key}`); } catch { return null; }
+  },
+  set(key, value) {
+    try {
+      if (value === null || value === undefined) localStorage.removeItem(`sentinel.${key}`);
+      else localStorage.setItem(`sentinel.${key}`, value);
+    } catch { /* storage unavailable: preferences just won't persist */ }
+  },
+};
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'dataset') Object.assign(node.dataset, value);
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key in node && typeof value !== 'string') node[key] = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function svgIcon(path, size = 14) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', path);
+  svg.appendChild(p);
+  return svg;
+}
+const ICON_TRASH = 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6';
+const ICON_CHEVRON = 'm6 9 6 6 6-6';
+
+function toast(message, kind = '') {
+  const node = el('div', { class: `toast ${kind}`.trim(), role: kind === 'error' ? 'alert' : 'status', text: message });
+  $('toasts').appendChild(node);
+  requestAnimationFrame(() => node.classList.add('show'));
+  setTimeout(() => {
+    node.classList.remove('show');
+    setTimeout(() => node.remove(), 300);
+  }, kind === 'error' ? 6000 : 3200);
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function timeAgo(iso) {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+  const secs = Math.round((then - Date.now()) / 1000);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const steps = [[60, 'second'], [60, 'minute'], [24, 'hour'], [7, 'day'], [4.35, 'week'], [12, 'month']];
+  let value = secs;
+  for (const [size, unit] of steps) {
+    if (Math.abs(value) < size) return unit === 'second' ? 'just now' : rtf.format(Math.round(value), unit);
+    value /= size;
+  }
+  return rtf.format(Math.round(value), 'year');
+}
+
+/* ---------- Dialogs ---------- */
+
+$('dialog-cancel').addEventListener('click', () => $('dialog').close('cancel'));
+
+function openDialog({ title, body = '', input = null, okLabel = 'OK', danger = false }) {
+  const dialog = $('dialog');
+  const field = $('dialog-input');
+  $('dialog-title').textContent = title;
+  $('dialog-body').textContent = body;
+  $('dialog-ok').textContent = okLabel;
+  $('dialog-ok').classList.toggle('danger', danger);
+  field.hidden = input === null;
+  field.required = input !== null;
+  field.value = input ?? '';
+  dialog.returnValue = '';
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue !== 'ok') return resolve(null);
+      resolve(input === null ? true : field.value.trim() || null);
+    }, { once: true });
+    dialog.showModal();
+    if (input !== null) {
+      field.focus();
+      field.select();
+    } else {
+      $('dialog-cancel').focus();
+    }
+  });
+}
+
+const confirmDialog = (opts) => openDialog(opts).then(Boolean);
+const promptDialog = (opts) => openDialog({ ...opts, input: opts.value ?? '' });
+
+/* ---------- Menus ---------- */
+
+function setupMenu(button, menu) {
+  const close = () => {
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
   };
-
-  const state = {
-    sessionId: null,
-    documentCount: 0,
-    busy: false,
-  };
-
-  function $(sel) { return document.querySelector(sel); }
-  function $$(sel) { return Array.from(document.querySelectorAll(sel)); }
-
-  function genSessionId() {
-    const arr = new Uint8Array(16);
-    crypto.getRandomValues(arr);
-    return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = String(str ?? '');
-    return div.innerHTML;
-  }
-
-  function toast(msg, kind) {
-    const t = document.createElement('div');
-    t.className = `toast ${kind || ''}`.trim();
-    t.textContent = msg;
-    document.body.appendChild(t);
-    requestAnimationFrame(() => t.classList.add('show'));
-    setTimeout(() => {
-      t.classList.remove('show');
-      setTimeout(() => t.remove(), 300);
-    }, 3500);
-  }
-
-  async function api(path, options) {
-    const opts = options || {};
-    opts.headers = Object.assign(
-      { 'Content-Type': 'application/json' },
-      opts.headers || {}
-    );
-    const res = await fetch(path, opts);
-    if (!res.ok) {
-      let detail = `Request failed (${res.status})`;
-      try {
-        const data = await res.json();
-        detail = data.detail || detail;
-      } catch (_) {}
-      throw new Error(detail);
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = menu.hidden;
+    document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; });
+    document.querySelectorAll('[aria-haspopup="menu"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    if (willOpen) {
+      menu.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      const first = menu.querySelector('button:not(:disabled)');
+      if (first) first.focus();
     }
-    return res.json();
+  });
+  menu.addEventListener('click', (e) => {
+    if (e.target.closest('button')) close();
+  });
+  return close;
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.menu')) {
+    document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; });
+    document.querySelectorAll('[aria-haspopup="menu"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   }
+});
 
-  async function checkHealth() {
-    const dot = $('#status-dot');
-    const txt = $('#status-text');
-    try {
-      const data = await api(API.health);
-      dot.classList.remove('error');
-      dot.classList.add('live');
-      txt.textContent = `Online · ${data.environment}`;
-    } catch (e) {
-      dot.classList.remove('live');
-      dot.classList.add('error');
-      txt.textContent = 'Offline';
-    }
+/* ---------- Health and models ---------- */
+
+function renderModels() {
+  const dot = $('status-dot');
+  const label = $('model-label');
+  const banner = $('llm-banner');
+  const menu = $('model-menu');
+  const m = state.models;
+  if (!m) {
+    dot.className = 'dot error';
+    label.textContent = 'Server offline';
+    banner.hidden = false;
+    banner.textContent = 'Cannot reach the Sentinel server. Make sure it is running, then reload this page.';
+    menu.replaceChildren();
+    return;
   }
-
-  async function refreshDocuments() {
-    try {
-      const { documents } = await api(API.documents);
-      const list = $('#doc-list');
-      list.innerHTML = '';
-      state.documentCount = documents.length;
-      $('#doc-count').textContent =
-        documents.length === 1 ? '1 document' : `${documents.length} documents`;
-
-      if (documents.length === 0) {
-        list.innerHTML = `
-          <div style="text-align:center; padding:30px 16px; color:var(--ink-mute); font-size:13px; font-style:italic;">
-            No documents yet.<br>Upload a PDF to begin.
-          </div>`;
-        return;
-      }
-
-      for (const doc of documents) {
-        const div = document.createElement('div');
-        div.className = 'doc-item';
-        div.innerHTML = `
-          <div class="doc-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-              <polyline points="14 2 14 8 20 8"/>
-            </svg>
-          </div>
-          <div class="doc-info">
-            <div class="doc-name">${escapeHtml(doc.filename)}</div>
-            <div class="doc-stats">${doc.chunks} chunks</div>
-          </div>
-          <button class="doc-delete" type="button" data-id="${escapeHtml(doc.document_id)}" title="Remove">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="3 6 5 6 21 6"/>
-              <path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6"/>
-              <path d="M10 11v6"/><path d="M14 11v6"/>
-            </svg>
-          </button>
-        `;
-        div.querySelector('.doc-delete').addEventListener('click', async (e) => {
-          const id = e.currentTarget.getAttribute('data-id');
-          if (!confirm(`Remove "${doc.filename}" from the knowledge base?`)) return;
-          try {
-            await api(`${API.documents}/${id}`, { method: 'DELETE' });
-            toast('Document removed', 'success');
-            refreshDocuments();
-          } catch (err) {
-            toast(err.message, 'error');
-          }
-        });
-        list.appendChild(div);
-      }
-    } catch (e) {
-      console.error('Failed to load documents', e);
-    }
-  }
-
-  async function uploadFile(file) {
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      toast('Only PDF files are accepted', 'error');
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      toast('File exceeds 20MB limit', 'error');
-      return;
-    }
-
-    const progress = $('#upload-progress');
-    const fill = $('#bar-fill');
-    const nameEl = $('#upload-name');
-    const stageEl = $('#upload-stage');
-
-    nameEl.textContent = file.name;
-    stageEl.textContent = 'uploading…';
-    progress.classList.remove('hidden');
-    fill.style.width = '15%';
-
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      fill.style.width = '40%';
-      stageEl.textContent = 'embedding…';
-
-      const res = await fetch(API.upload, { method: 'POST', body: formData });
-      fill.style.width = '90%';
-
-      if (!res.ok) {
-        let detail = `Upload failed (${res.status})`;
-        try { detail = (await res.json()).detail || detail; } catch (_) {}
-        throw new Error(detail);
-      }
-
-      const data = await res.json();
-      fill.style.width = '100%';
-      stageEl.textContent = 'indexed';
-      toast(`Indexed ${data.chunks} chunks from ${data.filename}`, 'success');
-
-      setTimeout(() => {
-        progress.classList.add('hidden');
-        fill.style.width = '0%';
-      }, 1200);
-
-      refreshDocuments();
-    } catch (e) {
-      progress.classList.add('hidden');
-      fill.style.width = '0%';
-      toast(e.message, 'error');
-    }
-  }
-
-  function setupDropzone() {
-    const dz = $('#dropzone');
-    const input = $('#file-input');
-
-    input.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (file) uploadFile(file);
-      input.value = '';
-    });
-
-    ['dragenter', 'dragover'].forEach(ev => {
-      dz.addEventListener(ev, (e) => {
-        e.preventDefault();
-        dz.classList.add('drag');
-      });
-    });
-    ['dragleave', 'drop'].forEach(ev => {
-      dz.addEventListener(ev, (e) => {
-        e.preventDefault();
-        dz.classList.remove('drag');
-      });
-    });
-    dz.addEventListener('drop', (e) => {
-      const file = e.dataTransfer.files[0];
-      if (file) uploadFile(file);
-    });
-  }
-
-  function clearWelcome() {
-    const w = $('#welcome');
-    if (w) w.remove();
-  }
-
-  function appendUserMsg(text) {
-    clearWelcome();
-    const tpl = $('#msg-user-tpl').content.cloneNode(true);
-    tpl.querySelector('.msg-body').textContent = text;
-    $('#chat-scroll').appendChild(tpl);
-    scrollChat();
-  }
-
-  function appendThinking() {
-    clearWelcome();
-    const tpl = $('#msg-thinking-tpl').content.cloneNode(true);
-    const node = tpl.querySelector('.msg');
-    $('#chat-scroll').appendChild(tpl);
-    scrollChat();
-    return node;
-  }
-
-  function appendAssistantMsg(text, sources) {
-    const tpl = $('#msg-assistant-tpl').content.cloneNode(true);
-    tpl.querySelector('.msg-body').textContent = text;
-    if (sources && sources.length > 0) {
-      const det = tpl.querySelector('.sources');
-      det.classList.remove('hidden');
-      det.querySelector('.sources-count').textContent = sources.length;
-      const list = det.querySelector('.sources-list');
-      sources.forEach((s, i) => {
-        const item = document.createElement('div');
-        item.className = 'source-item';
-        const pageBit = s.page ? `· page ${s.page}` : '';
-        item.innerHTML = `
-          <div class="source-meta">
-            <span>[${i + 1}] ${escapeHtml(s.document)}</span>
-            <span>${pageBit}</span>
-          </div>
-          <div class="source-snippet">${escapeHtml(s.snippet)}</div>
-        `;
-        list.appendChild(item);
-      });
-    }
-    $('#chat-scroll').appendChild(tpl);
-    scrollChat();
-  }
-
-  function scrollChat() {
-    const s = $('#chat-scroll');
-    s.scrollTop = s.scrollHeight;
-  }
-
-  async function sendQuery(query) {
-    if (!query.trim()) return;
-    if (state.busy) return;
-
-    if (state.documentCount === 0) {
-      toast('Upload a PDF first', 'error');
-      return;
-    }
-
-    state.busy = true;
-    $('#send-btn').disabled = true;
-    appendUserMsg(query);
-    const thinkingNode = appendThinking();
-
-    try {
-      const data = await api(API.chat, {
-        method: 'POST',
-        body: JSON.stringify({
-          query: query,
-          session_id: state.sessionId,
-        }),
-      });
-      thinkingNode.remove();
-      state.sessionId = data.session_id;
-      appendAssistantMsg(data.answer, data.sources || []);
-    } catch (e) {
-      thinkingNode.remove();
-      toast(e.message, 'error');
-      appendAssistantMsg(`I couldn't process that request: ${e.message}`, []);
-    } finally {
-      state.busy = false;
-      updateSendButton();
-    }
-  }
-
-  function updateSendButton() {
-    const input = $('#query-input');
-    $('#send-btn').disabled = state.busy || !input.value.trim();
-  }
-
-  function setupComposer() {
-    const form = $('#composer');
-    const input = $('#query-input');
-
-    function autosize() {
-      input.style.height = 'auto';
-      input.style.height = Math.min(input.scrollHeight, 180) + 'px';
-    }
-
-    input.addEventListener('input', () => {
-      autosize();
-      updateSendButton();
-    });
-
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        form.requestSubmit();
-      }
-    });
-
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = input.value.trim();
-      if (!q) return;
-      input.value = '';
-      autosize();
-      updateSendButton();
-      sendQuery(q);
-    });
-
-    $$('.example-chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        input.value = chip.textContent;
-        autosize();
-        updateSendButton();
-        input.focus();
-      });
-    });
-  }
-
-  function setupReset() {
-    $('#reset-btn').addEventListener('click', async () => {
-      if (!state.sessionId) {
-        $('#chat-scroll').innerHTML = '';
-        location.reload();
-        return;
-      }
-      try {
-        await api(API.reset, {
-          method: 'POST',
-          body: JSON.stringify({ query: 'reset', session_id: state.sessionId }),
-        });
-        state.sessionId = genSessionId();
-        $('#chat-scroll').innerHTML = '';
-        toast('Conversation reset', 'success');
-      } catch (e) {
-        toast(e.message, 'error');
-      }
-    });
-  }
-
-  function init() {
-    state.sessionId = genSessionId();
-    setupDropzone();
-    setupComposer();
-    setupReset();
-    checkHealth();
-    refreshDocuments();
-    setInterval(checkHealth, 30000);
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+  const active = m.providers.find((p) => p.id === m.active);
+  dot.className = `dot ${active && active.available ? 'live' : 'warn'}`;
+  label.textContent = active ? `${active.label.split(' ')[0]} · ${active.model}` : 'No model';
+  if (active && !active.available) {
+    banner.hidden = false;
+    banner.textContent = `Questions can't be answered yet: ${active.reason}`;
   } else {
-    init();
+    banner.hidden = true;
   }
-})();
+  menu.replaceChildren(
+    ...m.providers.map((p) => el('button', {
+      type: 'button',
+      role: 'menuitemradio',
+      class: 'model-option',
+      'aria-checked': String(p.id === m.active),
+      disabled: !p.available && p.id !== m.active,
+      onclick: () => switchModel(p),
+    },
+    el('span', { class: 'opt-head' }, el('span', { text: p.label })),
+    el('span', { class: 'opt-sub', text: p.model }),
+    p.available ? null : el('span', { class: 'opt-reason', text: p.reason }))),
+  );
+}
+
+async function loadModels() {
+  try {
+    const [health, models] = await Promise.all([api.health(), api.models()]);
+    state.maxUploadMb = health.max_upload_mb || state.maxUploadMb;
+    $('max-mb').textContent = String(state.maxUploadMb);
+    state.models = models;
+  } catch {
+    state.models = null;
+  }
+  renderModels();
+}
+
+async function switchModel(provider) {
+  if (provider.id === state.models.active) return;
+  try {
+    state.models = await api.setModel(provider.id);
+    renderModels();
+    toast(`Now answering with ${provider.label}`, 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/* ---------- Workspaces ---------- */
+
+function renderWorkspaces() {
+  const select = $('workspace-select');
+  select.replaceChildren(...state.workspaces.map((w) => el('option', { value: w.id, text: w.name })));
+  select.value = state.workspaceId || '';
+}
+
+async function loadWorkspaces(preferId) {
+  const { workspaces } = await api.workspaces();
+  state.workspaces = workspaces;
+  const wanted = preferId || store.get('workspace');
+  const pick = workspaces.find((w) => w.id === wanted) || workspaces[0];
+  renderWorkspaces();
+  if (pick) await selectWorkspace(pick.id);
+}
+
+async function selectWorkspace(id) {
+  abortStream();
+  viewer.close();
+  state.workspaceId = id;
+  store.set('workspace', id);
+  $('workspace-select').value = id;
+  try {
+    state.excluded = new Set(JSON.parse(store.get(`excluded.${id}`) || '[]'));
+  } catch {
+    state.excluded = new Set();
+  }
+  state.expanded.clear();
+  stopPolling();
+  await Promise.all([refreshDocuments(), refreshConversations()]);
+  const saved = store.get(`conversation.${id}`);
+  if (saved && state.conversations.some((c) => c.id === saved)) await openConversation(saved);
+  else showNewChat();
+}
+
+async function workspaceAction(action) {
+  const current = state.workspaces.find((w) => w.id === state.workspaceId);
+  try {
+    if (action === 'new-workspace') {
+      const name = await promptDialog({ title: 'New workspace', body: 'Group related documents and conversations together.', okLabel: 'Create' });
+      if (!name) return;
+      const ws = await api.createWorkspace(name);
+      await loadWorkspaces(ws.id);
+      toast(`Created “${ws.name}”`, 'success');
+    } else if (action === 'rename-workspace' && current) {
+      const name = await promptDialog({ title: 'Rename workspace', value: current.name, okLabel: 'Rename' });
+      if (!name || name === current.name) return;
+      await api.renameWorkspace(current.id, name);
+      await loadWorkspaces(current.id);
+    } else if (action === 'delete-workspace' && current) {
+      if (state.workspaces.length <= 1) {
+        toast("You can't delete your only workspace", 'error');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: `Delete “${current.name}”?`,
+        body: `This permanently removes its ${plural(state.documents.length, 'document')} and ${plural(state.conversations.length, 'conversation')}.`,
+        okLabel: 'Delete',
+        danger: true,
+      });
+      if (!ok) return;
+      await api.deleteWorkspace(current.id);
+      store.set(`excluded.${current.id}`, null);
+      store.set(`conversation.${current.id}`, null);
+      await loadWorkspaces();
+      toast('Workspace deleted', 'success');
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/* ---------- Documents ---------- */
+
+function saveExcluded() {
+  store.set(`excluded.${state.workspaceId}`, JSON.stringify([...state.excluded]));
+}
+
+function includedIds() {
+  return state.documents.filter((d) => !state.excluded.has(d.id)).map((d) => d.id);
+}
+
+async function refreshDocuments() {
+  const ws = state.workspaceId;
+  try {
+    const { documents } = await api.documents(ws);
+    if (ws !== state.workspaceId) return;
+    state.documents = documents;
+    const ids = new Set(documents.map((d) => d.id));
+    state.excluded = new Set([...state.excluded].filter((id) => ids.has(id)));
+    saveExcluded();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  renderDocuments();
+  renderScope();
+  renderWelcome();
+  schedulePolling();
+}
+
+function stopPolling() {
+  clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+  state.pollCount = 0;
+}
+
+function schedulePolling() {
+  clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+  const pending = state.documents.some((d) => d.summary_status === 'pending');
+  if (!pending || state.pollCount >= SUMMARY_POLL_LIMIT) {
+    if (!pending) state.pollCount = 0;
+    return;
+  }
+  state.pollCount += 1;
+  state.pollTimer = setTimeout(refreshDocuments, SUMMARY_POLL_MS);
+}
+
+function docMeta(doc) {
+  const parts = [];
+  if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
+  parts.push(plural(doc.chunk_count, 'passage'));
+  const meta = el('div', { class: 'doc-meta' }, ...parts.map((p) => el('span', { text: p })));
+  if (doc.summary_status === 'pending') meta.appendChild(el('span', { class: 'pending', text: 'Summarizing…' }));
+  return meta;
+}
+
+function renderDocuments() {
+  const list = $('doc-list');
+  const count = state.documents.length;
+  $('doc-count').textContent = plural(count, 'document');
+  if (!count) {
+    list.replaceChildren(el('li', { class: 'empty-note', text: 'No documents yet. Add a file or a link above.' }));
+    return;
+  }
+  list.replaceChildren(...state.documents.map((doc) => {
+    const excluded = state.excluded.has(doc.id);
+    const expanded = state.expanded.has(doc.id);
+    const summaryId = `summary-${doc.id}`;
+    const item = el('li', { class: `doc-item${excluded ? ' excluded' : ''}` });
+
+    const check = el('input', {
+      type: 'checkbox',
+      class: 'doc-check',
+      checked: !excluded,
+      'aria-label': `Include ${doc.filename} when searching`,
+      onchange: (e) => {
+        if (e.target.checked) state.excluded.delete(doc.id);
+        else state.excluded.add(doc.id);
+        saveExcluded();
+        item.classList.toggle('excluded', !e.target.checked);
+        renderScope();
+      },
+    });
+    const expandBtn = el('button', {
+      type: 'button',
+      class: 'icon-btn',
+      'aria-label': expanded ? 'Hide summary' : 'Show summary',
+      'aria-expanded': String(expanded),
+      'aria-controls': summaryId,
+      onclick: () => {
+        if (state.expanded.has(doc.id)) state.expanded.delete(doc.id);
+        else state.expanded.add(doc.id);
+        renderDocuments();
+      },
+    }, svgIcon(expanded ? 'm18 15-6-6-6 6' : ICON_CHEVRON));
+    const deleteBtn = el('button', {
+      type: 'button',
+      class: 'icon-btn delete',
+      'aria-label': `Remove ${doc.filename}`,
+      onclick: () => removeDocument(doc),
+    }, svgIcon(ICON_TRASH));
+
+    item.appendChild(el('div', { class: 'doc-row' },
+      check,
+      el('span', { class: 'doc-kind', text: KIND_LABEL[doc.kind] || doc.kind }),
+      el('div', { class: 'doc-info' },
+        el('span', { class: 'doc-name', title: doc.filename, text: doc.filename }),
+        docMeta(doc)),
+      el('div', { class: 'doc-actions' }, expandBtn, deleteBtn)));
+
+    if (expanded) {
+      const summary = el('div', { class: 'doc-summary', id: summaryId });
+      if (doc.summary_status === 'ready') {
+        summary.appendChild(el('p', { text: doc.summary }));
+      } else if (doc.summary_status === 'pending') {
+        summary.appendChild(el('p', { text: 'Writing a summary…' }));
+      } else {
+        summary.appendChild(el('p', { text: doc.summary_status === 'failed' ? 'The summary could not be generated.' : 'No summary yet.' }));
+        summary.appendChild(el('button', {
+          type: 'button', class: 'link-btn retry', text: 'Generate summary',
+          onclick: async (e) => {
+            e.target.disabled = true;
+            e.target.textContent = 'Generating…';
+            try {
+              await api.regenerateSummary(doc.id);
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+            refreshDocuments();
+          },
+        }));
+      }
+      item.appendChild(summary);
+    }
+    return item;
+  }));
+}
+
+function renderScope() {
+  const total = state.documents.length;
+  const included = includedIds().length;
+  $('scope-row').hidden = total < 2;
+  $('scope-text').textContent = included === total
+    ? `Searching all ${total} documents`
+    : `Searching ${included} of ${total} documents`;
+  $('scope-all').hidden = included === total;
+}
+
+async function removeDocument(doc) {
+  const ok = await confirmDialog({
+    title: `Remove “${doc.filename}”?`,
+    body: 'The file and its indexed passages are deleted. Saved answers keep their text but its sources will no longer open.',
+    okLabel: 'Remove',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api.deleteDocument(doc.id);
+    if (viewer.currentDocumentId() === doc.id) viewer.close();
+    toast('Document removed', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  refreshDocuments();
+  refreshWorkspaceCounts();
+}
+
+async function refreshWorkspaceCounts() {
+  try {
+    state.workspaces = (await api.workspaces()).workspaces;
+  } catch { /* non-critical */ }
+}
+
+/* ---------- Uploads ---------- */
+
+function queueItem(name, initialState) {
+  const fill = el('div', { class: 'bar-fill' });
+  const stateEl = el('span', { class: 'state', text: initialState });
+  const node = el('li', { class: 'upload-item' },
+    el('div', { class: 'row' }, el('span', { class: 'name', title: name, text: name }), stateEl),
+    el('div', { class: 'bar' }, fill));
+  $('upload-queue').appendChild(node);
+  return {
+    progress(fraction) {
+      fill.classList.remove('indeterminate');
+      fill.style.width = `${Math.round(fraction * 100)}%`;
+      stateEl.textContent = `Uploading ${Math.round(fraction * 100)}%`;
+    },
+    working(text) {
+      fill.classList.add('indeterminate');
+      stateEl.textContent = text;
+    },
+    done(text) {
+      fill.classList.remove('indeterminate');
+      fill.style.width = '100%';
+      stateEl.textContent = text;
+      setTimeout(() => node.remove(), 1500);
+    },
+    fail(message) {
+      node.classList.add('error');
+      fill.classList.remove('indeterminate');
+      fill.style.width = '0%';
+      stateEl.textContent = 'Failed';
+      node.appendChild(el('div', { class: 'error-msg', text: message }));
+      setTimeout(() => node.remove(), 9000);
+    },
+  };
+}
+
+function enqueueFiles(fileList) {
+  const ws = state.workspaceId;
+  for (const file of fileList) {
+    const lower = file.name.toLowerCase();
+    if (!ACCEPTED.some((ext) => lower.endsWith(ext))) {
+      toast(`${file.name}: unsupported type. Use PDF, Word, TXT or Markdown.`, 'error');
+      continue;
+    }
+    if (file.size > state.maxUploadMb * 1024 * 1024) {
+      toast(`${file.name} is over the ${state.maxUploadMb} MB limit`, 'error');
+      continue;
+    }
+    state.uploads.push({ file, ws, ui: queueItem(file.name, 'Waiting') });
+  }
+  processUploads();
+}
+
+async function processUploads() {
+  if (state.uploading) return;
+  state.uploading = true;
+  while (state.uploads.length) {
+    const { file, ws, ui } = state.uploads.shift();
+    try {
+      const doc = await uploadFile(ws, file, {
+        onProgress: (f) => ui.progress(f),
+        onSent: () => ui.working('Reading and indexing…'),
+      });
+      ui.done(`Added · ${plural(doc.chunk_count, 'passage')}`);
+      if (ws === state.workspaceId) await refreshDocuments();
+    } catch (err) {
+      ui.fail(err.message);
+    }
+  }
+  state.uploading = false;
+  refreshWorkspaceCounts();
+}
+
+async function addUrl(url) {
+  const ws = state.workspaceId;
+  const ui = queueItem(url, 'Fetching page…');
+  ui.working('Fetching page…');
+  $('url-btn').disabled = true;
+  try {
+    const doc = await api.addUrl(ws, url);
+    ui.done(`Added · ${plural(doc.chunk_count, 'passage')}`);
+    $('url-input').value = '';
+    if (ws === state.workspaceId) await refreshDocuments();
+  } catch (err) {
+    ui.fail(err.message);
+  } finally {
+    $('url-btn').disabled = false;
+  }
+}
+
+/* ---------- Conversations ---------- */
+
+function renderConversations() {
+  const list = $('conv-list');
+  if (!state.conversations.length) {
+    list.replaceChildren(el('li', { class: 'empty-note', text: 'No saved conversations yet.' }));
+    return;
+  }
+  list.replaceChildren(...state.conversations.map((c) => el('li', { class: `conv-item${c.id === state.conversationId ? ' active' : ''}` },
+    el('button', {
+      type: 'button',
+      class: 'conv-open',
+      'aria-current': c.id === state.conversationId ? 'true' : null,
+      onclick: () => { openConversation(c.id); closeSidebar(); },
+    }, el('span', { class: 'conv-title', text: c.title }), el('span', { class: 'conv-time', text: timeAgo(c.updated_at) })),
+    el('button', {
+      type: 'button',
+      class: 'icon-btn',
+      'aria-label': `Delete conversation ${c.title}`,
+      onclick: () => removeConversation(c),
+    }, svgIcon(ICON_TRASH)))));
+}
+
+async function refreshConversations() {
+  const ws = state.workspaceId;
+  try {
+    const { conversations } = await api.conversations(ws);
+    if (ws !== state.workspaceId) return;
+    state.conversations = conversations;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  renderConversations();
+}
+
+function setChatHeader(conv) {
+  $('chat-title').textContent = conv ? conv.title : 'New conversation';
+  $('rename-chat-btn').hidden = !conv;
+  $('export-btn').hidden = !conv;
+}
+
+function showNewChat() {
+  abortStream();
+  state.conversationId = null;
+  store.set(`conversation.${state.workspaceId}`, null);
+  $('messages').replaceChildren();
+  setChatHeader(null);
+  renderConversations();
+  renderWelcome();
+  $('query-input').focus();
+}
+
+async function openConversation(id) {
+  abortStream();
+  state.conversationId = id;
+  store.set(`conversation.${state.workspaceId}`, id);
+  renderConversations();
+  setChatHeader(state.conversations.find((c) => c.id === id));
+  try {
+    const { messages } = await api.messages(id);
+    if (state.conversationId !== id) return;
+    const box = $('messages');
+    box.replaceChildren();
+    for (const m of messages) {
+      if (m.role === 'user') box.appendChild(userMessage(m.content));
+      else assistantMessage().showSaved(m.content, m.sources);
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+    if (err instanceof ApiError && err.status === 404) {
+      await refreshConversations();
+      showNewChat();
+      return;
+    }
+  }
+  renderWelcome();
+  scrollToBottom(false);
+}
+
+async function renameConversation() {
+  const conv = state.conversations.find((c) => c.id === state.conversationId);
+  if (!conv) return;
+  const title = await promptDialog({ title: 'Rename conversation', value: conv.title, okLabel: 'Rename' });
+  if (!title || title === conv.title) return;
+  try {
+    const updated = await api.renameConversation(conv.id, title);
+    Object.assign(conv, updated);
+    setChatHeader(conv);
+    renderConversations();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function removeConversation(conv) {
+  const ok = await confirmDialog({ title: `Delete “${conv.title}”?`, body: 'This conversation will be permanently deleted.', okLabel: 'Delete', danger: true });
+  if (!ok) return;
+  try {
+    await api.deleteConversation(conv.id);
+    if (conv.id === state.conversationId) showNewChat();
+    await refreshConversations();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function exportConversation() {
+  if (!state.conversationId) return;
+  const link = el('a', { href: api.exportUrl(state.conversationId), download: '' });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/* ---------- Messages ---------- */
+
+function scrollToBottom(smooth = true) {
+  const box = $('chat-scroll');
+  box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function isNearBottom() {
+  const box = $('chat-scroll');
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+}
+
+function userMessage(text) {
+  return el('article', { class: 'msg msg-user' },
+    el('div', { class: 'msg-role', text: 'You' }),
+    el('div', { class: 'msg-body', text }));
+}
+
+function sourceCard(source, cited) {
+  return el('button', {
+    type: 'button',
+    class: `source-card${cited ? '' : ' uncited'}`,
+    dataset: { n: String(source.n) },
+    'aria-label': `Open source ${source.n}: ${source.filename}${source.page ? `, page ${source.page}` : ''}`,
+  },
+  el('span', { class: 'source-head' },
+    el('span', { class: 'source-n', text: String(source.n) }),
+    el('span', { class: 'source-file', text: source.filename }),
+    source.page ? el('span', { class: 'source-page', text: `p. ${source.page}` }) : null),
+  el('span', { class: 'source-snippet', text: source.snippet }));
+}
+
+function assistantMessage() {
+  const body = el('div', { class: 'msg-body' });
+  const sourcesEl = el('div', { class: 'sources', hidden: true });
+  const tools = el('div', { class: 'msg-tools', hidden: true });
+  const root = el('article', { class: 'msg msg-assistant' }, el('div', { class: 'msg-role', text: 'Sentinel' }), body, sourcesEl, tools);
+  $('messages').appendChild(root);
+  let text = '';
+  let sources = [];
+  let frame = 0;
+
+  const renderSources = (cited) => {
+    sourcesEl.replaceChildren(...sources.map((s) => sourceCard(s, cited ? cited.has(s.n) : true)));
+    sourcesEl.hidden = !sources.length;
+  };
+  const addCopy = () => {
+    tools.replaceChildren(el('button', {
+      type: 'button', class: 'ghost-btn', text: 'Copy',
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('Answer copied', 'success');
+        } catch {
+          toast('Copy failed. Select the text instead.', 'error');
+        }
+      },
+    }));
+    tools.hidden = false;
+  };
+
+  return {
+    root,
+    thinking(label) {
+      body.replaceChildren(el('span', { class: 'thinking' },
+        el('span', { class: 'thinking-dots' }, el('span'), el('span'), el('span')), label));
+    },
+    setSources(list) {
+      sources = list;
+      messageSources.set(root, sources);
+      renderSources(null);
+    },
+    append(chunk) {
+      const follow = isNearBottom();
+      text += chunk;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        body.classList.add('streaming');
+        renderMarkdown(body, text, { maxCite: sources.length });
+        if (follow) scrollToBottom(false);
+      });
+    },
+    finish(citedList) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      body.classList.remove('streaming');
+      renderMarkdown(body, text, { maxCite: sources.length });
+      renderSources(new Set(citedList));
+      addCopy();
+    },
+    fail(message, partial = true) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      body.classList.remove('streaming');
+      if (partial && text) renderMarkdown(body, text, { maxCite: sources.length });
+      else body.replaceChildren();
+      body.appendChild(el('p', { class: 'msg-error', text: message }));
+    },
+    showSaved(content, saved) {
+      sources = saved || [];
+      text = content;
+      messageSources.set(root, sources);
+      renderMarkdown(body, content, { maxCite: sources.length });
+      const cited = new Set(sources.filter((s) => s.cited).map((s) => s.n));
+      renderSources(cited.size ? cited : null);
+      addCopy();
+    },
+  };
+}
+
+function renderWelcome() {
+  const hasMessages = $('messages').children.length > 0;
+  $('welcome').hidden = hasMessages;
+  if (hasMessages) return;
+  const examples = $('examples');
+  const docs = state.documents;
+  const body = $('welcome-body');
+  if (!docs.length) {
+    body.textContent = 'Add PDFs, Word files, notes or web pages to the library, then ask questions in plain language. Every answer cites the passages it came from; click a citation to see it highlighted in the original.';
+    examples.replaceChildren();
+    return;
+  }
+  body.textContent = `${plural(docs.length, 'document')} ready. Ask a question, or start with one of these:`;
+  const suggestions = [];
+  const seen = new Set();
+  const ready = docs.filter((d) => d.questions && d.questions.length);
+  for (let round = 0; round < 3 && suggestions.length < 4; round++) {
+    for (const d of ready) {
+      const q = d.questions[round];
+      if (q && suggestions.length < 4 && !seen.has(q.toLowerCase())) {
+        seen.add(q.toLowerCase());
+        suggestions.push(q);
+      }
+    }
+  }
+  if (!suggestions.length) suggestions.push('Summarize the key points.', 'What are the main conclusions?', 'List any limitations mentioned.');
+  examples.replaceChildren(...suggestions.map((q) => el('button', {
+    type: 'button', class: 'example-chip', text: q, onclick: () => sendQuery(q),
+  })));
+}
+
+/* ---------- Asking ---------- */
+
+function setStreaming(on) {
+  $('send-btn').hidden = on;
+  $('stop-btn').hidden = !on;
+  $('chat-scroll').setAttribute('aria-busy', String(on));
+  updateSendButton();
+}
+
+function abortStream() {
+  if (state.stream) state.stream.abort();
+}
+
+function updateSendButton() {
+  $('send-btn').disabled = Boolean(state.stream) || !$('query-input').value.trim();
+}
+
+/** Explains (with a toast) why a question can't be sent yet; returns true when it can. */
+function readyToAsk() {
+  if (state.stream) return false;
+  if (!state.documents.length) {
+    toast('Add a document to the library first', 'error');
+    return false;
+  }
+  if (!includedIds().length) {
+    toast('Select at least one document to search', 'error');
+    return false;
+  }
+  return true;
+}
+
+async function sendQuery(raw) {
+  const query = raw.trim();
+  if (!query || !readyToAsk()) return;
+  const included = includedIds();
+
+  const controller = new AbortController();
+  state.stream = controller;
+  setStreaming(true);
+
+  const ws = state.workspaceId;
+  let conversationId = state.conversationId;
+  let createdHere = false;
+  let saved = false;
+  $('messages').appendChild(userMessage(query));
+  renderWelcome();
+  const reply = assistantMessage();
+  reply.thinking('Searching your documents…');
+  scrollToBottom();
+
+  try {
+    if (!conversationId) {
+      const conv = await api.createConversation(ws);
+      conversationId = conv.id;
+      createdHere = true;
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      state.conversationId = conv.id;
+      store.set(`conversation.${ws}`, conv.id);
+      state.conversations.unshift(conv);
+      setChatHeader(conv);
+      renderConversations();
+    }
+
+    const body = { query };
+    if (included.length !== state.documents.length) body.document_ids = included;
+
+    let finished = false;
+    await streamMessage(conversationId, body, {
+      signal: controller.signal,
+      onEvent: ({ event, data }) => {
+        if (event === 'sources') {
+          reply.setSources(data.sources);
+          reply.thinking(data.sources.length ? 'Writing the answer…' : 'No matching passages found…');
+        } else if (event === 'token') {
+          reply.append(data.text);
+        } else if (event === 'done') {
+          finished = true;
+          saved = true;
+          reply.finish(data.cited);
+          const conv = state.conversations.find((c) => c.id === conversationId);
+          if (conv) {
+            conv.title = data.title;
+            conv.updated_at = new Date().toISOString();
+            if (conversationId === state.conversationId) setChatHeader(conv);
+          }
+        } else if (event === 'error') {
+          finished = true;
+          reply.fail(data.detail);
+        }
+      },
+    });
+    if (!finished) reply.fail('The connection closed before the answer finished. Please try again.');
+  } catch (err) {
+    if (err.name === 'AbortError') reply.fail('Stopped. This answer was not saved.');
+    else reply.fail(err.message, false);
+  } finally {
+    if (state.stream === controller) state.stream = null;
+    setStreaming(false);
+    if (createdHere && !saved) await discardEmptyConversation(conversationId);
+    if (ws === state.workspaceId) refreshConversations();
+  }
+}
+
+// A conversation created for a question that never got an answer has nothing in it; remove it.
+async function discardEmptyConversation(id) {
+  try {
+    await api.deleteConversation(id);
+  } catch { /* harmless if it is already gone */ }
+  if (state.conversationId === id) {
+    state.conversationId = null;
+    store.set(`conversation.${state.workspaceId}`, null);
+    setChatHeader(null);
+  }
+}
+
+/* ---------- Source viewer ---------- */
+
+const viewer = createViewer({
+  onClose: () => {
+    $('shell').classList.remove('viewer-open');
+    document.querySelectorAll('.cite.active, .source-card.active').forEach((n) => n.classList.remove('active'));
+  },
+  onError: (message) => toast(message, 'error'),
+});
+
+function openSource(messageEl, n, trigger) {
+  const sources = messageSources.get(messageEl) || [];
+  const source = sources.find((s) => s.n === n);
+  if (!source) return;
+  const doc = state.documents.find((d) => d.id === source.document_id);
+  if (!doc) {
+    toast('That document has been removed from this workspace', 'error');
+    return;
+  }
+  document.querySelectorAll('.cite.active, .source-card.active').forEach((x) => x.classList.remove('active'));
+  messageEl.querySelectorAll(`.cite[data-n="${n}"], .source-card[data-n="${n}"]`).forEach((x) => x.classList.add('active'));
+  $('shell').classList.add('viewer-open');
+  viewer.open(source, doc);
+  if (trigger && window.matchMedia('(max-width: 1100px)').matches) $('viewer-close').focus();
+}
+
+/* ---------- Layout ---------- */
+
+function closeSidebar() {
+  $('sidebar').classList.remove('open');
+  $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+}
+
+/* ---------- Wiring ---------- */
+
+function bindEvents() {
+  const input = $('query-input');
+  const autosize = () => {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+  };
+  input.addEventListener('input', () => { autosize(); updateSendButton(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $('composer').requestSubmit();
+    }
+  });
+  $('composer').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = input.value;
+    // Check first, so a question that can't be sent yet stays in the box.
+    if (!q.trim() || !readyToAsk()) return;
+    input.value = '';
+    autosize();
+    sendQuery(q);
+  });
+  $('stop-btn').addEventListener('click', abortStream);
+
+  $('messages').addEventListener('click', (e) => {
+    const target = e.target.closest('.cite[data-n], .source-card[data-n]');
+    if (!target) return;
+    const msg = target.closest('.msg-assistant');
+    if (msg) openSource(msg, parseInt(target.dataset.n, 10), target);
+  });
+
+  const fileInput = $('file-input');
+  fileInput.addEventListener('change', () => {
+    enqueueFiles([...fileInput.files]);
+    fileInput.value = '';
+  });
+  const dz = $('dropzone');
+  ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+  dz.addEventListener('drop', (e) => enqueueFiles([...e.dataTransfer.files]));
+  // Dropping a file anywhere else must not navigate away from the app.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  $('url-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = $('url-input').value.trim();
+    if (!/^https?:\/\//i.test(url)) {
+      toast('Enter a web address starting with http:// or https://', 'error');
+      return;
+    }
+    addUrl(url);
+  });
+
+  $('scope-all').addEventListener('click', () => {
+    state.excluded.clear();
+    saveExcluded();
+    renderDocuments();
+    renderScope();
+  });
+
+  $('new-chat-btn').addEventListener('click', () => { showNewChat(); closeSidebar(); });
+  $('rename-chat-btn').addEventListener('click', renameConversation);
+  $('export-btn').addEventListener('click', exportConversation);
+
+  $('workspace-select').addEventListener('change', (e) => selectWorkspace(e.target.value));
+  setupMenu($('workspace-menu-btn'), $('workspace-menu'));
+  $('workspace-menu').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (btn) workspaceAction(btn.dataset.action);
+  });
+  setupMenu($('model-btn'), $('model-menu'));
+
+  $('sidebar-toggle').addEventListener('click', () => {
+    const open = !$('sidebar').classList.contains('open');
+    $('sidebar').classList.toggle('open', open);
+    $('sidebar-toggle').setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => {
+    if ($('sidebar').classList.contains('open') && !e.target.closest('#sidebar, #sidebar-toggle, .dialog')) closeSidebar();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('dialog').open) return;
+    const openMenu = [...document.querySelectorAll('.menu')].some((m) => !m.hidden);
+    if (openMenu) {
+      document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; });
+    } else if (viewer.isOpen()) {
+      viewer.close();
+    } else {
+      closeSidebar();
+    }
+  });
+}
+
+async function init() {
+  bindEvents();
+  await loadModels();
+  setInterval(loadModels, 30000);
+  try {
+    await loadWorkspaces();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+init();

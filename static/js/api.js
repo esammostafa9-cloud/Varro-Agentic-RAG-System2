@@ -1,0 +1,157 @@
+/* Sentinel RAG: API client. All network access goes through this module. */
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+function errorMessage(data, status) {
+  if (data && typeof data.detail === 'string') return data.detail;
+  if (data && Array.isArray(data.detail) && data.detail.length) {
+    return data.detail.map((d) => d.msg || 'Invalid input').join('; ');
+  }
+  if (status === 429) return 'Too many requests. Wait a moment and try again.';
+  if (status === 413) return 'That file is too large.';
+  if (status === 0) return 'Could not reach the server. Is it running?';
+  return `Request failed (${status})`;
+}
+
+async function readJson(res) {
+  const type = res.headers.get('content-type') || '';
+  if (!type.includes('application/json')) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function request(path, { method = 'GET', body, signal } = {}) {
+  const opts = { method, headers: {}, signal };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    throw new ApiError(errorMessage(null, 0), 0);
+  }
+  if (res.status === 204) return null;
+  const data = await readJson(res);
+  if (!res.ok) throw new ApiError(errorMessage(data, res.status), res.status);
+  return data;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  health: () => request('/api/health'),
+  models: () => request('/api/models'),
+  setModel: (provider) => request('/api/models/active', { method: 'PUT', body: { provider } }),
+
+  workspaces: () => request('/api/workspaces'),
+  createWorkspace: (name) => request('/api/workspaces', { method: 'POST', body: { name } }),
+  renameWorkspace: (id, name) => request(`/api/workspaces/${enc(id)}`, { method: 'PATCH', body: { name } }),
+  deleteWorkspace: (id) => request(`/api/workspaces/${enc(id)}`, { method: 'DELETE' }),
+
+  documents: (ws) => request(`/api/workspaces/${enc(ws)}/documents`),
+  addUrl: (ws, url) => request(`/api/workspaces/${enc(ws)}/documents/url`, { method: 'POST', body: { url } }),
+  deleteDocument: (id) => request(`/api/documents/${enc(id)}`, { method: 'DELETE' }),
+  regenerateSummary: (id) => request(`/api/documents/${enc(id)}/summary`, { method: 'POST' }),
+  chunk: (id, index) => request(`/api/documents/${enc(id)}/chunks/${enc(index)}`),
+  fileUrl: (id) => `/api/documents/${enc(id)}/file`,
+  downloadUrl: (id) => `/api/documents/${enc(id)}/file?download=true`,
+  pageImageUrl: (id, page) => `/api/documents/${enc(id)}/pages/${enc(page)}/image`,
+
+  conversations: (ws) => request(`/api/workspaces/${enc(ws)}/conversations`),
+  createConversation: (ws) => request(`/api/workspaces/${enc(ws)}/conversations`, { method: 'POST', body: {} }),
+  renameConversation: (id, title) => request(`/api/conversations/${enc(id)}`, { method: 'PATCH', body: { title } }),
+  deleteConversation: (id) => request(`/api/conversations/${enc(id)}`, { method: 'DELETE' }),
+  messages: (id) => request(`/api/conversations/${enc(id)}/messages`),
+  exportUrl: (id) => `/api/conversations/${enc(id)}/export`,
+};
+
+/**
+ * Upload one file with progress. Uses XMLHttpRequest because fetch has no upload progress.
+ * onProgress(fraction) fires while sending; onSent() fires once the server starts indexing.
+ */
+export function uploadFile(ws, file, { onProgress, onSent } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/workspaces/${enc(ws)}/documents`);
+    xhr.responseType = 'json';
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    });
+    xhr.upload.addEventListener('load', () => onSent && onSent());
+    xhr.addEventListener('load', () => {
+      const data = xhr.response;
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(errorMessage(data, xhr.status), xhr.status));
+    });
+    xhr.addEventListener('error', () => reject(new ApiError(errorMessage(null, 0), 0)));
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+}
+
+function parseEvent(block) {
+  let event = 'message';
+  let data = '';
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    else if (line.startsWith('data:')) data += line.slice(5).trim();
+  }
+  if (!data) return null;
+  try {
+    return { event, data: JSON.parse(data) };
+  } catch {
+    return null;
+  }
+}
+
+/** Ask a question and receive Server-Sent Events (sources, token, done, error) via onEvent. */
+export async function streamMessage(conversationId, body, { signal, onEvent }) {
+  let res;
+  try {
+    res = await fetch(`/api/conversations/${enc(conversationId)}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    throw new ApiError(errorMessage(null, 0), 0);
+  }
+  if (!res.ok) {
+    const data = await readJson(res);
+    throw new ApiError(errorMessage(data, res.status), res.status);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buffer.indexOf('\n\n')) !== -1) {
+      const evt = parseEvent(buffer.slice(0, cut));
+      buffer = buffer.slice(cut + 2);
+      if (evt) onEvent(evt);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    const evt = parseEvent(buffer);
+    if (evt) onEvent(evt);
+  }
+}

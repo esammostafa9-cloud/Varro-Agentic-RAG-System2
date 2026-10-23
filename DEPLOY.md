@@ -1,5 +1,7 @@
 # Deployment Guide
 
+> **Not recommended at the moment.** Sentinel RAG v2 is built to run on your own machine. It has no user accounts, so anyone who can reach a public deployment can read and delete every document. Keep this guide for reference until accounts exist. If you do deploy, add your domain to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`, and attach a persistent disk for `DATA_DIR`.
+
 Read every step. Don't skip. Total time: ~25 minutes (most of it waiting on Render).
 
 ---

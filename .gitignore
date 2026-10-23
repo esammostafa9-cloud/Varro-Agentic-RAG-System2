@@ -45,3 +45,6 @@ logs/
 
 # OS
 .DS_Store
+
+# Local Claude Code / editor tooling
+.claude/

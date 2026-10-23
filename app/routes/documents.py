@@ -88,13 +88,14 @@ def regenerate_summary(request: Request, document_id: DocumentIdPath) -> Documen
 
 
 @router.get("/documents/{document_id}/file")
-def get_file(document_id: DocumentIdPath) -> FileResponse:
+def get_file(document_id: DocumentIdPath, download: bool = False) -> FileResponse:
+    """The stored original. `?download=true` asks the browser to save it instead of showing it."""
     path, media_type, filename = documents.file_for_download(document_id)
     return FileResponse(
         path,
         media_type=media_type,
         filename=filename,
-        content_disposition_type="inline",
+        content_disposition_type="attachment" if download else "inline",
         headers={"Cache-Control": "private, no-store"},
     )
 

@@ -128,6 +128,9 @@ class TestDocumentAccess:
         assert f.headers["content-type"] == "application/pdf"
         assert f.content.startswith(b"%PDF-")
         assert "inline" in f.headers["content-disposition"]
+        saved = client.get(f"/api/documents/{doc['id']}/file?download=true")
+        assert saved.headers["content-disposition"].startswith("attachment")
+        assert 'filename="paper.pdf"' in saved.headers["content-disposition"]
 
         img = client.get(f"/api/documents/{doc['id']}/pages/2/image")
         assert img.status_code == 200

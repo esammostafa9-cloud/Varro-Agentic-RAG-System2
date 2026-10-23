@@ -24,6 +24,7 @@ def health() -> HealthOut:
             configured=llm.provider_status(provider)[0],
         ),
         embedding_model=settings.embedding_model,
+        max_upload_mb=settings.max_upload_size_mb,
     )
 
 

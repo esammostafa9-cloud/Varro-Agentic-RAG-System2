@@ -26,6 +26,7 @@ class HealthOut(BaseModel):
     environment: str
     llm: LLMInfo
     embedding_model: str
+    max_upload_mb: int
 
 
 class ProviderOut(BaseModel):

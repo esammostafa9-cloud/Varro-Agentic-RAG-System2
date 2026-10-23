@@ -153,9 +153,11 @@ def export_markdown(conversation_id: str) -> tuple[str, str]:
             lines += ["---", "", f"**You:** {m['content']}", ""]
         else:
             lines += ["**Sentinel:**", "", m["content"], ""]
-            if m["sources"]:
+            # List what the answer cites; older answers without citation flags list everything.
+            listed = [s for s in m["sources"] if s.get("cited")] or m["sources"]
+            if listed:
                 lines.append("Sources:")
-                for s in m["sources"]:
+                for s in listed:
                     where = f"{s['filename']}, page {s['page']}" if s.get("page") else s["filename"]
                     lines.append(f"{s['n']}. {where}")
                 lines.append("")

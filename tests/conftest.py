@@ -9,6 +9,7 @@ os.environ["LLM_PROVIDER"] = "groq"
 os.environ["ENVIRONMENT"] = "development"
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
 os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 
 import re
 from collections.abc import Callable, Iterator

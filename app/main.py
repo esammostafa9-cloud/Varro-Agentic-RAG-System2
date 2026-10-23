@@ -3,6 +3,7 @@
 import logging
 import mimetypes
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 import anyio
 from fastapi import FastAPI, Request
@@ -12,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import __version__, db
@@ -97,6 +99,47 @@ class RequestSizeLimitMiddleware:
         await self.app(scope, receive, send)
 
 
+class RevalidatingStaticFiles(StaticFiles):
+    """Static files that browsers must revalidate (cheap via ETag), so updates are never stale."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+class SameOriginWriteMiddleware:
+    """Refuse state-changing requests sent by other websites.
+
+    The app has no login, so CORS alone is not enough: a form or multipart POST from another
+    site is a "simple" request that runs without a preflight. Browsers always attach an Origin
+    header to such requests; tools like curl send none and are allowed.
+    """
+
+    SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] not in self.SAFE_METHODS:
+            headers = Headers(scope=scope)
+            origin = headers.get("origin")
+            if origin is not None and not self._allowed(origin, headers.get("host", "")):
+                response = JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _allowed(origin: str, host: str) -> bool:
+        if origin in settings.cors_origins:
+            return True
+        # Same origin on any port (Host is already checked by TrustedHostMiddleware).
+        parts = urlsplit(origin)
+        return parts.scheme in ("http", "https") and bool(host) and parts.netloc == host
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.rag import embeddings
@@ -145,7 +188,9 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+    app.add_middleware(SameOriginWriteMiddleware)
     app.add_middleware(RequestSizeLimitMiddleware)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     app.add_middleware(SecurityHeadersMiddleware)
 
     for router in (health.router, workspaces.router, documents.router, conversations.router):
@@ -153,7 +198,7 @@ def create_app() -> FastAPI:
 
     static_dir = settings.static_dir
     if static_dir.exists():
-        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+        app.mount("/static", RevalidatingStaticFiles(directory=str(static_dir)), name="static")
 
         @app.get("/", include_in_schema=False)
         def index() -> FileResponse:
