@@ -144,3 +144,15 @@ class TestFailures:
         assert "API key" in events[-1]["data"]["detail"]
         assert "Invalid API Key" not in events[-1]["data"]["detail"]
         assert client.get(f"/api/conversations/{conv}/messages").json()["messages"] == []
+
+
+class TestCitationNormalisation:
+    def test_fullwidth_citations_are_saved_in_plain_form(self, client, workspace_id, upload, fake_llm):
+        upload(workspace_id, "paper.pdf", PDF)
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = ["It uses eight heads【2】 in parallel【1】."]
+        events = parse_sse(_ask(client, conv, "How many heads?").text)
+        assert events[-1]["data"]["cited"] == [1, 2]
+        saved = client.get(f"/api/conversations/{conv}/messages").json()["messages"][1]
+        assert saved["content"] == "It uses eight heads[2] in parallel[1]."
+        assert {s["n"] for s in saved["sources"] if s["cited"]} == {1, 2}

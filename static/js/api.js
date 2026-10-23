@@ -75,6 +75,7 @@ export const api = {
   deleteConversation: (id) => request(`/api/conversations/${enc(id)}`, { method: 'DELETE' }),
   messages: (id) => request(`/api/conversations/${enc(id)}/messages`),
   exportUrl: (id) => `/api/conversations/${enc(id)}/export`,
+  rateAnswer: (id, rating) => request(`/api/messages/${enc(id)}/feedback`, { method: 'PUT', body: { rating } }),
 };
 
 /**

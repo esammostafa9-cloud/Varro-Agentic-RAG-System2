@@ -142,7 +142,8 @@ def stream(turn: PreparedTurn) -> Iterator[str]:
         parts.append(prompts.NOT_FOUND)
         yield _sse("token", {"text": prompts.NOT_FOUND})
 
-    answer = "".join(parts).strip() or prompts.NOT_FOUND
+    # Store citations in one plain form, whatever bracket style the model used.
+    answer = prompts.normalize_citations("".join(parts).strip()) or prompts.NOT_FOUND
     cited = prompts.extract_citations(answer, len(turn.passages))
     sources = [{**p.public(), "cited": p.n in cited} for p in turn.passages]
     saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources)

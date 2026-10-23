@@ -118,3 +118,35 @@ class TestPromptHelpers:
     def test_parse_summary_rejects_garbage(self):
         with pytest.raises(ValueError):
             parse_summary("no json here")
+
+
+class TestCitationFormats:
+    """Models such as gpt-oss write citations as 【1】; all forms must work everywhere."""
+
+    def test_extracts_fullwidth_and_annotated_citations(self):
+        from app.rag.prompts import extract_citations
+
+        text = "Fleet 1,240【1】【3】. Speed【2, 4】 limit［2］ and range[3†L1-L4]. Bad 【9】."
+        assert extract_citations(text, 4) == [1, 2, 3, 4]
+
+    def test_normalises_to_plain_square_brackets(self):
+        from app.rag.prompts import normalize_citations
+
+        text = "A【1】【3】 B［2］ C[3†L1-L4] D【2,4】 E[1] F【 2 】"
+        assert normalize_citations(text) == "A[1][3] B[2] C[3] D[2, 4] E[1] F[2]"
+
+    def test_leaves_other_brackets_alone(self):
+        from app.rag.prompts import normalize_citations
+
+        text = "See [the appendix] and 【note】 and array[0]."
+        assert normalize_citations(text) == text.replace("array[0]", "array[0]")
+
+    def test_strip_handles_every_form(self):
+        from app.rag.prompts import strip_citations
+
+        assert strip_citations("Fact【1】. Other ［2］ more[3†L2].") == "Fact. Other more."
+
+    def test_answer_prompt_asks_for_plain_brackets(self):
+        from app.rag.prompts import ANSWER_SYSTEM
+
+        assert "plain square brackets" in ANSWER_SYSTEM

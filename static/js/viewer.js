@@ -79,12 +79,13 @@ export function createViewer({ onClose, onError }) {
     el.img.src = api.pageImageUrl(doc.id, page);
   }
 
-  async function open(source, doc) {
+  async function open(source, doc, { preview = false } = {}) {
     view.doc = doc;
     view.chunk = null;
     const token = ++view.openToken;
     el.root.hidden = false;
-    el.kicker.textContent = `Source ${source.n}`;
+    el.kicker.textContent = preview ? 'Document' : `Source ${source.n}`;
+    $('passage-label').textContent = preview ? 'First passage' : 'Cited passage';
     el.name.textContent = doc.filename;
     el.name.title = doc.filename;
     el.passage.textContent = source.snippet;

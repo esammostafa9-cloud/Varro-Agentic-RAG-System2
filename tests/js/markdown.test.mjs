@@ -96,3 +96,10 @@ test('long streaming text renders quickly', () => {
   render(text);
   assert.ok(Date.now() - start < 1000);
 });
+
+test('full-width and annotated citations become buttons too', () => {
+  const root = render('Fleet【1】 and ［2］ then [3†L1-L4] and 【1, 3】.', 3);
+  const cites = find(root, (n) => n.className === 'cite').map((n) => n.dataset.n);
+  assert.deepEqual(cites, ['1', '2', '3', '1', '3']);
+  assert.ok(!root.textContent.includes('【'));
+});

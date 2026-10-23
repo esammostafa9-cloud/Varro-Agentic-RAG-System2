@@ -7,7 +7,7 @@ import { createViewer } from './viewer.js';
 const $ = (id) => document.getElementById(id);
 
 const ACCEPTED = ['.pdf', '.docx', '.txt', '.md', '.markdown'];
-const KIND_LABEL = { pdf: 'PDF', docx: 'DOCX', txt: 'TXT', md: 'MD', url: 'WEB' };
+const KIND_NAME = { pdf: 'PDF', docx: 'Word', txt: 'Text', md: 'Markdown', url: 'Web page' };
 const SUMMARY_POLL_MS = 2500;
 const SUMMARY_POLL_LIMIT = 60;
 
@@ -21,6 +21,7 @@ const state = {
   expanded: new Set(),
   conversations: [],
   conversationId: null,
+  convQuery: '',
   stream: null,
   uploads: [],
   uploading: false,
@@ -84,7 +85,45 @@ const ICON_TRASH = 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5
 const ICON_CHEVRON = 'm6 9 6 6 6-6';
 const ICON_CHAT = 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z';
 const ICON_COPY = 'M9 9h10v10H9zM5 15V5h10';
-const ICON_SHIELD = 'M12 3 5 6.2v5c0 4.3 3 7.9 7 8.8 4-.9 7-4.5 7-8.8v-5z';
+const ICON_PAGE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4';
+const ICON_GLOBE = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z';
+const ICON_EYE = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+const ICON_RETRY = 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5';
+const ICON_UP = 'M7 10v11M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z';
+const ICON_DOWN = 'M17 14V3M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z';
+
+/** A small file icon, tinted by document type (like a file browser, not a coloured label). */
+function fileIcon(kind, size = 16) {
+  return el('span', { class: `file-icon kind-${kind}`, title: KIND_NAME[kind] || 'Document', 'aria-hidden': 'true' },
+    svgIcon(kind === 'url' ? ICON_GLOBE : ICON_PAGE, size));
+}
+
+/** The Sentinel mark: a citation bracket around a point. */
+function logoMark(size = 14) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ['M9 5H6v14h3', 'M15 5h3v14h-3']) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', 'currentColor');
+    p.setAttribute('stroke-width', '2.2');
+    p.setAttribute('stroke-linecap', 'round');
+    p.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(p);
+  }
+  const dot = document.createElementNS(ns, 'circle');
+  dot.setAttribute('cx', '12');
+  dot.setAttribute('cy', '12');
+  dot.setAttribute('r', '2.2');
+  dot.setAttribute('fill', 'currentColor');
+  svg.appendChild(dot);
+  return svg;
+}
 
 function toast(message, kind = '') {
   const node = el('div', { class: `toast ${kind}`.trim(), role: kind === 'error' ? 'alert' : 'status', text: message });
@@ -372,7 +411,7 @@ function schedulePolling() {
 }
 
 function docMeta(doc) {
-  const parts = [];
+  const parts = [KIND_NAME[doc.kind] || 'Document'];
   if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
   parts.push(plural(doc.chunk_count, 'passage'));
   const meta = el('div', { class: 'doc-meta' }, ...parts.map((p) => el('span', { text: p })));
@@ -419,6 +458,13 @@ function renderDocuments() {
         renderDocuments();
       },
     }, svgIcon(expanded ? 'm18 15-6-6-6 6' : ICON_CHEVRON));
+    const previewBtn = el('button', {
+      type: 'button',
+      class: 'icon-btn',
+      'aria-label': `Preview ${doc.filename}`,
+      title: 'Preview',
+      onclick: () => previewDocument(doc),
+    }, svgIcon(ICON_EYE));
     const deleteBtn = el('button', {
       type: 'button',
       class: 'icon-btn delete',
@@ -428,11 +474,11 @@ function renderDocuments() {
 
     item.appendChild(el('div', { class: 'doc-row' },
       check,
-      el('span', { class: `doc-kind kind-${doc.kind}`, text: KIND_LABEL[doc.kind] || doc.kind }),
+      fileIcon(doc.kind),
       el('div', { class: 'doc-info' },
         el('span', { class: 'doc-name', title: doc.filename, text: doc.filename }),
         docMeta(doc)),
-      el('div', { class: 'doc-actions' }, expandBtn, deleteBtn)));
+      el('div', { class: 'doc-actions' }, previewBtn, expandBtn, deleteBtn)));
 
     if (expanded) {
       const summary = el('div', { class: 'doc-summary', id: summaryId });
@@ -628,13 +674,20 @@ async function addUrl(url) {
 
 function renderConversations() {
   const list = $('conv-list');
+  $('conv-search-row').hidden = state.conversations.length < 4 && !state.convQuery;
   if (!state.conversations.length) {
     list.replaceChildren(el('li', { class: 'empty-note', text: 'No saved conversations yet.' }));
     return;
   }
+  const query = state.convQuery.trim().toLowerCase();
+  const shown = query ? state.conversations.filter((c) => c.title.toLowerCase().includes(query)) : state.conversations;
+  if (!shown.length) {
+    list.replaceChildren(el('li', { class: 'empty-note', text: 'No conversations match.' }));
+    return;
+  }
   const items = [];
   let lastGroup = null;
-  for (const c of state.conversations) {
+  for (const c of shown) {
     const group = dateGroup(c.updated_at);
     if (group !== lastGroup) {
       items.push(el('li', { class: 'conv-group', role: 'presentation', text: group }));
@@ -716,7 +769,7 @@ async function openConversation(id) {
     box.replaceChildren();
     for (const m of messages) {
       if (m.role === 'user') box.appendChild(userMessage(m.content));
-      else assistantMessage().showSaved(m.content, m.sources);
+      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback);
     }
   } catch (err) {
     toast(err.message, 'error');
@@ -792,7 +845,7 @@ function sourceCard(source, cited) {
   },
   el('span', { class: 'source-head' },
     el('span', { class: 'source-n', text: String(source.n) }),
-    el('span', { class: `doc-kind kind-${source.kind}`, text: KIND_LABEL[source.kind] || 'DOC' }),
+    fileIcon(source.kind, 13),
     el('span', { class: 'source-file', text: source.filename }),
     source.page ? el('span', { class: 'source-page', text: `p. ${source.page}` }) : null),
   el('span', { class: 'source-snippet', text: source.snippet }));
@@ -806,7 +859,7 @@ function assistantMessage() {
     el('div', { class: 'sources-head' }, el('span', { text: 'Sources' }), sourcesCount),
     sourcesEl);
   const tools = el('div', { class: 'msg-tools', hidden: true });
-  const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, svgIcon(ICON_SHIELD, 13));
+  const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, logoMark(13));
   const root = el('article', { class: 'msg msg-assistant' },
     el('div', { class: 'msg-head' }, avatar, el('span', { text: 'Sentinel' })),
     body, sourcesBlock, tools);
@@ -819,11 +872,39 @@ function assistantMessage() {
     sourcesEl.replaceChildren(...sources.map((s) => sourceCard(s, cited ? cited.has(s.n) : true)));
     sourcesBlock.hidden = !sources.length;
     sourcesCount.textContent = cited && cited.size
-      ? `\u00b7 ${cited.size} cited of ${sources.length}`
-      : `\u00b7 ${sources.length} found`;
+      ? `· ${cited.size} cited of ${sources.length}`
+      : `· ${sources.length} found`;
   };
-  const addCopy = () => {
-    tools.replaceChildren(el('button', {
+
+  const feedbackButtons = (messageId, initial) => {
+    let rating = initial || null;
+    const make = (value, icon, label) => el('button', {
+      type: 'button',
+      class: 'ghost-btn icon-only',
+      'aria-label': label,
+      title: label,
+      'aria-pressed': String(rating === value),
+      dataset: { rating: value },
+      onclick: async (e) => {
+        // currentTarget is cleared once the event finishes dispatching, so keep the group now.
+        const group = e.currentTarget.parentElement;
+        const next = rating === value ? null : value;
+        try {
+          await api.rateAnswer(messageId, next);
+          rating = next;
+          group.querySelectorAll('[data-rating]').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.rating === rating));
+          });
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      },
+    }, svgIcon(icon));
+    return [make('up', ICON_UP, 'Good answer'), make('down', ICON_DOWN, 'Poor answer')];
+  };
+
+  const showTools = (messageId, feedback) => {
+    const copy = el('button', {
       type: 'button', class: 'ghost-btn', 'aria-label': 'Copy answer',
       onclick: async () => {
         try {
@@ -833,7 +914,8 @@ function assistantMessage() {
           toast('Copy failed. Select the text instead.', 'error');
         }
       },
-    }, svgIcon(ICON_COPY), 'Copy'));
+    }, svgIcon(ICON_COPY), 'Copy');
+    tools.replaceChildren(copy, ...(messageId ? feedbackButtons(messageId, feedback) : []));
     tools.hidden = false;
   };
 
@@ -859,30 +941,36 @@ function assistantMessage() {
         if (follow) scrollToBottom(false);
       });
     },
-    finish(citedList) {
+    finish(citedList, messageId) {
       cancelAnimationFrame(frame);
       frame = 0;
       body.classList.remove('streaming');
       renderMarkdown(body, text, { maxCite: sources.length });
       renderSources(new Set(citedList));
-      addCopy();
+      showTools(messageId, null);
     },
-    fail(message, partial = true) {
+    /** Show an error; `retry` (optional) adds a Try again button. */
+    fail(message, partial = true, retry = null) {
       cancelAnimationFrame(frame);
       frame = 0;
       body.classList.remove('streaming');
       if (partial && text) renderMarkdown(body, text, { maxCite: sources.length });
       else body.replaceChildren();
       body.appendChild(el('p', { class: 'msg-error', text: message }));
+      if (retry) {
+        tools.replaceChildren(el('button', { type: 'button', class: 'ghost-btn', onclick: retry },
+          svgIcon(ICON_RETRY), 'Try again'));
+        tools.hidden = false;
+      }
     },
-    showSaved(content, saved) {
+    showSaved(content, saved, messageId, feedback) {
       sources = saved || [];
       text = content;
       messageSources.set(root, sources);
       renderMarkdown(body, content, { maxCite: sources.length });
       const cited = new Set(sources.filter((s) => s.cited).map((s) => s.n));
       renderSources(cited.size ? cited : null);
-      addCopy();
+      showTools(messageId, feedback);
     },
   };
 }
@@ -923,18 +1011,23 @@ function renderDocCards(docs) {
   const shown = docs.slice(0, 4);
   $('welcome-docs').style.setProperty('--cols', String(shown.length === 4 ? 2 : shown.length));
   $('welcome-docs').replaceChildren(...shown.map((d) => {
-    const parts = [];
+    const parts = [KIND_NAME[d.kind] || 'Document'];
     if (d.page_count) parts.push(plural(d.page_count, 'page'));
     parts.push(plural(d.chunk_count, 'passage'));
     let summary = 'No summary yet.';
     if (d.summary_status === 'ready' && d.summary) summary = d.summary;
-    else if (d.summary_status === 'pending') summary = 'Writing a summary\u2026';
-    return el('div', { class: 'doc-card' },
-      el('div', { class: 'doc-card-head' },
-        el('span', { class: `doc-kind kind-${d.kind}`, text: KIND_LABEL[d.kind] || d.kind }),
-        el('span', { class: 'doc-card-name', title: d.filename, text: d.filename })),
-      el('span', { class: 'doc-card-meta', text: parts.join(' \u00b7 ') }),
-      el('p', { class: 'doc-card-summary', text: summary }));
+    else if (d.summary_status === 'pending') summary = 'Writing a summary…';
+    return el('button', {
+      type: 'button',
+      class: 'doc-card',
+      'aria-label': `Preview ${d.filename}`,
+      onclick: () => previewDocument(d),
+    },
+    el('span', { class: 'doc-card-head' },
+      fileIcon(d.kind),
+      el('span', { class: 'doc-card-name', title: d.filename, text: d.filename })),
+    el('span', { class: 'doc-card-meta', text: parts.join(' · ') }),
+    el('span', { class: 'doc-card-summary', text: summary }));
   }));
 }
 
@@ -983,9 +1076,16 @@ async function sendQuery(raw) {
   let conversationId = state.conversationId;
   let createdHere = false;
   let saved = false;
-  $('messages').appendChild(userMessage(query));
+  const userEl = userMessage(query);
+  $('messages').appendChild(userEl);
   renderWelcome();
   const reply = assistantMessage();
+  const retry = () => {
+    if (state.stream) return;
+    userEl.remove();
+    reply.root.remove();
+    sendQuery(query);
+  };
   reply.thinking('Searching your documents…');
   scrollToBottom();
 
@@ -1017,7 +1117,7 @@ async function sendQuery(raw) {
         } else if (event === 'done') {
           finished = true;
           saved = true;
-          reply.finish(data.cited);
+          reply.finish(data.cited, data.message_id);
           const conv = state.conversations.find((c) => c.id === conversationId);
           if (conv) {
             conv.title = data.title;
@@ -1026,14 +1126,14 @@ async function sendQuery(raw) {
           }
         } else if (event === 'error') {
           finished = true;
-          reply.fail(data.detail);
+          reply.fail(data.detail, true, retry);
         }
       },
     });
-    if (!finished) reply.fail('The connection closed before the answer finished. Please try again.');
+    if (!finished) reply.fail('The connection closed before the answer finished.', true, retry);
   } catch (err) {
-    if (err.name === 'AbortError') reply.fail('Stopped. This answer was not saved.');
-    else reply.fail(err.message, false);
+    if (err.name === 'AbortError') reply.fail('Stopped. This answer was not saved.', true, retry);
+    else reply.fail(err.message, false, retry);
   } finally {
     if (state.stream === controller) state.stream = null;
     setStreaming(false);
@@ -1078,6 +1178,50 @@ function openSource(messageEl, n, trigger) {
   $('shell').classList.add('viewer-open');
   viewer.open(source, doc);
   if (trigger && window.matchMedia('(max-width: 1100px)').matches) $('viewer-close').focus();
+}
+
+function previewDocument(doc) {
+  document.querySelectorAll('.cite.active, .source-card.active').forEach((x) => x.classList.remove('active'));
+  $('shell').classList.add('viewer-open');
+  viewer.open({ n: null, chunk_index: 0, page: doc.page_count ? 1 : null, snippet: doc.summary || '' }, doc, { preview: true });
+  closeSidebar();
+}
+
+/* ---------- Keyboard shortcuts ---------- */
+
+function isTyping(target) {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+function setupShortcuts() {
+  const dialog = $('shortcuts-dialog');
+  $('shortcuts-btn').addEventListener('click', () => dialog.showModal());
+  $('shortcuts-close').addEventListener('click', () => dialog.close());
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || $('dialog').open || dialog.open) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      $('sidebar').classList.add('open');
+      setSection('conversations', true);
+      $('conv-search-row').hidden = false;
+      $('conv-search').focus();
+      return;
+    }
+    if (e.altKey && !mod && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      showNewChat();
+      return;
+    }
+    if (isTyping(e.target) || mod || e.altKey) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      $('query-input').focus();
+    } else if (e.key === '?') {
+      e.preventDefault();
+      dialog.showModal();
+    }
+  });
 }
 
 /* ---------- Layout ---------- */
@@ -1151,6 +1295,18 @@ function bindEvents() {
   });
 
   $('new-chat-btn').addEventListener('click', () => { showNewChat(); closeSidebar(); });
+  $('conv-search').addEventListener('input', (e) => {
+    state.convQuery = e.target.value;
+    renderConversations();
+  });
+  $('conv-search').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.value) {
+      e.stopPropagation();
+      e.target.value = '';
+      state.convQuery = '';
+      renderConversations();
+    }
+  });
   $('rename-chat-btn').addEventListener('click', renameConversation);
   $('export-btn').addEventListener('click', exportConversation);
 
@@ -1237,6 +1393,7 @@ async function init() {
   setupTheme();
   setupBackground();
   setupSections();
+  setupShortcuts();
   bindEvents();
   $('scope-chip').addEventListener('click', revealLibrary);
   await loadModels();

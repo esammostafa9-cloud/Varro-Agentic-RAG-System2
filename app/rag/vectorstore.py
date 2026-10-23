@@ -96,7 +96,12 @@ def search(
     k: int,
 ) -> list[tuple[Document, float]]:
     """Top-k chunks for the query within one workspace (optionally a subset of its documents)."""
-    return get_store().similarity_search_with_score(query, k=k, filter=_filter(workspace_id, document_ids))
+    store = get_store()
+    # Never ask for more results than the collection holds (Chroma warns on every such query).
+    k = min(k, store._collection.count())
+    if k <= 0:
+        return []
+    return store.similarity_search_with_score(query, k=k, filter=_filter(workspace_id, document_ids))
 
 
 def get_chunk(document_id: str, index: int) -> Document | None:

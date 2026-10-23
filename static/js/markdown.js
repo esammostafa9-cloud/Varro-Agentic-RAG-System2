@@ -8,7 +8,9 @@
 // Each renderInline call makes its own RegExp from this pattern. The function recurses (bold,
 // italic), and a shared global regex would have its lastIndex reset by the inner call, which
 // makes the outer loop re-match the same text forever.
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s\n][^*\n]*\*)|(\[\d+(?:\s*,\s*\d+)*\])/;
+// Citations: [1] and [2, 3], plus forms some models emit: full-width 【1】 or ［1］ and
+// annotated [1†L1-L4]. The server stores the plain form; this covers live streaming.
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s\n][^*\n]*\*)|([[［【]\s*\d+(?:\s*[,，]\s*\d+)*\s*(?:†[^\]］】]*)?[\]］】])/;
 
 function citeNode(n, maxCite) {
   if (n >= 1 && n <= maxCite) {
@@ -48,7 +50,7 @@ function renderInline(parent, text, maxCite) {
       renderInline(em, token.slice(1, -1), maxCite);
       parent.appendChild(em);
     } else if (m[4]) {
-      token.slice(1, -1).split(',').forEach((part) => {
+      token.slice(1, -1).split('†')[0].split(/[,，]/).forEach((part) => {
         parent.appendChild(citeNode(parseInt(part.trim(), 10), maxCite));
       });
     }

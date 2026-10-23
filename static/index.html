@@ -6,7 +6,7 @@
 <meta name="description" content="Sentinel RAG: ask questions about your documents and get answers with cited sources.">
 <meta name="color-scheme" content="light dark">
 <title>Sentinel RAG</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%233451C7'/%3E%3Cpath d='M12 5.5 7 7.8v3.6c0 3 2.2 5.4 5 6.1 2.8-.7 5-3.1 5-6.1V7.8z' fill='none' stroke='white' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%233451C7'/%3E%3Cpath d='M9.5 6.5H7v11h2.5M14.5 6.5H17v11h-2.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='12' r='1.9' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -23,11 +23,8 @@
   <aside class="sidebar" id="sidebar" aria-label="Workspace, library and conversations">
     <div class="sidebar-top">
       <a class="brand" href="/" aria-label="Sentinel RAG home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 5 6.2v5c0 4.3 3 7.9 7 8.8 4-.9 7-4.5 7-8.8v-5z"/></svg>
-        </span>
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H6v14h3"/><path d="M15 5h3v14h-3"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg></span>
         <span class="brand-name">Sentinel</span>
-        <span class="brand-tag">RAG</span>
       </a>
     </div>
 
@@ -98,6 +95,12 @@
             Conversations
           </button>
         </div>
+        <div class="conv-search-row" id="conv-search-row" hidden>
+          <label class="sr-only" for="conv-search">Search conversations</label>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="conv-search" class="input" placeholder="Search conversations" autocomplete="off">
+          <kbd class="kbd">Ctrl K</kbd>
+        </div>
         <ul class="conv-list section-body" id="conv-list"></ul>
       </section>
     </div>
@@ -108,6 +111,9 @@
         Stored locally
       </span>
       <span class="foot-actions">
+      <button class="icon-btn small" id="shortcuts-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      </button>
       <button class="icon-btn small" id="motion-btn" type="button" aria-pressed="true" aria-label="Background animation">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="5" r="1.2"/><circle cx="19" cy="19" r="1.2"/><circle class="motion-lit" cx="12" cy="5" r="2.2"/><circle class="motion-lit" cx="12" cy="19" r="2.2"/><path class="motion-off" d="M3 3l18 18"/></svg>
       </button>
@@ -251,7 +257,7 @@
         <div class="page-loading" id="page-loading" hidden>Rendering page&hellip;</div>
       </div>
       <div class="passage" id="passage">
-        <p class="passage-label">Cited passage</p>
+        <p class="passage-label" id="passage-label">Cited passage</p>
         <blockquote class="passage-text" id="passage-text"></blockquote>
       </div>
     </div>
@@ -270,6 +276,22 @@
       <button class="btn btn-primary" value="ok" type="submit" id="dialog-ok">OK</button>
     </div>
   </form>
+</dialog>
+
+<dialog class="dialog shortcuts" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+  <div class="dialog-form">
+    <h3 class="dialog-title" id="shortcuts-title">Keyboard shortcuts</h3>
+    <dl class="shortcut-list">
+      <div><dt><kbd class="kbd">/</kbd></dt><dd>Focus the question box</dd></div>
+      <div><dt><kbd class="kbd">Enter</kbd></dt><dd>Send the question</dd></div>
+      <div><dt><kbd class="kbd">Shift</kbd> <kbd class="kbd">Enter</kbd></dt><dd>New line in the question</dd></div>
+      <div><dt><kbd class="kbd">Alt</kbd> <kbd class="kbd">N</kbd></dt><dd>New conversation</dd></div>
+      <div><dt><kbd class="kbd">Ctrl</kbd> <kbd class="kbd">K</kbd></dt><dd>Search conversations</dd></div>
+      <div><dt><kbd class="kbd">Esc</kbd></dt><dd>Close the source viewer or a menu</dd></div>
+      <div><dt><kbd class="kbd">?</kbd></dt><dd>Show this list</dd></div>
+    </dl>
+    <div class="dialog-actions"><button class="btn" type="button" id="shortcuts-close">Close</button></div>
+  </div>
 </dialog>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>

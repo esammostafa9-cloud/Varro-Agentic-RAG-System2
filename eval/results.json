@@ -1,0 +1,2459 @@
+{
+  "generated": "2026-10-23 16:40 UTC",
+  "questions": 21,
+  "retrieval": {
+    "2": {
+      "dense": {
+        "hit_at_k": 0.9411764705882353,
+        "recall_at_k": 0.8823529411764706,
+        "mrr": 0.9117647058823529,
+        "questions": [
+          {
+            "id": "fact-fleet",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "fact-trips",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "fact-student-plan",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "fact-min-age",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-busiest",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-second",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "conv-technicians",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "conv-battery",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "cross-speed",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "cross-helmets",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-incidents",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "buried-supplier",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "buried-cause",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-appeal",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-excluded",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-insurance",
+            "kind": "buried",
+            "hit": 0.0,
+            "recall": 0.0,
+            "rr": 0.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "scope-included",
+            "kind": "scope",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          }
+        ]
+      },
+      "keyword": {
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.9411764705882353,
+        "mrr": 0.9705882352941176,
+        "questions": [
+          {
+            "id": "fact-fleet",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "fact-trips",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "fact-student-plan",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "fact-min-age",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-busiest",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-second",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "conv-technicians",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "conv-battery",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "cross-speed",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-helmets",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-incidents",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-supplier",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "buried-cause",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-appeal",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-excluded",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-insurance",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "scope-included",
+            "kind": "scope",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "hybrid": {
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.9705882352941176,
+        "mrr": 0.9411764705882353,
+        "questions": [
+          {
+            "id": "fact-fleet",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "fact-trips",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "fact-student-plan",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "fact-min-age",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-busiest",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-second",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "conv-technicians",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "conv-battery",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "cross-speed",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-helmets",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-incidents",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-supplier",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "buried-cause",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-appeal",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-excluded",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-insurance",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "scope-included",
+            "kind": "scope",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "4": {
+      "dense": {
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.9705882352941176,
+        "mrr": 0.9264705882352942,
+        "questions": [
+          {
+            "id": "fact-fleet",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "fact-trips",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "fact-student-plan",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "fact-min-age",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "conv-busiest",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "conv-second",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-technicians",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "conv-battery",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-speed",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "cross-helmets",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "cross-incidents",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-supplier",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-cause",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "buried-appeal",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-excluded",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "buried-insurance",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.25,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "scope-included",
+            "kind": "scope",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "keyword": {
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.9705882352941176,
+        "mrr": 0.9705882352941176,
+        "questions": [
+          {
+            "id": "fact-fleet",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "fact-trips",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "fact-student-plan",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "fact-min-age",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-busiest",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "conv-second",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-technicians",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "conv-battery",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ]
+            ]
+          },
+          {
+            "id": "cross-speed",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "cross-helmets",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "cross-incidents",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 0.5,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "buried-supplier",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-cause",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-appeal",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "buried-excluded",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-insurance",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          },
+          {
+            "id": "scope-included",
+            "kind": "scope",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "hybrid": {
+        "hit_at_k": 1.0,
+        "recall_at_k": 1.0,
+        "mrr": 0.9411764705882353,
+        "questions": [
+          {
+            "id": "fact-fleet",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "fact-trips",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "fact-student-plan",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "fact-min-age",
+            "kind": "fact",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "conv-busiest",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "conv-second",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "conv-technicians",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "conv-battery",
+            "kind": "follow-up",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "cross-speed",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "cross-helmets",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "cross-incidents",
+            "kind": "cross-document",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-supplier",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ]
+            ]
+          },
+          {
+            "id": "buried-cause",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "buried-appeal",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                2
+              ]
+            ]
+          },
+          {
+            "id": "buried-excluded",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                2
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "buried-insurance",
+            "kind": "buried",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 0.5,
+            "retrieved": [
+              [
+                "kestrel_annual_report_2025.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                4
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ]
+            ]
+          },
+          {
+            "id": "scope-included",
+            "kind": "scope",
+            "hit": 1.0,
+            "recall": 1.0,
+            "rr": 1.0,
+            "retrieved": [
+              [
+                "kestrel_rider_safety_policy.pdf",
+                3
+              ],
+              [
+                "kestrel_rider_safety_policy.pdf",
+                1
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                3
+              ],
+              [
+                "kestrel_annual_report_2025.pdf",
+                5
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "answers": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "correct": 17,
+    "answerable": 17,
+    "cited_right_page": 17,
+    "refused": 4,
+    "unanswerable": 4,
+    "errors": 0,
+    "median_seconds": 4.81,
+    "questions": [
+      {
+        "id": "fact-fleet",
+        "kind": "fact",
+        "seconds": 1.47,
+        "error": null,
+        "answer": "Kestrel had **1,240 e\u2011bikes** in its fleet at the end of 2025\u30101\u3011\u30103\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            1
+          ],
+          [
+            "kestrel_annual_report_2025.pdf",
+            2
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "fact-trips",
+        "kind": "fact",
+        "seconds": 1.14,
+        "error": null,
+        "answer": "Riders took **3.1\u202fmillion trips** in 2025\u202f[1].",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            1
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "fact-student-plan",
+        "kind": "fact",
+        "seconds": 0.93,
+        "error": null,
+        "answer": "The student plan costs **RM\u202f29 per month**\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            4
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "fact-min-age",
+        "kind": "fact",
+        "seconds": 0.45,
+        "error": null,
+        "answer": "Riders must be at least\u202f16\u202fyears old to ride\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_rider_safety_policy.pdf",
+            1
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "conv-busiest",
+        "kind": "follow-up",
+        "seconds": 0.89,
+        "error": null,
+        "answer": "The busiest station was the KL\u202fSentral\u202fHub, which recorded 212,000 trips\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            2
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "conv-second",
+        "kind": "follow-up",
+        "seconds": 1.47,
+        "error": null,
+        "answer": "The second\u2011busiest station was **Bangsar\u202fLRT**, which recorded 164,000 trips\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            2
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "conv-technicians",
+        "kind": "follow-up",
+        "seconds": 1.7,
+        "error": null,
+        "answer": "Battery swaps are performed by a team of **34 field technicians**\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            2
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "conv-battery",
+        "kind": "follow-up",
+        "seconds": 2.08,
+        "error": null,
+        "answer": "A fully charged battery lasts about **71\u202fkm on average**\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            2
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "none-ceo",
+        "kind": "unanswerable",
+        "seconds": 0.58,
+        "error": null,
+        "answer": "The provided documents do not contain information to answer this question.",
+        "cited": [],
+        "refused": true
+      },
+      {
+        "id": "none-share-price",
+        "kind": "unanswerable",
+        "seconds": 4.81,
+        "error": null,
+        "answer": "The provided documents do not contain information to answer this question.",
+        "cited": [],
+        "refused": true
+      },
+      {
+        "id": "none-singapore",
+        "kind": "unanswerable",
+        "seconds": 6.45,
+        "error": null,
+        "answer": "The provided documents do not contain information to answer this question.",
+        "cited": [],
+        "refused": true
+      },
+      {
+        "id": "cross-speed",
+        "kind": "cross-document",
+        "seconds": 5.98,
+        "error": null,
+        "answer": "- On public roads the bikes may travel up to **25\u202fkm/h**\u30101\u3011.  \n- In designated Slow Zones (e.g., university campuses and park paths around KLCC) the bikes are automatically limited to **15\u202fkm/h**\u30101\u3011.  \n- The fleet-wide electronic limit is also set at **25\u202fkm/h**\u30102\u3011.",
+        "cited": [
+          [
+            "kestrel_rider_safety_policy.pdf",
+            2
+          ],
+          [
+            "kestrel_annual_report_2025.pdf",
+            3
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "cross-helmets",
+        "kind": "cross-document",
+        "seconds": 5.41,
+        "error": null,
+        "answer": "- **Helmet policy**: Riders aged\u202f16\u201117 must wear a helmet; helmets are strongly recommended for all other riders. Kestrel supplies free helmets in lockers at selected stations\u202f[1].  \n- **Helmet usage**: Overall, 58\u202f% of riders were observed wearing a helmet. In a pilot where free\u2011helmet lockers were installed at 12 stations, helmet use at those stations rose to 81\u202f%\u202f[2].",
+        "cited": [
+          [
+            "kestrel_rider_safety_policy.pdf",
+            1
+          ],
+          [
+            "kestrel_annual_report_2025.pdf",
+            3
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "cross-incidents",
+        "kind": "cross-document",
+        "seconds": 7.58,
+        "error": null,
+        "answer": "- After a safety incident, riders must report it in the app within\u202f24\u202fhours, and Kestrel covers medical costs up to\u202fRM\u202f5,000 per incident through its partner insurer Tenang Assurance. Subsequent violations are handled with a written warning, a 7\u2011day suspension, or a permanent ban, depending on repeat offenses\u30104\u3011.  \n- In 2025, riders reported **19 safety incidents**\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            3
+          ],
+          [
+            "kestrel_rider_safety_policy.pdf",
+            3
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "buried-supplier",
+        "kind": "buried",
+        "seconds": 8.21,
+        "error": null,
+        "answer": "Kestrel switched suppliers after testing revealed that the VoltaCell batteries lost capacity about\u202f9\u202fpercent faster than the industry average, prompting the move to Sarawak Energy Storage. [2]",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            4
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "buried-cause",
+        "kind": "buried",
+        "seconds": 6.09,
+        "error": null,
+        "answer": "The most common cause of incidents was riding on wet road markings\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            3
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "buried-appeal",
+        "kind": "buried",
+        "seconds": 5.45,
+        "error": null,
+        "answer": "A rider can appeal a suspension or a permanent ban by sending an email within\u202f14\u202fdays of the action. [1]",
+        "cited": [
+          [
+            "kestrel_rider_safety_policy.pdf",
+            3
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "buried-excluded",
+        "kind": "buried",
+        "seconds": 7.06,
+        "error": null,
+        "answer": "The report does not include data for the Putrajaya pilot that began in December\u202f2025 with 40 bikes\u30101\u3011.",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            5
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "buried-insurance",
+        "kind": "buried",
+        "seconds": 5.18,
+        "error": null,
+        "answer": "Insurance premiums increased by 11\u202fpercent in 2025. [2]",
+        "cited": [
+          [
+            "kestrel_annual_report_2025.pdf",
+            4
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      },
+      {
+        "id": "scope-excluded",
+        "kind": "scope",
+        "seconds": 8.5,
+        "error": null,
+        "answer": "The provided documents do not contain information to answer this question.",
+        "cited": [],
+        "refused": true
+      },
+      {
+        "id": "scope-included",
+        "kind": "scope",
+        "seconds": 2.98,
+        "error": null,
+        "answer": "A third violation results in a permanent ban from the service. [1]",
+        "cited": [
+          [
+            "kestrel_rider_safety_policy.pdf",
+            3
+          ]
+        ],
+        "correct": true,
+        "cited_right_page": true
+      }
+    ],
+    "generated": "2026-10-23 16:37 UTC"
+  }
+}
