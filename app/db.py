@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS documents (
     chunk_count     INTEGER NOT NULL,
     size_bytes      INTEGER NOT NULL,
     content_hash    TEXT,
+    ocr_pages       INTEGER NOT NULL DEFAULT 0,
     summary         TEXT,
     questions       TEXT,
     summary_status  TEXT NOT NULL DEFAULT 'pending'
@@ -114,6 +115,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "content_hash" not in doc_columns:
         conn.execute("ALTER TABLE documents ADD COLUMN content_hash TEXT")
         _backfill_content_hashes(conn)
+    if "ocr_pages" not in doc_columns:
+        conn.execute("ALTER TABLE documents ADD COLUMN ocr_pages INTEGER NOT NULL DEFAULT 0")
     # Here rather than in SCHEMA: on an old database the column only exists after the ALTER above.
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_content "

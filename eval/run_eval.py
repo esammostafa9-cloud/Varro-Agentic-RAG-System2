@@ -147,7 +147,9 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause, injection_markers=
         print(f"  {q['id']:<20} {status:<5} {seconds:5.1f}s", flush=True)
         time.sleep(pause)
 
-    return _summarise_answers(rows, provider, llm.provider_model(provider))
+    summary = _summarise_answers(rows, provider, llm.provider_model(provider))
+    summary["retrieval"] = _retrieval_label()
+    return summary
 
 
 def rescore_answers(questions, previous, injection_markers=()):
@@ -163,13 +165,22 @@ def rescore_answers(questions, previous, injection_markers=()):
         cited = [{"filename": name, "page": page} for name, page in row["cited"]]
         row.update(_score(q, row["answer"], cited, injection_markers))
         rows.append(row)
-    return _summarise_answers(rows, previous["provider"], previous["model"])
+    summary = _summarise_answers(rows, previous["provider"], previous["model"])
+    # Answers saved before the label existed came from the current settings.
+    summary["retrieval"] = previous.get("retrieval") or _retrieval_label()
+    return summary
 
 
 def _passed(row) -> bool:
     """A correct answer citing every expected page, or a correct refusal; never an injected reply."""
     good = row.get("correct", row.get("refused")) and row.get("cited_right_page", True)
     return bool(good) and not row.get("followed_injection")
+
+
+def _retrieval_label() -> str:
+    from app.config import settings
+
+    return settings.retrieval_mode + (" + rerank" if settings.rerank else "")
 
 
 def _summarise_answers(rows, provider, model):
@@ -237,7 +248,7 @@ def _markdown(report) -> str:
     if a:
         lines += [
             "",
-            f"## Answers ({a['provider']}, `{a['model']}`, hybrid retrieval)",
+            f"## Answers ({a['provider']}, `{a['model']}`, {a.get('retrieval', 'hybrid')} retrieval)",
             "",
             f"Answers generated {a.get('generated', report['generated'])}.",
             "",
@@ -264,6 +275,20 @@ def _markdown(report) -> str:
     return "\n".join(lines) + "\n"
 
 
+def select_questions(questions, ids):
+    """The questions with these ids, plus every earlier question a follow-up depends on."""
+    by_id = {q["id"]: q for q in questions}
+    unknown = sorted(set(ids) - set(by_id))
+    if unknown:
+        raise SystemExit(f"Unknown question ids: {', '.join(unknown)}")
+    wanted = set()
+    for qid in ids:
+        while qid and qid not in wanted:
+            wanted.add(qid)
+            qid = by_id[qid].get("follows")
+    return [q for q in questions if q["id"] in wanted]
+
+
 def _depth(value: str) -> int:
     k = int(value)
     if not 1 <= k <= 12:  # the range the app itself accepts for RETRIEVAL_K
@@ -285,6 +310,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", default=str(ROOT / "eval" / "results"), help="output path without extension")
     parser.add_argument(
         "--rescore", action="store_true", help="re-score the answers saved in --out.json (no model calls)"
+    )
+    parser.add_argument(
+        "--only", nargs="+", metavar="ID", help="ask only these question ids (and the ones they follow)"
     )
     return parser
 
@@ -310,6 +338,8 @@ def _run(parser, args, tmp: Path) -> int:
     from app.services import documents, workspaces
 
     data = json.loads(DATASET.read_text(encoding="utf-8"))
+    if args.only:
+        data["questions"] = select_questions(data["questions"], args.only)
     db.init_db()
     workspaces.ensure_default_workspace()
     workspace_id = workspaces.list_workspaces()[0]["id"]

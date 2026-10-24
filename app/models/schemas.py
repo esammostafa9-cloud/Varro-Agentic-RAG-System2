@@ -82,6 +82,7 @@ class DocumentOut(BaseModel):
     page_count: int | None = None
     chunk_count: int
     size_bytes: int
+    ocr_pages: int = 0  # pages read with OCR; their passages can't be highlighted
     created_at: str
     summary: str | None = None
     questions: list[str] = []

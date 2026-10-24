@@ -1,0 +1,9 @@
+# Optional: read scanned PDFs (pages without a text layer) with OCR. Adds about 100 MB.
+#   pip install -r requirements-ocr.txt
+# RapidOCR runs on this computer with its models bundled in the package; it downloads
+# nothing at run time. Without it, scanned PDFs are refused with a message saying so.
+-r requirements.txt
+rapidocr-onnxruntime==1.4.4
+opencv-python==5.0.0.93
+pyclipper==1.4.0
+shapely==2.2.0

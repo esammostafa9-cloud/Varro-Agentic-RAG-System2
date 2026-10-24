@@ -433,6 +433,12 @@ function docMeta(doc) {
   if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
   parts.push(plural(doc.chunk_count, 'passage'));
   const meta = el('div', { class: 'doc-meta' }, ...parts.map((p) => el('span', { text: p })));
+  if (doc.ocr_pages) {
+    meta.appendChild(el('span', {
+      text: 'OCR',
+      title: `${plural(doc.ocr_pages, 'scanned page')} read with OCR. Passages there can be cited but not highlighted.`,
+    }));
+  }
   if (doc.summary_status === 'pending') meta.appendChild(el('span', { class: 'pending', text: 'Summarizing…' }));
   return meta;
 }
@@ -1060,6 +1066,7 @@ function renderDocCards(docs) {
     const parts = [KIND_NAME[d.kind] || 'Document'];
     if (d.page_count) parts.push(plural(d.page_count, 'page'));
     parts.push(plural(d.chunk_count, 'passage'));
+    if (d.ocr_pages) parts.push('OCR');
     let summary = 'No summary yet.';
     if (d.summary_status === 'ready' && d.summary) summary = d.summary;
     else if (d.summary_status === 'pending') summary = 'Writing a summary…';

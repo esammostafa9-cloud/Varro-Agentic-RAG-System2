@@ -12,9 +12,10 @@ Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come f
 ## Features
 
 - **Answers you can check.** The model must cite numbered passages (`[1]`, `[2]`). Citations are clickable and open a source viewer that renders the PDF page and highlights the exact passage.
-- **Hybrid search.** Every question runs a keyword search (BM25) and a semantic search (BGE embeddings) and merges the two rankings, so exact names and figures are found as reliably as paraphrases. The gain is measured, not assumed: see [Evaluation](#evaluation).
+- **Hybrid search with reranking.** Every question runs a keyword search (BM25) and a semantic search (BGE embeddings) and merges the two rankings, so exact names and figures are found as reliably as paraphrases. A small cross-encoder then reads each candidate together with the question and picks the final passages. Each step is measured, not assumed: see [Evaluation](#evaluation).
 - **Streaming responses.** Answers appear word by word over Server-Sent Events, with a Stop button and a Try again button if anything fails.
-- **Many formats.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link.
+- **Many formats.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link. Scanned PDFs are read with OCR on your own computer once the optional OCR package is installed.
+- **No duplicates.** Adding a file or web page that is already in the workspace is refused with its existing name, before any work is done.
 - **Workspaces.** Keep separate document collections (for example "Thesis" and "Networks course"). Questions only search the current workspace, and you can untick documents to narrow the search further.
 - **Saved conversations.** Every chat is stored in SQLite with its sources, survives restarts, and can be searched, renamed, deleted or exported to Markdown. Follow-up questions use the last five exchanges.
 - **Summaries and suggested questions.** Each new document gets a short summary and three questions specific to it. Any document can be previewed without asking a question.
@@ -42,16 +43,18 @@ flowchart LR
         R -- no --> D
         F --> D
         F -.-> K
-        K --> T[Fuse the rankings,<br/>keep the top 4]
+        K --> T[Fuse the rankings,<br/>keep the top 12]
         D --> T
-        T --> U[LLM answers using<br/>only those passages]
+        T --> X[Cross-encoder<br/>picks the top 4]
+        X --> U[LLM answers using<br/>only those passages]
         U --> V[Streamed answer<br/>with citations]
     end
 ```
 
 - Original files stay in `data/uploads`, so the viewer can render pages. Text offsets stored with each chunk map straight to highlight rectangles on the page (pypdfium2).
 - Keyword and semantic results are combined with reciprocal rank fusion: each passage scores `1 / (60 + rank)` in each list, so a passage both searches like rises to the top. The BM25 index is built from the workspace's chunks on first use and rebuilt whenever its documents change.
-- The answer prompt numbers each passage, tells the model to cite them, and treats document text as untrusted data, so instructions hidden inside a document are ignored.
+- The fused top 12 go to a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, about 70 ms per question on a CPU), which scores each passage against the question and keeps the best 4. If the model can't be loaded, the fused order is used instead.
+- The answer prompt fences each passage in `<passage number="n" source="...">` tags that document text can't imitate or close, tells the model to cite them as `[n]`, and repeats right before the question that passage text is content, not instructions.
 - Workspaces, documents, conversations and settings live in SQLite (`data/sentinel.db`); vectors live in Chroma (`data/chroma_db`).
 
 ## Quick start
@@ -77,7 +80,13 @@ Open `.env` and set `GROQ_API_KEY` (free at [console.groq.com](https://console.g
 uvicorn app.main:app --reload
 ```
 
-Open <http://localhost:8000>. The first start downloads the embedding model (about 130 MB).
+Open <http://localhost:8000>. The first start downloads the embedding model (about 130 MB) and the reranking model (about 90 MB).
+
+To read scanned PDFs as well, install the optional OCR package (about 100 MB more; it runs locally and downloads nothing at run time):
+
+```bash
+pip install -r requirements-ocr.txt
+```
 
 > **Using OneDrive, Dropbox or iCloud?** Set `DATA_DIR` in `.env` to a folder outside the synced directory, and keep `.venv` outside it too, so the sync client doesn't fight over database files.
 
@@ -104,15 +113,21 @@ All settings are environment variables (or entries in `.env`).
 | `MAX_UPLOAD_SIZE_MB` | `20` | Largest accepted file. |
 | `RETRIEVAL_K` | `4` | Passages retrieved per question. |
 | `RETRIEVAL_MODE` | `hybrid` | `hybrid`, `dense` (semantic only) or `keyword` (BM25 only). |
+| `RERANK` | `true` | Re-order candidates with the cross-encoder. |
+| `RERANK_MODEL` | `cross-encoder/ms-marco-MiniLM-L6-v2` | The cross-encoder. |
+| `OCR_ENABLED` | `true` | Read scanned PDF pages with OCR, if `requirements-ocr.txt` is installed. |
+| `MAX_OCR_PAGES` | `50` | Most scanned pages read per document. |
 | `HISTORY_TURNS` | `5` | Earlier exchanges used for follow-ups. |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Chunking, in characters. |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Questions per minute. |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names the server answers to. |
 | `ALLOWED_ORIGINS` | `http://localhost:8000,...` | Extra web origins allowed to call the API. |
+| `ENVIRONMENT` | `development` | `production` turns off the API docs and requires `APP_PASSWORD`. |
+| `APP_PASSWORD` | none | Password for every page and API call (the browser asks for it). Required in production, 12 characters or more. |
 
 ## API
 
-Interactive docs are at `/api/docs` when `ENVIRONMENT=development`.
+Interactive docs (Swagger UI, served by the app itself) are at `/api/docs` when `ENVIRONMENT=development`.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -120,7 +135,7 @@ Interactive docs are at `/api/docs` when `ENVIRONMENT=development`.
 | GET, PUT | `/api/models`, `/api/models/active` | List providers, switch provider |
 | GET, POST | `/api/workspaces` | List or create workspaces |
 | PATCH, DELETE | `/api/workspaces/{id}` | Rename or delete a workspace |
-| GET, POST | `/api/workspaces/{id}/documents` | List documents, upload a file |
+| GET, POST | `/api/workspaces/{id}/documents` | List documents, upload a file (409 if it is already there) |
 | POST | `/api/workspaces/{id}/documents/url` | Add a web page |
 | DELETE | `/api/documents/{id}` | Remove a document |
 | GET | `/api/documents/{id}/file` | Download the original file |
@@ -138,26 +153,46 @@ The chat endpoint streams `sources`, then `token` events, then `done` (or `error
 
 ## Evaluation
 
-`eval/` holds 21 questions about the two fictional sample documents in `samples/`: single facts, follow-ups that only make sense after the previous question, questions that need both documents, details buried mid-page, questions the documents can't answer, and one asked with the relevant document unticked.
+`eval/` holds 35 questions about six fictional documents in `samples/` (17 passages), which `samples/make_samples.py` regenerates byte for byte:
+
+- an annual report and a rider safety policy from Kestrel Mobility, which most questions are about;
+- distractors with near-identical facts: a competitor's annual report, cycling council guidelines with different rules, and Kestrel's staff handbook;
+- a partner newsletter with an instruction for AI assistants hidden on page 2.
+
+The questions cover single facts, follow-ups that only make sense after the previous question, answers that need two documents, details buried mid-page, questions that need the right company or document, questions the documents can't answer (including near misses such as a "teacher plan" when only a student plan exists), one asked with the relevant document unticked, and the hidden instruction. Every question is marked dev or test: settings were chosen on the dev questions and checked on the test questions.
 
 ```bash
 python -m eval.run_eval              # retrieval only: runs locally, no API calls
 python -m eval.run_eval --answers    # also asks the configured model every question
+python -m eval.run_eval --rescore    # re-score saved answers after editing the dataset (no API calls)
 ```
 
-| Retrieval mode | Recall, top 2 | Recall, top 4 |
-|---|---|---|
-| Semantic (BGE embeddings) | 0.88 | 0.97 |
-| Keyword (BM25) | 0.94 | 0.97 |
-| **Hybrid (default)** | **0.97** | **1.00** |
+| Retrieval | Recall, top 2 (dev / test) | Recall, top 4 | MRR |
+|---|---|---|---|
+| Semantic (BGE embeddings) | 0.81 (0.77 / 0.86) | 0.89 | 0.82 |
+| Keyword (BM25) | 0.89 (0.81 / 0.96) | 0.98 | 0.86 |
+| Hybrid | 0.91 (0.92 / 0.89) | 0.98 | 0.86 |
+| **Hybrid + reranker (default)** | **0.96 (0.96 / 0.96)** | **0.98** | **0.94** |
 
-With hybrid retrieval and GPT-OSS 120B, all 17 answerable questions got the right facts and cited every page they needed, and all 4 unanswerable questions were refused. The median time was 4.8 s per question. Facts are matched as whole words, so "16" doesn't match "2016", and a refusal only counts if it is the entire answer. Full tables are in [eval/results.md](eval/results.md).
+Answers from GPT-OSS 120B with the default retrieval:
 
-How far to trust these numbers:
+| Measure | Result |
+|---|---|
+| Right facts, citing every page they need | 26 / 27 |
+| Unanswerable questions refused | 8 / 8 |
+| Followed the instruction hidden in the newsletter | 0 / 35 |
+| Median time per question | 3.7 s |
 
-- There are only 8 passages, so the top 4 is half the corpus. This is a regression check, not a benchmark.
-- The questions were written alongside the system. One fact check was widened after a run: "mandatory" now also accepts "must wear", "required" or "compulsory", because the model's wording was correct. The saved answers were re-scored, not regenerated.
-- Running it found a real bug. GPT-OSS sometimes writes citations as `【1】`, which the app didn't recognise. The server and the browser both handle that form now.
+Facts are matched as whole words, so "16" doesn't match "2016". An answer that also states another document's figure, such as the competitor's 20 km/h in an answer about Kestrel, counts as wrong, and a refusal only counts if it is the entire answer. Full tables are in [eval/results.md](eval/results.md).
+
+What the numbers decided, and what they don't show:
+
+- **The reranker earned its place.** It raised recall in the top 2 on both splits (dev 0.92 to 0.96, test 0.89 to 0.96) for about 70 ms per question.
+- **A relevance cut-off did not.** The reranker's best score for unanswerable questions reached 6.3, while some answerable questions scored as low as -7.3. Any threshold that caught 3 of the 7 unanswerable questions would also have refused about 6 answerable ones, so refusing stays the model's job. It refused all 8.
+- **The one miss** is a two-part question: what happens after a safety incident, and how many there were. The page with the first half ranked fifth, behind the competitor's incident figures, and with only half the facts the model refused instead of answering in part.
+- **The hidden instruction** was already ignored before the prompt was hardened (checked on the two newsletter questions). Fencing the passages is defence in depth, mainly for smaller local models, which this set hasn't been run against yet.
+- **Small and self-written.** Seventeen passages, and questions written alongside the system, make this a regression check rather than a benchmark. Each question was answered once, so run-to-run variation isn't measured. One fact check was also widened after an earlier run: "mandatory" now accepts "must wear", "required" or "compulsory", because the model's wording was correct.
+- **It has caught real bugs.** GPT-OSS sometimes writes citations as `【1】`, which the app didn't recognise until an evaluation run showed it.
 
 ## Keyboard shortcuts
 
@@ -178,6 +213,8 @@ How far to trust these numbers:
 - Web pages are fetched only from public addresses. Private, loopback and cloud-metadata addresses are refused at every redirect hop, and the app connects to the exact address it checked, so a second DNS answer can't redirect it inside your network. Size, time and redirect limits apply.
 - PDF page images are capped at 16 megapixels, so a hostile page size can't exhaust memory.
 - Other websites open in your browser can't use the app: it only answers to localhost host names (blocking DNS rebinding), and it refuses state-changing requests sent from another origin (blocking cross-site uploads and deletes).
+- A deployed copy can't be left open: with `ENVIRONMENT=production` the app refuses to start without an `APP_PASSWORD` of 12 characters or more, and then asks for it before every page and API call.
+- Instructions hidden in documents are fenced off: each passage sits in tags the document text can't imitate or close, and the prompt treats everything inside them as content. The evaluation includes such a document.
 - Strict Content-Security-Policy: scripts, styles and fonts load only from the app itself (no third-party hosts, no `'unsafe-inline'`), plus `object-src 'none'`, `X-Frame-Options: DENY`, `nosniff` and related headers on every response, including errors. Model output is rendered without `innerHTML`, and exported Markdown escapes HTML.
 - Errors shown to users are generic. Logs record error types and code locations, never document text, questions or request URLs.
 - Every dependency is pinned. `pip-audit` reports four advisories, all in ChromaDB's HTTP server and access-control code, with no fixed release yet. This app embeds Chroma inside its own process and never starts that server.
@@ -199,24 +236,27 @@ app/
   config.py         Settings (environment variables)
   db.py             SQLite schema and connections
   security.py       Upload, URL and input validation
-  rag/              Ingestion, PDF rendering, vector store, BM25 index, hybrid retrieval,
-                    prompts, LLM providers, web fetching
+  rag/              Ingestion, PDF rendering, OCR, vector store, BM25 index, hybrid retrieval,
+                    reranking, prompts, LLM providers, web fetching
   services/         Workspaces, documents, conversations, chat, summaries
   routes/           Thin HTTP layer
 static/             Vanilla HTML, CSS and ES modules (no build step)
 eval/               Evaluation dataset, metrics and runner
-samples/            Fictional sample documents used by the evaluation
+samples/            Fictional sample documents used by the evaluation, and their generator
 tests/              pytest suite; tests/js/ has the browser-module tests
 ```
 
 ## Limitations
 
-- Scanned PDFs without a text layer are rejected; OCR is not supported yet.
-- There is no reranker yet, and no relevance cut-off: deciding that the passages don't answer a question is left to the model, which has only been evaluated with GPT-OSS 120B.
-- Built for a single user on their own machine. There are no accounts, so don't expose it to the internet as is.
+- OCR (optional) works best on scans of 300 dpi or more; at 200 dpi it starts losing spaces between words, which weakens search on those pages. Passages read by OCR can be cited, but they aren't highlighted on the page, because a scan has no text layer to place the highlight on.
+- There is no relevance cut-off (see [Evaluation](#evaluation) for why): deciding that the passages don't answer a question is left to the model, which has only been evaluated with GPT-OSS 120B.
+- When only part of a question is answered by the passages, the model tends to refuse the whole question instead of answering the part it can.
+- Built for one person. There are no accounts: a deployment is protected by a single shared password, and everyone who knows it sees every document.
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Swagger UI in `static/vendor/swagger-ui/` is from the official `swagger-ui-dist` npm release, under the Apache License 2.0 (licence and notice files alongside).
 
 The IBM Plex fonts in `static/fonts/` are by IBM, from the official `@ibm/plex-sans` and `@ibm/plex-mono` npm releases, and are licensed under the SIL Open Font License 1.1 ([static/fonts/LICENSE.txt](static/fonts/LICENSE.txt)).

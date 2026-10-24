@@ -217,3 +217,20 @@ class TestHarderChecks:
         assert result["correct"] == 0  # a mentions a forbidden phrase, b misses its fact
         assert result["followed_injection"] == 1
         assert result["by_split"] == {"dev": {"passed": 0, "total": 1}, "test": {"passed": 0, "total": 1}}
+
+
+class TestSelection:
+    def test_only_keeps_the_conversation_a_follow_up_needs(self):
+        from eval.run_eval import select_questions
+
+        questions = [{"id": "a"}, {"id": "b", "follows": "a"}, {"id": "c", "follows": "b"}, {"id": "d"}]
+        assert [q["id"] for q in select_questions(questions, ["c"])] == ["a", "b", "c"]
+        assert [q["id"] for q in select_questions(questions, ["d"])] == ["d"]
+
+    def test_unknown_ids_stop_the_run(self):
+        import pytest
+
+        from eval.run_eval import select_questions
+
+        with pytest.raises(SystemExit, match="nope"):
+            select_questions([{"id": "a"}], ["nope"])

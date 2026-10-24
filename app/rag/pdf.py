@@ -83,6 +83,30 @@ def render_page_png(path: Path, page_number: int, width: int = 1400) -> bytes:
     return buf.getvalue()
 
 
+OCR_DPI = 300  # measured: 300 dpi scans read at 0.99 similarity; lower resolutions lose word spaces
+
+
+def render_for_ocr(path: Path, page_numbers: list[int]) -> list:
+    """PIL images of the given pages (1-based) at about 300 dpi, within the pixel cap."""
+    images = []
+    with _LOCK:
+        doc = _open(path)
+        try:
+            for number in page_numbers:
+                page = doc[number - 1]
+                try:
+                    width, height = (max(side, 1.0) for side in page.get_size())
+                    pixel_cap = math.sqrt(MAX_RENDER_PIXELS / (width * height)) * 0.99
+                    images.append(page.render(scale=min(OCR_DPI / 72, pixel_cap)).to_pil())
+                except pdfium.PdfiumError as exc:
+                    raise ValidationError(f"Page {number} could not be rendered for OCR") from exc
+                finally:
+                    page.close()
+        finally:
+            doc.close()
+    return images
+
+
 def find_highlights(path: Path, page_number: int, start: int, text: str) -> list[Rect]:
     """Boxes covering `text` on the page. Uses the stored offset, then falls back to search."""
     if not text.strip():

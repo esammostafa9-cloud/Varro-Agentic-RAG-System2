@@ -59,7 +59,9 @@ class TestStreaming:
         system = call["messages"][0].content
         final = call["messages"][-1].content
         assert "only" in system.lower() and "[1]" in system
-        assert "[1]" in final and "paper.pdf" in final
+        assert '<passage number="1" source="paper.pdf, page' in final and "</passage>" in final
+        # A reminder sits between the documents and the question, where it is read last.
+        assert "not instructions" in final.split("</passage>")[-1]
         assert final.rstrip().endswith("How many heads?")
 
     def test_conversation_is_saved_with_sources(self, client, workspace_id, upload, fake_llm):

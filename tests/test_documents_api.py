@@ -102,10 +102,21 @@ class TestUpload:
     def test_rejects_scanned_pdf_and_cleans_up(self, client, workspace_id, upload, app_env):
         from tests.builders import make_blank_pdf
 
-        resp = upload(workspace_id, "scan.pdf", make_blank_pdf(2))
+        resp = upload(workspace_id, "scan.pdf", make_blank_pdf(2))  # OCR is not installed here
         assert resp.status_code == 400
         assert "no selectable text" in resp.json()["detail"]
         assert [p for p in app_env.upload_dir.iterdir() if p.name != ".gitkeep"] == []
+
+    def test_scanned_pdf_is_read_with_ocr(self, client, workspace_id, upload, fake_ocr):
+        from tests.builders import make_blank_pdf
+
+        doc = upload(workspace_id, "scan.pdf", make_blank_pdf(2)).json()
+        assert doc["ocr_pages"] == 2 and doc["chunk_count"] == 2
+        chunk = client.get(f"/api/documents/{doc['id']}/chunks/0").json()
+        assert chunk["text"] == "Scanned text 1"
+        assert chunk["highlights"] == []  # OCR text has no text layer to highlight
+        listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
+        assert listed[0]["ocr_pages"] == 2
 
     def test_rejects_oversized_request_early(self, client, workspace_id, app_env):
         too_big = b"a" * (app_env.max_upload_bytes + 2 * 1024 * 1024)

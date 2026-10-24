@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # Ingestion and retrieval
     max_upload_size_mb: int = Field(default=20, ge=1, le=100)
     max_chunks_per_document: int = Field(default=3000, ge=1)
+    # Read scanned PDF pages with OCR when the optional package is installed (requirements-ocr.txt).
+    ocr_enabled: bool = True
+    max_ocr_pages: int = Field(default=50, ge=1, le=500)
     chunk_size: int = Field(default=1000, ge=200, le=4000)
     chunk_overlap: int = Field(default=150, ge=0, le=1000)
     retrieval_k: int = Field(default=4, ge=1, le=12)

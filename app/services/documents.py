@@ -160,8 +160,9 @@ def _ingest(
         with db.connect() as conn:
             conn.execute(
                 """INSERT INTO documents (id, workspace_id, filename, kind, source_url, storage_name,
-                       page_count, chunk_count, size_bytes, content_hash, summary_status, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       page_count, chunk_count, size_bytes, content_hash, ocr_pages, summary_status,
+                       created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     document_id,
                     workspace_id,
@@ -173,6 +174,7 @@ def _ingest(
                     len(chunks),
                     len(data),
                     digest,
+                    len(parsed.ocr_pages),
                     summary_status,
                     db.now(),
                 ),

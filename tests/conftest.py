@@ -115,6 +115,27 @@ class FakeReranker:
         return scores
 
 
+class FakeOcr:
+    """Stands in for the OCR engine: page N read becomes "Scanned text N"."""
+
+    def __init__(self) -> None:
+        self.pages_read = 0
+
+    def read_image(self, image) -> str:
+        self.pages_read += 1
+        return f"Scanned text {self.pages_read}"
+
+
+@pytest.fixture
+def fake_ocr(monkeypatch) -> FakeOcr:
+    from app.rag import ocr
+
+    engine = FakeOcr()
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "read_image", engine.read_image)
+    return engine
+
+
 @pytest.fixture
 def fake_llm() -> ScriptedChatModel:
     return ScriptedChatModel()
@@ -137,6 +158,11 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
     monkeypatch.setattr(embeddings, "get_embeddings", lambda: fake_embeddings)
     monkeypatch.setattr(reranker, "load_model", fake_reranker.load)
     reranker.reset()
+    # Behave as if the optional OCR package were absent, unless a test asks for fake_ocr.
+    from app.rag import ocr
+
+    if not isinstance(getattr(ocr.read_image, "__self__", None), FakeOcr):
+        monkeypatch.setattr(ocr, "available", lambda: False)
     vectorstore.reset()
     keyword.invalidate()
 
