@@ -114,9 +114,22 @@ class TestUpload:
         assert doc["ocr_pages"] == 2 and doc["chunk_count"] == 2
         chunk = client.get(f"/api/documents/{doc['id']}/chunks/0").json()
         assert chunk["text"] == "Scanned text 1"
-        assert chunk["highlights"] == []  # OCR text has no text layer to highlight
+        # No text layer to place it on, so the highlight comes from the box OCR read the line in.
+        assert chunk["highlights"] == [{"x": 0.05, "y": 0.1, "w": 0.4, "h": 0.04}]
         listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
         assert listed[0]["ocr_pages"] == 2
+
+    def test_deleting_a_scanned_pdf_removes_its_ocr_layout(self, client, workspace_id, upload, fake_ocr):
+        from app import db
+        from tests.builders import make_blank_pdf
+
+        doc = upload(workspace_id, "scan.pdf", make_blank_pdf(2)).json()
+        count = "SELECT COUNT(*) FROM ocr_layouts WHERE document_id = ?"
+        with db.connect() as conn:
+            assert conn.execute(count, (doc["id"],)).fetchone()[0] == 2
+        assert client.delete(f"/api/documents/{doc['id']}").status_code == 204
+        with db.connect() as conn:
+            assert conn.execute(count, (doc["id"],)).fetchone()[0] == 0
 
     def test_rejects_oversized_request_early(self, client, workspace_id, app_env):
         too_big = b"a" * (app_env.max_upload_bytes + 2 * 1024 * 1024)

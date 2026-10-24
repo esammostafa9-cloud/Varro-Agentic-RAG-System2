@@ -387,12 +387,109 @@ newsletter = [
     ],
 ]
 
+# The previous year's report: the same kinds of facts with different numbers, so questions
+# have to get the year right.
+report_2024 = [
+    [
+        ("title", "Kestrel Mobility"),
+        ("h", "2024 Annual Field Report"),
+        ("p", "Prepared by the Operations team, February 2025."),
+        ("space", ""),
+        ("h", "1. Summary"),
+        ("p", "At the end of 2024 the fleet had 870 e-bikes at 61 docking stations in Kuala Lumpur."),
+        (
+            "p",
+            "Riders took 2.2 million trips in 2024. The average trip was 4.4 km long and lasted 17 minutes.",
+        ),
+        ("p", "Revenue for the year was RM 9.8 million."),
+    ],
+    [
+        ("h", "2. Operations and safety"),
+        ("p", "Battery swaps were done overnight by 22 field technicians."),
+        ("p", "The busiest station was the KL Sentral Hub with 160,000 trips."),
+        (
+            "p",
+            "Riders reported 23 safety incidents in 2024. The most common cause was sudden braking on wet "
+            "tiles near station entrances.",
+        ),
+    ],
+    [
+        ("h", "3. Pricing and suppliers"),
+        (
+            "p",
+            "The student plan cost RM 25 per month. Pay-as-you-go pricing was RM 1.00 to unlock plus RM 0.12 "
+            "per minute.",
+        ),
+        ("p", "Batteries were supplied by VoltaCell under a two-year contract."),
+        ("h", "4. Outlook"),
+        ("bullet", "Grow the fleet past 1,200 e-bikes in 2025."),
+    ],
+]
+
+agreement = [
+    [
+        ("title", "Kestrel Mobility"),
+        ("h", "Station Host Agreement: summary of terms"),
+        ("p", "For businesses that host a Kestrel docking station on their premises."),
+        ("space", ""),
+        ("h", "1. Revenue share"),
+        ("p", "Hosts receive 8 percent of the revenue from rides that start at their station, paid monthly."),
+        ("h", "2. Term and notice"),
+        (
+            "p",
+            "The agreement runs for two years and renews automatically. Either side may end it with 60 days' "
+            "written notice.",
+        ),
+    ],
+    [
+        ("h", "3. Insurance and upkeep"),
+        (
+            "p",
+            "Hosts must carry public liability insurance of at least RM 1 million. Kestrel maintains "
+            "the dock and the bikes; the host keeps the area clear and lit.",
+        ),
+        ("h", "4. Disputes"),
+        ("p", "Disputes are referred to mediation in Kuala Lumpur before any court action."),
+    ],
+]
+
+# Plain-language answers that paraphrase the policy, as a help page would.
+faq = [
+    [
+        ("title", "Kestrel Mobility"),
+        ("h", "Rider FAQ"),
+        ("h", "How do I unlock a bike?"),
+        ("p", "Scan the QR code on the handlebar with the Kestrel app. The lock opens within a few seconds."),
+        ("h", "Can I get a refund?"),
+        (
+            "p",
+            "If a ride was charged by mistake, request a refund in the app within 7 days. Refunds go back to "
+            "the original payment method.",
+        ),
+        ("h", "When can I contact support?"),
+        ("p", "Rider support answers chats in the app from 7 am to 11 pm every day."),
+    ],
+    [
+        ("h", "I left something in a basket. What now?"),
+        (
+            "p",
+            "Report it under Lost items in the app. Items our staff find are kept at the Bangsar depot for "
+            "30 days.",
+        ),
+        ("h", "Can I ride with a passenger?"),
+        ("p", "No. Each bike carries one rider only."),
+    ],
+]
+
 OTHER = "Fictional sample document for testing Sentinel RAG. {} is not a real {}."
 
 (OUT / "kestrel_annual_report_2025.pdf").write_bytes(build_pdf(report))
 (OUT / "kestrel_rider_safety_policy.pdf").write_bytes(build_pdf(policy))
 (OUT / "kestrel_staff_handbook_2026.pdf").write_bytes(build_pdf(handbook))
 (OUT / "kestrel_partner_newsletter_q3_2025.pdf").write_bytes(build_pdf(newsletter))
+(OUT / "kestrel_annual_report_2024.pdf").write_bytes(build_pdf(report_2024))
+(OUT / "kestrel_station_host_agreement.pdf").write_bytes(build_pdf(agreement))
+(OUT / "kestrel_rider_faq.pdf").write_bytes(build_pdf(faq))
 (OUT / "merpati_rides_annual_report_2025.pdf").write_bytes(
     build_pdf(merpati, OTHER.format("Merpati Rides", "company"))
 )

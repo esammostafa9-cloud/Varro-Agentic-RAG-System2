@@ -24,6 +24,7 @@ from app.services import conversations, documents
 logger = logging.getLogger(__name__)
 
 SNIPPET_CHARS = 280
+RESEARCH_EXTRA = 2  # passages a research round may always add, even when the budget is full
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,28 @@ class PreparedTurn:
     passages: list[Passage]
     history: list[tuple[str, str]]
     model: BaseChatModel
+    # What a research round needs to search again.
+    workspace_id: str = ""
+    document_ids: list[str] | None = None
+    queries: tuple[str, ...] = ()
+
+
+def _to_passages(hits, first: int = 1) -> list[Passage]:
+    passages = []
+    for doc in hits:
+        meta = doc.metadata
+        passages.append(
+            Passage(
+                n=first + len(passages),
+                document_id=meta["document_id"],
+                filename=meta.get("filename", "document"),
+                kind=meta.get("kind", "txt"),
+                page=int(meta.get("page") or 0) or None,
+                chunk_index=int(meta.get("chunk_index", 0)),
+                text=doc.page_content,
+            )
+        )
+    return passages
 
 
 def prepare(conversation_id: str, query: str, document_ids: list[str] | None) -> PreparedTurn:
@@ -87,21 +110,16 @@ def prepare(conversation_id: str, query: str, document_ids: list[str] | None) ->
             queries = queries[:1]  # follow-ups are still made standalone, but never split
 
     hits = retrieval.retrieve_many(queries, workspace_id, document_ids or None, settings.retrieval_k)
-    passages = []
-    for doc in hits:
-        meta = doc.metadata
-        passages.append(
-            Passage(
-                n=len(passages) + 1,
-                document_id=meta["document_id"],
-                filename=meta.get("filename", "document"),
-                kind=meta.get("kind", "txt"),
-                page=int(meta.get("page") or 0) or None,
-                chunk_index=int(meta.get("chunk_index", 0)),
-                text=doc.page_content,
-            )
-        )
-    return PreparedTurn(conversation_id, question, passages, history, model)
+    return PreparedTurn(
+        conversation_id,
+        question,
+        _to_passages(hits),
+        history,
+        model,
+        workspace_id=workspace_id,
+        document_ids=document_ids or None,
+        queries=tuple(queries),
+    )
 
 
 def _sse(event: str, data: dict) -> str:
@@ -123,26 +141,69 @@ def friendly_error(exc: Exception) -> str:
     return "Could not generate an answer. Please try again."
 
 
+def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]) -> Iterator[str]:
+    """Stream one answer over `passages`, collecting its text in `parts`."""
+    if not passages:
+        return
+    messages = prompts.build_answer_messages(
+        [(p.n, p.filename, p.page, p.text) for p in passages], turn.history, turn.question
+    )
+    for chunk in turn.model.stream(messages):
+        text = chunk.content if isinstance(chunk.content, str) else ""
+        if text:
+            parts.append(text)
+            yield _sse("token", {"text": text})
+
+
+def _research(turn: PreparedTurn, passages: list[Passage], answer: str) -> list[Passage] | None:
+    """One more search when the answer refused or named a missing part; None if nothing new.
+
+    It searches for the missing part (if named) and the planned queries again, ranked by the
+    hybrid order without the reranker: a different view from the first search, which already
+    gave the reranker's best.
+    """
+    gap = prompts.missing_part(answer)
+    if not (gap or prompts.is_refusal(answer)):
+        return None
+    queries = list(dict.fromkeys(([gap] if gap else []) + list(turn.queries or (turn.question,))))
+    try:
+        hits = retrieval.retrieve_many(
+            queries[: prompts.MAX_PLAN_QUERIES],
+            turn.workspace_id,
+            turn.document_ids,
+            settings.retrieval_k,
+            rerank=False,
+        )
+    except Exception as exc:
+        logger.warning("Research search failed (%s)", type(exc).__name__)
+        return None
+    known = {(p.document_id, p.chunk_index) for p in passages}
+    new = [h for h in hits if (h.metadata["document_id"], int(h.metadata.get("chunk_index", 0))) not in known]
+    if not new:
+        return None
+    new = new[: max(RESEARCH_EXTRA, retrieval.MAX_PASSAGES - len(passages))]
+    kept = passages[: retrieval.MAX_PASSAGES - len(new)]
+    return kept + _to_passages(new, first=len(kept) + 1)
+
+
 def stream(turn: PreparedTurn) -> Iterator[str]:
-    yield _sse("sources", {"sources": [p.public() for p in turn.passages]})
+    passages = turn.passages
+    yield _sse("sources", {"sources": [p.public() for p in passages]})
 
     parts: list[str] = []
-    if turn.passages:
-        messages = prompts.build_answer_messages(
-            [(p.n, p.filename, p.page, p.text) for p in turn.passages],
-            turn.history,
-            turn.question,
-        )
-        try:
-            for chunk in turn.model.stream(messages):
-                text = chunk.content if isinstance(chunk.content, str) else ""
-                if text:
-                    parts.append(text)
-                    yield _sse("token", {"text": text})
-        except Exception as exc:
-            logger.warning("Answer generation failed (%s)", type(exc).__name__)
-            yield _sse("error", {"detail": friendly_error(exc)})
-            return
+    try:
+        yield from _answer(turn, passages, parts)
+        wider = _research(turn, passages, "".join(parts).strip()) if settings.research else None
+        if wider:
+            # The first answer fell short: show a second, wider search and answer again (once).
+            passages, parts = wider, []
+            yield _sse("research", {"detail": "Searching further"})
+            yield _sse("sources", {"sources": [p.public() for p in passages]})
+            yield from _answer(turn, passages, parts)
+    except Exception as exc:
+        logger.warning("Answer generation failed (%s)", type(exc).__name__)
+        yield _sse("error", {"detail": friendly_error(exc)})
+        return
     if not "".join(parts).strip():
         # No passages, or the model sent nothing: say so rather than show an empty answer.
         parts = [prompts.NOT_FOUND]
@@ -152,8 +213,8 @@ def stream(turn: PreparedTurn) -> Iterator[str]:
     try:
         # Store citations in one plain form, whatever bracket style the model used.
         answer = prompts.normalize_citations("".join(parts).strip())
-        cited = prompts.extract_citations(answer, len(turn.passages))
-        sources = [{**p.public(), "cited": p.n in cited} for p in turn.passages]
+        cited = prompts.extract_citations(answer, len(passages))
+        sources = [{**p.public(), "cited": p.n in cited} for p in passages]
         saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources)
     except Exception as exc:
         logger.warning("Could not save answer for %s (%s)", turn.conversation_id, type(exc).__name__)

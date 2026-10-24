@@ -66,7 +66,11 @@ def retrieve(
 
 
 def retrieve_many(
-    queries: Sequence[str], workspace_id: str, document_ids: Sequence[str] | None, k: int
+    queries: Sequence[str],
+    workspace_id: str,
+    document_ids: Sequence[str] | None,
+    k: int,
+    rerank: bool | None = None,
 ) -> list[Document]:
     """Search each sub-question, then take turns so every part's best passages are included.
 
@@ -74,8 +78,8 @@ def retrieve_many(
     MAX_PASSAGES (but never fewer than k), and a passage found by two queries appears once.
     """
     if len(queries) == 1:
-        return retrieve(queries[0], workspace_id, document_ids, k)
-    results = [retrieve(query, workspace_id, document_ids, k) for query in queries]
+        return retrieve(queries[0], workspace_id, document_ids, k, rerank=rerank)
+    results = [retrieve(query, workspace_id, document_ids, k, rerank=rerank) for query in queries]
     budget = max(k, min(MAX_PASSAGES, k + 2 * (len(queries) - 1)))
     merged: list[Document] = []
     seen: set[tuple[str, int]] = set()

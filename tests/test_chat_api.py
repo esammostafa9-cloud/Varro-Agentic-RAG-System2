@@ -285,3 +285,93 @@ class TestQueryPlanning:
         assert events[-1]["event"] == "done"
         assert searched == [question]
         assert "Could not plan the search (RuntimeError)" in caplog.text
+
+
+class TestResearch:
+    """One extra, differently ranked search when the first answer falls short."""
+
+    def _setup(self, client, workspace_id, upload, monkeypatch):
+        from langchain_core.documents import Document
+
+        from app.rag import retrieval
+
+        ids = {name: upload(workspace_id, name, body).json()["id"] for name, body in PLANNING_DOCS.items()}
+
+        def doc(name):
+            return Document(
+                page_content=PLANNING_DOCS[name].decode(),
+                metadata={"document_id": ids[name], "filename": name, "kind": "txt", "chunk_index": 0},
+            )
+
+        calls = []
+
+        def fake_retrieve_many(queries, workspace, document_ids, k, rerank=None):
+            calls.append({"queries": list(queries), "rerank": rerank})
+            # The first, reranked search only finds the fleet passage; the research search finds more.
+            return [doc("fleet.txt")] if rerank is None else [doc("fleet.txt"), doc("incidents.txt")]
+
+        monkeypatch.setattr(retrieval, "retrieve_many", fake_retrieve_many)
+        return _new_conversation(client, workspace_id), calls
+
+    def test_refusal_triggers_one_research_round(self, client, workspace_id, upload, fake_llm, monkeypatch):
+        from app.rag import prompts
+
+        conv, calls = self._setup(client, workspace_id, upload, monkeypatch)
+        fake_llm.answers = [prompts.NOT_FOUND, "Report it within 24 hours [2]."]
+        events = parse_sse(_ask(client, conv, "When must incidents be reported?").text)
+
+        kinds = [e["event"] for e in events]
+        assert kinds[0] == "sources" and "research" in kinds and kinds[-1] == "done"
+        after = kinds.index("research")
+        assert kinds[after + 1] == "sources"
+        assert [s["filename"] for s in events[after + 1]["data"]["sources"]] == ["fleet.txt", "incidents.txt"]
+        assert calls[1]["rerank"] is False  # the other ranking: hybrid order, no reranker
+        saved = client.get(f"/api/conversations/{conv}/messages").json()["messages"][1]
+        assert saved["content"] == "Report it within 24 hours [2]."
+        assert len(fake_llm.calls_of("answer")) == 2
+
+    def test_partial_answer_searches_for_the_missing_part(
+        self, client, workspace_id, upload, fake_llm, monkeypatch
+    ):
+        conv, calls = self._setup(client, workspace_id, upload, monkeypatch)
+        fake_llm.answers = [
+            "There are 1,240 e-bikes [1]. The documents do not cover: how fast incidents must be reported.",
+            "There are 1,240 e-bikes [1], and incidents must be reported within 24 hours [2].",
+        ]
+        _ask(client, conv, "How many bikes are there, and how fast must incidents be reported?")
+        assert calls[-1]["queries"][0] == "how fast incidents must be reported"
+
+    def test_nothing_new_found_keeps_the_first_answer(
+        self, client, workspace_id, upload, fake_llm, monkeypatch
+    ):
+        from app.rag import prompts, retrieval
+
+        conv, _calls = self._setup(client, workspace_id, upload, monkeypatch)
+        same = retrieval.retrieve_many  # the fake; make research find only what was already there
+        monkeypatch.setattr(
+            retrieval, "retrieve_many", lambda q, w, d, k, rerank=None: same(q, w, d, k, rerank=None)
+        )
+        fake_llm.answers = [prompts.NOT_FOUND]
+        events = parse_sse(_ask(client, conv, "When must incidents be reported?").text)
+        assert "research" not in [e["event"] for e in events]
+        assert len(fake_llm.calls_of("answer")) == 1
+
+    def test_at_most_one_round(self, client, workspace_id, upload, fake_llm, monkeypatch):
+        from app.rag import prompts
+
+        conv, _calls = self._setup(client, workspace_id, upload, monkeypatch)
+        fake_llm.answers = [prompts.NOT_FOUND, prompts.NOT_FOUND]
+        events = parse_sse(_ask(client, conv, "Who is the CEO?").text)
+        assert [e["event"] for e in events].count("research") == 1
+        assert len(fake_llm.calls_of("answer")) == 2
+        assert events[-1]["event"] == "done"
+
+    def test_research_can_be_switched_off(self, client, workspace_id, upload, fake_llm, monkeypatch, app_env):
+        from app.rag import prompts
+
+        conv, calls = self._setup(client, workspace_id, upload, monkeypatch)
+        monkeypatch.setattr(app_env, "research", False)
+        fake_llm.answers = [prompts.NOT_FOUND]
+        events = parse_sse(_ask(client, conv, "When must incidents be reported?").text)
+        assert "research" not in [e["event"] for e in events]
+        assert len(calls) == 1

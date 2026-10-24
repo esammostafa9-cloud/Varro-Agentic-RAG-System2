@@ -62,9 +62,13 @@ class Settings(BaseSettings):
     retrieval_mode: RetrievalMode = "hybrid"
     # Split multi-part questions into up to 3 searches (one short extra model call when needed).
     query_planning: bool = True
-    # Re-order the candidates with a small cross-encoder (downloaded once, about 90 MB).
+    # When an answer refuses or names a missing part, search once more (differently ranked)
+    # and answer again if that finds new passages.
+    research: bool = True
+    # Re-order the candidates with a cross-encoder (downloaded once, about 1.1 GB). The smaller
+    # cross-encoder/ms-marco-MiniLM-L6-v2 (about 90 MB) is faster but ranked worse in eval/.
     rerank: bool = True
-    rerank_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
+    rerank_model: str = "BAAI/bge-reranker-base"
     history_turns: int = Field(default=5, ge=0, le=20)
 
     # Storage. DATA_DIR lets you keep data outside a synced folder such as OneDrive.

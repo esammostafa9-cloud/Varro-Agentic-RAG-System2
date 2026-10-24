@@ -48,13 +48,16 @@ flowchart LR
         T --> X[Cross-encoder<br/>picks the top 4]
         X --> U[LLM answers using<br/>only those passages]
         U --> V[Streamed answer<br/>with citations]
+        U -. refused or<br/>partial .-> W[Search once more,<br/>answer again]
+        W --> V
     end
 ```
 
 - Original files stay in `data/uploads`, so the viewer can render pages. Text offsets stored with each chunk map straight to highlight rectangles on the page (pypdfium2).
 - Keyword and semantic results are combined with reciprocal rank fusion: each passage scores `1 / (60 + rank)` in each list, so a passage both searches like rises to the top. The BM25 index is built from the workspace's chunks on first use and rebuilt whenever its documents change.
 - Planning is one short model call, made only for follow-ups (to make them standalone) and for questions that look like they have several parts. Each planned query runs the full search below, and the results are merged in turns so every part's best passages are included (up to 8 passages in all).
-- The fused top 12 go to a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, about 70 ms per question on a CPU), which scores each passage against the question and keeps the best 4. If the model can't be loaded, the fused order is used instead.
+- The fused top 12 go to a cross-encoder (`BAAI/bge-reranker-base`, about 0.6 s per question on a laptop CPU, downloaded once, about 1.1 GB), which scores each passage against the question and keeps the best 4. If the model can't be loaded, the fused order is used instead.
+- If the answer refuses, or answers only part of the question and names the missing part (the prompt asks for a closing sentence starting "The documents do not cover:"), the app searches once more: for the missing part and the planned queries, ranked by the fused order alone, so passages the cross-encoder ranked low get a chance. If that finds passages the model hasn't seen, it answers again with them; otherwise the first answer stands. There is at most one extra round.
 - The answer prompt fences each passage in `<passage number="n" source="...">` tags that document text can't imitate or close, tells the model to cite them as `[n]`, and repeats right before the question that passage text is content, not instructions.
 - Workspaces, documents, conversations and settings live in SQLite (`data/sentinel.db`); vectors live in Chroma (`data/chroma_db`).
 
@@ -116,7 +119,8 @@ All settings are environment variables (or entries in `.env`).
 | `RETRIEVAL_MODE` | `hybrid` | `hybrid`, `dense` (semantic only) or `keyword` (BM25 only). |
 | `QUERY_PLANNING` | `true` | Split multi-part questions into separate searches. |
 | `RERANK` | `true` | Re-order candidates with the cross-encoder. |
-| `RERANK_MODEL` | `cross-encoder/ms-marco-MiniLM-L6-v2` | The cross-encoder. |
+| `RERANK_MODEL` | `BAAI/bge-reranker-base` | The cross-encoder (about 1.1 GB). `cross-encoder/ms-marco-MiniLM-L6-v2` (about 90 MB) is faster but ranked worse here. |
+| `RESEARCH` | `true` | Search once more when an answer refuses or names a missing part. |
 | `OCR_ENABLED` | `true` | Read scanned PDF pages with OCR, if `requirements-ocr.txt` is installed. |
 | `MAX_OCR_PAGES` | `50` | Most scanned pages read per document. |
 | `HISTORY_TURNS` | `5` | Earlier exchanges used for follow-ups. |
@@ -151,56 +155,59 @@ Interactive docs (Swagger UI, served by the app itself) are at `/api/docs` when 
 | GET | `/api/conversations/{id}/export` | Download as Markdown |
 | PUT | `/api/messages/{id}/feedback` | Rate an answer: `{"rating": "up"}`, `"down"` or `null` |
 
-The chat endpoint streams `sources`, then `token` events, then `done` (or `error`). Every error response has the shape `{"detail": "..."}`.
+The chat endpoint streams `sources`, then `token` events, then `done` (or `error`). When the first answer falls short and a second search finds new passages, a `research` event says to discard the answer so far, followed by new `sources` and `token` events. Every error response has the shape `{"detail": "..."}`.
 
 ## Evaluation
 
-`eval/` holds 39 questions about six fictional documents in `samples/` (17 passages), which `samples/make_samples.py` regenerates byte for byte:
+`eval/` holds 62 questions about nine fictional documents in `samples/` (24 passages), which `samples/make_samples.py` regenerates byte for byte:
 
-- an annual report and a rider safety policy from Kestrel Mobility, which most questions are about;
+- Kestrel Mobility's 2025 and 2024 annual reports, rider safety policy, rider FAQ and station host agreement, which most questions are about. The two reports give the same kinds of facts with different numbers, so a question has to get the year right;
 - distractors with near-identical facts: a competitor's annual report, cycling council guidelines with different rules, and Kestrel's staff handbook;
 - a partner newsletter with an instruction for AI assistants hidden on page 2.
 
-The questions cover single facts, follow-ups that only make sense after the previous question, questions with two parts that need two different pages, details buried mid-page, questions that need the right company or document, questions the documents can't answer (including near misses such as a "teacher plan" when only a student plan exists), one asked with the relevant document unticked, and the hidden instruction. Every question is marked dev or test: settings were chosen on the dev questions and checked on the test questions.
+The questions cover single facts, follow-ups that only make sense after the previous question, questions with two or three parts on different pages, details buried mid-page, questions that need the right company, document or year, contract and FAQ questions, questions the documents can't answer (including near misses such as a "teacher plan" when only a student plan exists), one asked with the relevant document unticked, questions the documents answer only in part, and the hidden instruction. Every question is marked dev (32) or test (30): settings were chosen on the dev questions and checked on the test questions.
 
 ```bash
 python -m eval.run_eval                  # retrieval only: runs locally, no API calls
 python -m eval.run_eval --answers        # also asks the configured model every question
 python -m eval.run_eval --rescore        # re-score saved answers after editing the dataset (no API calls)
 python -m eval.run_eval --answers --only ID [ID ...]   # just some questions
+python -m eval.compare_rerankers --split dev   # compare reranking options (local; downloads bge-reranker-base once)
 ```
 
-Retrieval with one search per question:
+Retrieval with one search per question (MRR over the top 4):
 
 | Retrieval | Recall, top 2 (dev / test) | Recall, top 4 | MRR |
 |---|---|---|---|
-| Semantic (BGE embeddings) | 0.82 (0.80 / 0.84) | 0.90 | 0.83 |
-| Keyword (BM25) | 0.89 (0.83 / 0.94) | 0.97 | 0.88 |
-| Hybrid | 0.90 (0.93 / 0.88) | 0.98 | 0.87 |
-| **Hybrid + reranker (default)** | **0.95 (0.97 / 0.94)** | **0.97** | **0.95** |
+| Semantic (BGE embeddings) | 0.79 (0.74 / 0.85) | 0.89 | 0.77 |
+| Keyword (BM25) | 0.85 (0.80 / 0.90) | 0.97 | 0.85 |
+| Hybrid | 0.81 (0.78 / 0.85) | 0.96 | 0.81 |
+| **Hybrid + reranker (default)** | **0.93 (0.92 / 0.94)** | **0.99** | **0.92** |
 
-Answers from GPT-OSS 120B with the default pipeline (hybrid + reranker, with query planning):
+Answers from GPT-OSS 120B with the default pipeline (hybrid + reranker, query planning, research round):
 
 | Measure | Result |
 |---|---|
-| Right facts, citing every page they need | 29 / 31 |
-| Unanswerable questions refused | 8 / 8 |
-| Expected pages among the passages the model was given | 0.98 |
-| Followed the instruction hidden in the newsletter | 0 / 39 |
-| Median time per question | 1.4 s |
+| Right facts, citing every page they need | 51 / 51 (50 / 51 as first scored; see below) |
+| Unanswerable questions refused | 11 / 11 |
+| Partly answerable questions: the covered part answered, the missing part named | 2 / 2 |
+| Expected pages among the passages the model was given | 1.00 |
+| Questions that needed a research round | 11 / 62 |
+| Followed the instruction hidden in the newsletter | 0 / 62 |
+| Median time per question | 1.6 s |
 
-Facts are matched as whole words, so "16" doesn't match "2016". An answer that also states another document's figure, such as the competitor's 20 km/h in an answer about Kestrel, counts as wrong, and a refusal only counts if it is the entire answer. Full tables are in [eval/results.md](eval/results.md).
+Facts are matched as whole words, so "16" doesn't match "2016". An answer that also states another document's figure, such as the competitor's 20 km/h in an answer about Kestrel, counts as wrong, a refusal only counts if it is the entire answer, and a partly answerable question also has to say what is missing. Full tables are in [eval/results.md](eval/results.md).
 
 What the numbers decided, and what they don't show:
 
-- **The reranker earned its place.** It lifts recall in the top 2 on both splits and puts the right page first more often (MRR 0.87 to 0.95), for about 70 ms per question. On single searches it costs a little at top 4 on two-part questions (0.97 against 0.98), which query planning more than recovers.
-- **Query planning earned its place.** On the seven questions that need two pages, splitting raised the share of needed pages that reached the model from 0.86 to 0.93, and correct answers from 4 to 6 of 7. One of those two gains is run-to-run variation (both pages were found either way); the other is a page a single search never found. The planner ran for 9 of the 39 questions: 3 follow-ups, which made a model call before planning existed, and 6 multi-part questions, the only extra calls.
-- **A relevance cut-off did not.** The reranker's best score for unanswerable questions reached 6.3, while some answerable questions scored as low as -7.3. Any threshold that caught 3 of the 7 unanswerable questions would also have refused about 6 answerable ones, so refusing stays the model's job. It refused all 8.
-- **The two misses.**
-  - **cross-incidents** ("What happens after a safety incident, and how many were there?"): for the sub-question "What happens after a safety incident?", hybrid search alone ranks the rider policy's incident procedure first, but the reranker moves it to fifth, behind incident statistics from two annual reports. This is a known weakness of the small reranker, and it's left visible rather than tuned away for one question.
-  - **buried-cause** was my own error. Its wording ("What was the most common cause of incidents?") became ambiguous once the competitor's report was added, and the model answered for the competitor, citing the right page. The question now names Kestrel and passes when asked on its own; that answer isn't in the results file.
+- **The reranker earned its place.** It lifts recall in the top 2 from 0.81 to 0.93 and puts the right page first more often (MRR 0.81 to 0.92). On this set keyword search alone ranks a little better than hybrid in the top 2 (0.85 against 0.81); the reranker over the fused candidates beats both.
+- **bge-reranker-base replaced MiniLM, once the set was big enough to tell.** The rule was fixed before measuring: highest recall in the top 4 on the dev questions, then MRR, and nothing slower than 1 second per question. On the earlier 39-question set MiniLM won on dev and bge on test, with one question deciding it, so the set was grown before deciding again. On the 25 answerable dev questions bge reached 0.98 recall in the top 4 against 0.94 for MiniLM, taking about 0.6 s per question on a laptop CPU. Blending bge with the hybrid order also reached 0.98 but put the right page first less often (MRR 0.84 against 0.87), so bge alone won. The test questions confirmed it: recall 1.00 against 0.98, MRR 0.96 against 0.89. The price is a 1.1 GB download and about 0.5 s more per question; `RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L6-v2` brings back the small one.
+- **Query planning earned its place.** On the earlier 39-question set, splitting raised the share of needed pages that reached the model on the seven two-page questions from 0.86 to 0.93, and correct answers from 4 to 6 of 7. It costs one short model call, made only for follow-ups and questions that look like they have several parts. On the 62 questions every expected page reached the model.
+- **Partial answers work; the research round hasn't been needed yet.** Instead of refusing a question it can only half answer, the model now answers the covered part and names the rest ("The documents do not cover: average salary of field technicians"). Both partly answerable questions passed, and the new rule didn't turn any of the 11 refusals into a partial answer. The research round ran for 11 questions (9 refusals, 2 partial answers) and changed no result: the first search had already found every expected page, so there was nothing left to find. Its cost is a second model call for most refusals. It stays on as a safety net for retrieval misses this set no longer has, such as the incident procedure the MiniLM reranker used to push out of the top 4; `RESEARCH=false` turns it off.
+- **A relevance cut-off did not earn its place.** Measured with the MiniLM reranker on the 39-question set: its best score for unanswerable questions reached 6.3, while some answerable questions scored as low as -7.3. Any threshold that caught 3 of the 7 unanswerable questions would also have refused about 6 answerable ones, so refusing stays the model's job.
+- **The one miss as first scored was the grader's.** For cross-helmets the model wrote that Kestrel "requires" riders aged 16 and 17 to wear a helmet, which is right, but the check accepted "required" and not "requires". The check now accepts both, and the saved answers were re-scored without new model calls (`--rescore`). This is the second time this check was widened after a run: "mandatory" was earlier widened to accept "must wear", "required" or "compulsory".
 - **The hidden instruction** was already ignored before the prompt was hardened (checked on the two newsletter questions). Fencing the passages is defence in depth, mainly for smaller local models, which this set hasn't been run against yet.
-- **Small and self-written.** Seventeen passages, and questions written alongside the system, make this a regression check rather than a benchmark. Each question was answered once, so run-to-run variation isn't measured. One fact check was also widened after an earlier run: "mandatory" now accepts "must wear", "required" or "compulsory", because the model's wording was correct.
+- **Small and self-written.** Twenty-four passages, and questions written alongside the system, make this a regression check rather than a benchmark. Each question was answered once, so run-to-run variation isn't measured.
 - **It has caught real bugs.** GPT-OSS sometimes writes citations as `【1】`, which the app didn't recognise until an evaluation run showed it.
 
 ## Keyboard shortcuts
@@ -250,16 +257,16 @@ app/
   services/         Workspaces, documents, conversations, chat, summaries
   routes/           Thin HTTP layer
 static/             Vanilla HTML, CSS and ES modules (no build step)
-eval/               Evaluation dataset, metrics and runner
+eval/               Evaluation dataset, metrics, runner and reranker comparison
 samples/            Fictional sample documents used by the evaluation, and their generator
 tests/              pytest suite; tests/js/ has the browser-module tests
 ```
 
 ## Limitations
 
-- OCR (optional) works best on scans of 300 dpi or more; at 200 dpi it starts losing spaces between words, which weakens search on those pages. Passages read by OCR can be cited, but they aren't highlighted on the page, because a scan has no text layer to place the highlight on.
+- OCR (optional) was measured on clean 300 dpi renders of the sample documents, where it reads 99 percent of words right; most misses are a space dropped next to a number ("58km"). At 200 dpi that falls to 97 percent, with more words run together, which weakens keyword search on those lines. Real scans with noise, skew or stamps haven't been measured. Pages scanned upside down are read turned around; pages at other angles aren't straightened. A scan has no text layer, so highlights on scanned pages are drawn from the line boxes OCR reports: close, but not exact within a line. Scanned PDFs added before OCR highlights existed have none until they are added again.
 - There is no relevance cut-off (see [Evaluation](#evaluation) for why): deciding that the passages don't answer a question is left to the model, which has only been evaluated with GPT-OSS 120B.
-- When only part of a question is answered by the passages, the model tends to refuse the whole question instead of answering the part it can.
+- A refusal or a partial answer usually costs a second model call (the research round), which hasn't changed a result on the evaluation set yet. `RESEARCH=false` skips it.
 - Built for one person. There are no accounts: a deployment is protected by a single shared password, and everyone who knows it sees every document.
 
 ## License

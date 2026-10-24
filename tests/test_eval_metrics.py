@@ -263,3 +263,40 @@ class TestSeenRecall:
         result = rescore_answers(questions, previous)
         assert result["questions"][0]["seen_recall"] == 0.5
         assert result["seen_recall"] == 0.5  # averaged over answerable questions only
+
+
+class TestRerankerComparison:
+    def test_blend_rewards_agreement_between_the_two_orders(self):
+        from eval.compare_rerankers import blend_orders
+
+        # Item 1 is near the top of both orders, so it beats item 0, which only the first likes.
+        assert blend_orders([0, 1, 2], [1, 2, 0]) == [1, 0, 2]
+        # A tie keeps the hybrid order.
+        assert blend_orders([0, 1], [1, 0]) == [0, 1]
+
+    def test_cli_rejects_unknown_splits(self):
+        import pytest
+
+        from eval.compare_rerankers import build_parser
+
+        assert build_parser().parse_args(["--split", "dev"]).split == "dev"
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["--split", "train"])
+
+
+class TestPartialAnswers:
+    def test_detects_an_answer_that_names_what_is_missing(self):
+        assert metrics.flags_missing(
+            "There are 34 technicians [1]. The documents do not cover: their salary."
+        )
+        assert metrics.flags_missing("34 technicians [1]; the documents don't say what they earn.")
+        assert not metrics.flags_missing("There are 34 technicians [1].")
+
+    def test_partial_question_needs_the_fact_and_the_flag(self):
+        from eval.run_eval import _score
+
+        q = {"answerable": True, "expected": [[R, 2]], "must_include": ["34"], "must_flag_missing": True}
+        cited = [{"filename": R, "page": 2}]
+        assert _score(q, "34 [1]. The documents do not cover: salary.", cited, [])["correct"]
+        assert not _score(q, "34 [1].", cited, [])["correct"]
+        assert not _score(q, metrics.NOT_FOUND, [], [])["correct"]

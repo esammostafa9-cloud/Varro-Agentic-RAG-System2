@@ -120,14 +120,18 @@ class FakeReranker:
 
 
 class FakeOcr:
-    """Stands in for the OCR engine: page N read becomes "Scanned text N"."""
+    """Stands in for the OCR engine: page N read becomes one line, "Scanned text N", in BOX."""
+
+    BOX = (100, 140, 50, 450)  # top, bottom, left, right on a 1000 x 1000 image
 
     def __init__(self) -> None:
         self.pages_read = 0
 
-    def read_image(self, image) -> str:
+    def read_image(self, image):
+        from app.rag import ocr
+
         self.pages_read += 1
-        return f"Scanned text {self.pages_read}"
+        return ocr.layout([(*self.BOX, f"Scanned text {self.pages_read}")], 1000, 1000)
 
 
 @pytest.fixture

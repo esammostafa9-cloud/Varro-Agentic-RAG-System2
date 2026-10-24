@@ -436,7 +436,7 @@ function docMeta(doc) {
   if (doc.ocr_pages) {
     meta.appendChild(el('span', {
       text: 'OCR',
-      title: `${plural(doc.ocr_pages, 'scanned page')} read with OCR. Passages there can be cited but not highlighted.`,
+      title: `${plural(doc.ocr_pages, 'scanned page')} read with OCR. Highlights there are close, not exact.`,
     }));
   }
   if (doc.summary_status === 'pending') meta.appendChild(el('span', { class: 'pending', text: 'Summarizing…' }));
@@ -976,6 +976,14 @@ function assistantMessage() {
       body.replaceChildren(el('span', { class: 'thinking' },
         el('span', { class: 'thinking-dots' }, el('span'), el('span'), el('span')), label));
     },
+    /** The server is answering again after a wider search: drop the first attempt. */
+    restart(label) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      text = '';
+      body.classList.remove('streaming');
+      this.thinking(label);
+    },
     setSources(list) {
       sources = list;
       messageSources.set(root, sources);
@@ -1171,6 +1179,8 @@ async function sendQuery(raw) {
         if (event === 'sources') {
           reply.setSources(data.sources);
           reply.thinking(data.sources.length ? 'Writing the answer…' : 'No matching passages found…');
+        } else if (event === 'research') {
+          reply.restart('The first search fell short. Searching further…');
         } else if (event === 'token') {
           reply.append(data.text);
         } else if (event === 'done') {

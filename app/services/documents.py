@@ -8,7 +8,7 @@ from pathlib import Path
 from app import db
 from app.config import settings
 from app.errors import ConflictError, NotFoundError, ValidationError
-from app.rag import ingestion, keyword, llm, pdf, vectorstore, web
+from app.rag import ingestion, keyword, llm, ocr, pdf, vectorstore, web
 from app.security import detect_kind, sanitize_filename
 from app.services import workspaces
 
@@ -179,6 +179,10 @@ def _ingest(
                     db.now(),
                 ),
             )
+            conn.executemany(
+                "INSERT INTO ocr_layouts (document_id, page, lines) VALUES (?, ?, ?)",
+                [(document_id, page, ocr.dump_lines(lines)) for page, lines in parsed.ocr_lines.items()],
+            )
     except BaseException as exc:
         _cleanup(document_id, storage_name)
         # A search during the upload may have cached an index holding the removed chunks.
@@ -244,9 +248,12 @@ def chunk_detail(document_id: str, index: int) -> dict:
     page = int(meta.get("page") or 0) or None
     highlights = []
     if row["kind"] == "pdf" and page:
-        rects = pdf.find_highlights(
-            _store_path(row["storage_name"]), page, int(meta.get("start", 0)), found.page_content
-        )
+        start = int(meta.get("start", 0))
+        lines = _ocr_lines(document_id, page) if row["ocr_pages"] else None
+        if lines is not None:
+            rects = ocr.find_highlights(lines, start, found.page_content)
+        else:
+            rects = pdf.find_highlights(_store_path(row["storage_name"]), page, start, found.page_content)
         highlights = [{"x": r.x, "y": r.y, "w": r.w, "h": r.h} for r in rects]
     return {
         "document_id": document_id,
@@ -255,3 +262,12 @@ def chunk_detail(document_id: str, index: int) -> dict:
         "text": found.page_content,
         "highlights": highlights,
     }
+
+
+def _ocr_lines(document_id: str, page: int) -> tuple[ocr.OcrLine, ...] | None:
+    """The OCR line layout of a scanned page; None for pages with a text layer."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT lines FROM ocr_layouts WHERE document_id = ? AND page = ?", (document_id, page)
+        ).fetchone()
+    return ocr.load_lines(row["lines"]) if row else None

@@ -1,0 +1,64 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 827 >>
+stream
+BT /F2 20 Tf 72 740 Td (Kestrel Mobility) Tj ET
+BT /F2 13 Tf 72 706 Td (Rider FAQ) Tj ET
+BT /F2 13 Tf 72 680 Td (How do I unlock a bike?) Tj ET
+BT /F1 11 Tf 72 654 Td (Scan the QR code on the handlebar with the Kestrel app. The lock opens within a few seconds.) Tj ET
+BT /F2 13 Tf 72 632 Td (Can I get a refund?) Tj ET
+BT /F1 11 Tf 72 606 Td (If a ride was charged by mistake, request a refund in the app within 7 days. Refunds go back) Tj ET
+BT /F1 11 Tf 72 591 Td (to the original payment method.) Tj ET
+BT /F2 13 Tf 72 569 Td (When can I contact support?) Tj ET
+BT /F1 11 Tf 72 543 Td (Rider support answers chats in the app from 7 am to 11 pm every day.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Kestrel Mobility is not a real company.) Tj ET
+BT /F1 9 Tf 520 40 Td (Page 1 of 2) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+8 0 obj
+<< /Length 527 >>
+stream
+BT /F2 13 Tf 72 740 Td (I left something in a basket. What now?) Tj ET
+BT /F1 11 Tf 72 714 Td (Report it under Lost items in the app. Items our staff find are kept at the Bangsar depot) Tj ET
+BT /F1 11 Tf 72 699 Td (for 30 days.) Tj ET
+BT /F2 13 Tf 72 677 Td (Can I ride with a passenger?) Tj ET
+BT /F1 11 Tf 72 651 Td (No. Each bike carries one rider only.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Kestrel Mobility is not a real company.) Tj ET
+BT /F1 9 Tf 520 40 Td (Page 2 of 2) Tj ET
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000224 00000 n 
+0000000326 00000 n 
+0000000462 00000 n 
+0000001340 00000 n 
+0000001476 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+2054
+%%EOF

@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE INDEX IF NOT EXISTS idx_documents_workspace ON documents(workspace_id, created_at);
 
+-- Where each OCR'd line sits on a scanned page, so cited passages there can be highlighted.
+CREATE TABLE IF NOT EXISTS ocr_layouts (
+    document_id  TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    page         INTEGER NOT NULL,
+    lines        TEXT NOT NULL,
+    PRIMARY KEY (document_id, page)
+);
+
 CREATE TABLE IF NOT EXISTS conversations (
     id            TEXT PRIMARY KEY,
     workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

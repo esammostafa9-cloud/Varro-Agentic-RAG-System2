@@ -83,7 +83,7 @@ def render_page_png(path: Path, page_number: int, width: int = 1400) -> bytes:
     return buf.getvalue()
 
 
-OCR_DPI = 300  # measured: 300 dpi scans read at 0.99 similarity; lower resolutions lose word spaces
+OCR_DPI = 300  # measured on samples/: 0.99 of words read right at 300 dpi, 0.97 at 200 dpi
 
 
 def render_for_ocr(path: Path, page_numbers: list[int]) -> list:

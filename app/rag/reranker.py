@@ -1,10 +1,11 @@
 """Cross-encoder reranking of the fused candidates.
 
 Semantic and keyword search score the question and each passage separately. A cross-encoder
-reads the question and the passage together, so it orders the final few passages better: on
-the evaluation set, recall in the top 2 rose from 0.91 to 0.96 (README, "Evaluation").
+reads the question and the passage together, so it orders the final few passages better
+(README, "Evaluation", has the measurements and how the model was chosen).
 
-The model is small (about 90 MB) and runs on the CPU in tens of milliseconds per question.
+The default model (BAAI/bge-reranker-base, about 1.1 GB) takes well under a second per question
+on a laptop CPU; RERANK_MODEL can switch to the smaller MiniLM cross-encoder.
 If it can't be loaded, for example offline before its first download, retrieval keeps the
 fused order and tries again later instead of failing the question.
 """

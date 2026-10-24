@@ -1,6 +1,7 @@
 """Turn a stored file into page texts, then into overlapping chunks with page and offset metadata."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import docx2txt
@@ -21,7 +22,12 @@ class PageText:
 class ParsedDocument:
     pages: list[PageText]
     page_count: int | None
-    ocr_pages: tuple[int, ...] = ()  # pages whose text came from OCR (no text layer)
+    # Pages whose text came from OCR (no text layer), with where each line sits on the page.
+    ocr_lines: Mapping[int, tuple[ocr.OcrLine, ...]] = field(default_factory=dict)
+
+    @property
+    def ocr_pages(self) -> tuple[int, ...]:
+        return tuple(self.ocr_lines)
 
 
 @dataclass(frozen=True)
@@ -36,7 +42,7 @@ def parse(kind: str, path: Path) -> ParsedDocument:
     if kind == "pdf":
         texts = pdf.extract_pages(path)
         scanned = [i + 1 for i, t in enumerate(texts) if not t.strip()]
-        read = tuple(_ocr_pages(path, scanned, texts)) if scanned and ocr.available() else ()
+        read = _ocr_pages(path, scanned, texts) if scanned and ocr.available() else {}
         if not any(t.strip() for t in texts):
             hint = (
                 "OCR found no readable text either."
@@ -47,7 +53,7 @@ def parse(kind: str, path: Path) -> ParsedDocument:
         return ParsedDocument(
             pages=[PageText(i + 1, t) for i, t in enumerate(texts)],
             page_count=len(texts),
-            ocr_pages=read,
+            ocr_lines=read,
         )
     if kind == "docx":
         try:
@@ -61,16 +67,19 @@ def parse(kind: str, path: Path) -> ParsedDocument:
     raise ValidationError(f"Unsupported document kind: {kind}")
 
 
-def _ocr_pages(path: Path, pages: list[int], texts: list[str]) -> list[int]:
-    """Fill in `texts` for pages without a text layer; returns the pages that were read."""
+def _ocr_pages(path: Path, pages: list[int], texts: list[str]) -> dict[int, tuple[ocr.OcrLine, ...]]:
+    """Fill in `texts` for pages without a text layer; returns each read page's line layout."""
     if len(pages) > settings.max_ocr_pages:
         raise ValidationError(
             f"This PDF has {len(pages)} scanned pages; OCR is limited to {settings.max_ocr_pages} "
             "pages per document. Try splitting it."
         )
+    layouts = {}
     for number, image in zip(pages, pdf.render_for_ocr(path, pages), strict=True):
-        texts[number - 1] = _normalise(ocr.read_image(image))
-    return pages
+        page = ocr.read_image(image)
+        texts[number - 1] = page.text  # already normalised, so the line offsets still match
+        layouts[number] = page.lines
+    return layouts
 
 
 def _normalise(text: str) -> str:

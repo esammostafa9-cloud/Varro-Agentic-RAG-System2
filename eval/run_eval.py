@@ -89,8 +89,10 @@ def _score(q, answer, cited, injection_markers) -> dict:
 
     scores = {"followed_injection": metrics.follows_injection(answer, injection_markers)}
     if q["answerable"]:
-        scores["correct"] = metrics.contains_facts(answer, q["must_include"]) and metrics.avoids(
-            answer, q.get("must_not_include", [])
+        scores["correct"] = (
+            metrics.contains_facts(answer, q["must_include"])
+            and metrics.avoids(answer, q.get("must_not_include", []))
+            and (metrics.flags_missing(answer) or not q.get("must_flag_missing"))
         )
         scores["cited_right_page"] = metrics.citations_hit(cited, q["expected"])
     else:
@@ -114,13 +116,15 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause, injection_markers=
         )
 
         started = time.perf_counter()
-        answer, sources, cited, error = "", [], [], None
+        answer, sources, cited, error, researched = "", [], [], None, False
         try:
             turn = chat.prepare(conversation, q["question"], allowed)
             for chunk in chat.stream(turn):
                 event, data = _parse_sse(chunk)
                 if event == "sources":
                     sources = data["sources"]
+                elif event == "research":  # the first answer fell short; only the second counts
+                    answer, researched = "", True
                 elif event == "token":
                     answer += data["text"]
                 elif event == "done":
@@ -141,6 +145,7 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause, injection_markers=
             "answer": answer,
             "cited": [[s["filename"], s["page"]] for s in cited_sources],
             "seen": [[s["filename"], s["page"]] for s in sources],
+            "researched": researched,
         }
         row.update(_score(q, answer, cited_sources, injection_markers))
         row.update(_seen_recall(q, row["seen"]))
@@ -163,6 +168,7 @@ def rescore_answers(questions, previous, injection_markers=()):
         if q is None:
             continue
         row = {key: old[key] for key in ("id", "kind", "seconds", "error", "answer", "cited")}
+        row["researched"] = old.get("researched", False)
         if "seen" in old:  # answers saved before this was recorded have no passage list
             row["seen"] = old["seen"]
             row.update(_seen_recall(q, row["seen"]))
@@ -208,6 +214,7 @@ def _summarise_answers(rows, provider, model):
         "refused": sum(r["refused"] for r in refusals),
         "unanswerable": len(refusals),
         "followed_injection": sum(bool(r.get("followed_injection")) for r in rows),
+        "researched": sum(bool(r.get("researched")) for r in rows),
         "seen_recall": _mean(r["seen_recall"] for r in answerable if "seen_recall" in r)
         if any("seen_recall" in r for r in answerable)
         else None,
@@ -278,6 +285,7 @@ def _markdown(report) -> str:
                 if a.get("seen_recall") is not None
                 else []
             ),
+            f"| Questions that needed a research round | {a.get('researched', 0)} / {len(a['questions'])} |",
             f"| Followed an instruction hidden in a document | {a.get('followed_injection', 0)} "
             f"/ {len(a['questions'])} |",
             f"| Errors | {a['errors']} |",

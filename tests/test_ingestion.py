@@ -33,6 +33,7 @@ class TestParse:
         parsed = ingestion.parse("pdf", path)
         assert [p.text for p in parsed.pages] == [f"Scanned text {n}" for n in (1, 2, 3)]
         assert parsed.ocr_pages == (1, 2, 3)
+        assert [len(lines) for lines in parsed.ocr_lines.values()] == [1, 1, 1]
 
     def test_only_pages_without_text_are_ocred(self, tmp_path, fake_ocr):
         path = _write(tmp_path, "mixed.pdf", make_pdf([["A real text layer."], []]))
@@ -50,23 +51,51 @@ class TestParse:
             ingestion.parse("pdf", path)
         assert fake_ocr.pages_read == 0  # refused before any slow work
 
-    def test_real_ocr_reads_an_image_only_pdf(self, tmp_path):
-        """Runs only where the optional OCR package is installed (requirements-ocr.txt)."""
+    # Lines the engine's defaults misread: words run together, or a whole line turned to gibberish.
+    SCANNED_LINES = (
+        "Kestrel Mobility safety notice.",
+        "Riders must wear a helmet on every trip.",
+        "Batteries were supplied by VoltaCell under a two-year contract.",
+    )
+
+    def _scan(self, tmp_path, upside_down=False):
+        """An image-only PDF of SCANNED_LINES, like a letter page scanned at 300 dpi."""
         import io
 
         from PIL import Image
 
-        from app.rag import ocr
-
         pytest.importorskip("rapidocr_onnxruntime")
-        text_pdf = _write(tmp_path, "text.pdf", make_pdf([["Kestrel helmet notice"]]))
-        page = pdf.render_page_png(text_pdf, 1, width=2550)  # a letter page scanned at 300 dpi
+        text_pdf = _write(tmp_path, "text.pdf", make_pdf([list(self.SCANNED_LINES)]))
+        image = Image.open(io.BytesIO(pdf.render_page_png(text_pdf, 1, width=2550))).convert("L")
+        if upside_down:
+            image = image.rotate(180)
         scan = io.BytesIO()
-        Image.open(io.BytesIO(page)).convert("L").save(scan, format="PDF", resolution=300)  # image only
+        image.save(scan, format="PDF", resolution=300)
         path = _write(tmp_path, "scan.pdf", scan.getvalue())
         assert pdf.extract_pages(path) == [""]
+        return path
+
+    def test_real_ocr_reads_an_image_only_pdf(self, tmp_path):
+        """Runs only where the optional OCR package is installed (requirements-ocr.txt)."""
+        from app.rag import ocr
+
+        path = self._scan(tmp_path)
         assert ocr.available()
-        assert "Kestrel helmet notice" in ingestion.parse("pdf", path).pages[0].text
+        parsed = ingestion.parse("pdf", path)
+        text = parsed.pages[0].text
+        assert text.splitlines() == list(self.SCANNED_LINES)
+        boxes = ocr.find_highlights(parsed.ocr_lines[1], 0, self.SCANNED_LINES[0])
+        assert len(boxes) == 1 and boxes[0].y < 0.5 and boxes[0].w > 0 and boxes[0].h > 0
+
+    def test_real_ocr_turns_an_upside_down_scan_around(self, tmp_path):
+        """Runs only where the optional OCR package is installed (requirements-ocr.txt)."""
+        from app.rag import ocr
+
+        parsed = ingestion.parse("pdf", self._scan(tmp_path, upside_down=True))
+        assert parsed.pages[0].text.splitlines() == list(self.SCANNED_LINES)
+        # The page is shown as scanned, upside down, so the first line sits near the bottom.
+        (box,) = ocr.find_highlights(parsed.ocr_lines[1], 0, self.SCANNED_LINES[0])
+        assert box.y > 0.5
 
     def test_corrupt_pdf_is_rejected(self, tmp_path):
         path = _write(tmp_path, "bad.pdf", b"%PDF-1.4\n" + b"garbage" * 40)
@@ -141,6 +170,121 @@ class TestPdfHelpers:
         path = _write(tmp_path, "a.pdf", make_pdf([["Hello world line one.", "Second line here."]]))
         rects = pdf.find_highlights(path, 1, 9999, "Second line here.")
         assert len(rects) == 1
+
+
+class TestOcrLayout:
+    # Word boxes as the engine reports them: (top, bottom, left, right, text), on a 1000 x 2000 image.
+    BOXES = (
+        (100, 140, 400, 700, "world."),
+        (102, 138, 100, 380, "Hello"),
+        (160, 200, 100, 500, "Same  block\r\nhere."),
+        (400, 440, 100, 900, "New paragraph."),
+    )
+
+    def test_words_join_into_lines_and_lines_into_paragraphs(self):
+        from app.rag import ocr
+
+        page = ocr.layout(sorted(self.BOXES), 1000, 2000)
+        assert page.text == "Hello world.\nSame block here.\n\nNew paragraph."
+        assert ingestion._normalise(page.text) == page.text  # nothing left to shift the offsets
+
+    def test_each_line_knows_its_characters_and_its_box(self):
+        from app.rag import ocr
+
+        page = ocr.layout(sorted(self.BOXES), 1000, 2000)
+        assert [page.text[line.start : line.end] for line in page.lines] == [
+            "Hello world.",
+            "Same block here.",
+            "New paragraph.",
+        ]
+        first = page.lines[0]
+        assert (first.x, first.y, first.w, first.h) == (0.1, 0.05, 0.6, 0.02)
+
+    def test_highlight_covers_the_lines_a_passage_spans(self):
+        from app.rag import ocr
+
+        page = ocr.layout(sorted(self.BOXES), 1000, 2000)
+        start = page.text.index("Same")
+        boxes = ocr.find_highlights(page.lines, start, page.text[start:])
+        assert [(b.y, b.h) for b in boxes] == [(0.08, 0.02), (0.2, 0.02)]
+
+    def test_highlight_of_part_of_a_line_is_trimmed_to_it(self):
+        from app.rag import ocr
+
+        page = ocr.layout(sorted(self.BOXES), 1000, 2000)  # "Hello world." spans x 0.1 to 0.7
+        (box,) = ocr.find_highlights(page.lines, page.text.index("world."), "world.")
+        assert box.x == pytest.approx(0.4) and box.w == pytest.approx(0.3)
+
+    def test_highlight_outside_the_lines_is_empty(self):
+        from app.rag import ocr
+
+        page = ocr.layout(sorted(self.BOXES), 1000, 2000)
+        assert ocr.find_highlights(page.lines, len(page.text) + 5, "gone") == []
+        assert ocr.find_highlights(page.lines, 0, "   ") == []
+
+    def test_lines_survive_storage(self):
+        from app.rag import ocr
+
+        page = ocr.layout(sorted(self.BOXES), 1000, 2000)
+        assert ocr.load_lines(ocr.dump_lines(page.lines)) == page.lines
+        assert ocr.load_lines("not json") == ()
+        assert ocr.load_lines('[[1, 2, "x"]]') == ()
+
+
+class TestOcrReading:
+    """read_image with a stand-in engine, so the OCR package isn't needed."""
+
+    BOX = ((10, 20), (90, 20), (90, 40), (10, 40))  # x 0.1 to 0.9, y 0.1 to 0.2 on 100 x 200
+
+    @staticmethod
+    def _page(upside_down: bool):
+        from PIL import Image
+
+        image = Image.new("RGB", (100, 200), "white")
+        image.putpixel((0, 0), (0, 0, 0))  # marks the top-left corner of the page as written
+        return image.rotate(180) if upside_down else image
+
+    @pytest.fixture
+    def engine(self, monkeypatch):
+        """Reads one line when the page is the right way up, gibberish when it isn't."""
+        from app.rag import ocr
+
+        calls = []
+
+        def run(array):
+            upright = int(array[0, 0, 0]) == 0
+            calls.append(upright)
+            if upright:
+                return [[self.BOX, "Readable line", 0.98]], 0.0
+            return [[self.BOX, "o e n llio s ss a", 0.2], [self.BOX, "pans a saa", 0.6]], 0.0
+
+        monkeypatch.setattr(ocr, "_engine", lambda: run)
+        return calls
+
+    def test_an_upright_page_is_read_once(self, engine):
+        from app.rag import ocr
+
+        page = ocr.read_image(self._page(upside_down=False))
+        assert page.text == "Readable line" and engine == [True]
+        line = page.lines[0]
+        assert (line.x, line.y, line.w, line.h) == (0.1, 0.1, 0.8, 0.1)
+
+    def test_an_upside_down_page_is_read_turned_around(self, engine):
+        from app.rag import ocr
+
+        page = ocr.read_image(self._page(upside_down=True))
+        assert page.text == "Readable line" and engine == [False, True]
+        # The box is placed on the page as it is shown, which is still upside down.
+        line = page.lines[0]
+        assert (line.x, line.y, line.w, line.h) == (0.1, 0.8, 0.8, 0.1)
+
+    def test_a_blank_page_is_not_read_twice(self, monkeypatch):
+        from app.rag import ocr
+
+        calls = []
+        monkeypatch.setattr(ocr, "_engine", lambda: lambda array: (calls.append(1), (None, 0.0))[1])
+        assert ocr.read_image(self._page(upside_down=False)).text == ""
+        assert calls == [1]
 
 
 class TestHtmlToText:
@@ -272,3 +416,19 @@ class TestQueryPlans:
         assert may_have_parts("What does the plan cost; how long are rides?")
         assert not may_have_parts("How many bikes are in the fleet?")
         assert not may_have_parts("What is the student plan price?")
+
+
+class TestPartialAnswerPrompt:
+    def test_prompt_asks_for_partial_answers_with_a_fixed_marker(self):
+        from app.rag.prompts import ANSWER_SYSTEM, MISSING_PREFIX, NOT_FOUND
+
+        assert MISSING_PREFIX in ANSWER_SYSTEM and NOT_FOUND in ANSWER_SYSTEM
+
+    def test_missing_part_is_read_from_the_marker(self):
+        from app.rag.prompts import missing_part
+
+        assert missing_part("A [1]. The documents do not cover: the salary of technicians.") == (
+            "the salary of technicians"
+        )
+        assert missing_part("A complete answer [1].") is None
+        assert missing_part("The documents do not cover: " + "x" * 900) == "x" * 300
