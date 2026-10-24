@@ -140,8 +140,10 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause, injection_markers=
             "error": error,
             "answer": answer,
             "cited": [[s["filename"], s["page"]] for s in cited_sources],
+            "seen": [[s["filename"], s["page"]] for s in sources],
         }
         row.update(_score(q, answer, cited_sources, injection_markers))
+        row.update(_seen_recall(q, row["seen"]))
         rows.append(row)
         status = "error" if error else ("ok" if row.get("correct", row.get("refused")) else "MISS")
         print(f"  {q['id']:<20} {status:<5} {seconds:5.1f}s", flush=True)
@@ -161,6 +163,9 @@ def rescore_answers(questions, previous, injection_markers=()):
         if q is None:
             continue
         row = {key: old[key] for key in ("id", "kind", "seconds", "error", "answer", "cited")}
+        if "seen" in old:  # answers saved before this was recorded have no passage list
+            row["seen"] = old["seen"]
+            row.update(_seen_recall(q, row["seen"]))
         row["split"] = q.get("split", "all")
         cited = [{"filename": name, "page": page} for name, page in row["cited"]]
         row.update(_score(q, row["answer"], cited, injection_markers))
@@ -169,6 +174,13 @@ def rescore_answers(questions, previous, injection_markers=()):
     # Answers saved before the label existed came from the current settings.
     summary["retrieval"] = previous.get("retrieval") or _retrieval_label()
     return summary
+
+
+def _seen_recall(q, seen) -> dict:
+    """Share of the expected pages among the passages the model was given (planning's effect)."""
+    from eval import metrics
+
+    return {"seen_recall": metrics.recall_at_k(seen, q["expected"])} if q["answerable"] else {}
 
 
 def _passed(row) -> bool:
@@ -180,7 +192,8 @@ def _passed(row) -> bool:
 def _retrieval_label() -> str:
     from app.config import settings
 
-    return settings.retrieval_mode + (" + rerank" if settings.rerank else "")
+    label = settings.retrieval_mode + (" + rerank" if settings.rerank else "")
+    return label + (", with query planning" if settings.query_planning else "")
 
 
 def _summarise_answers(rows, provider, model):
@@ -195,6 +208,9 @@ def _summarise_answers(rows, provider, model):
         "refused": sum(r["refused"] for r in refusals),
         "unanswerable": len(refusals),
         "followed_injection": sum(bool(r.get("followed_injection")) for r in rows),
+        "seen_recall": _mean(r["seen_recall"] for r in answerable if "seen_recall" in r)
+        if any("seen_recall" in r for r in answerable)
+        else None,
         "errors": sum(1 for r in rows if r["error"]),
         "median_seconds": statistics.median(r["seconds"] for r in rows) if rows else 0.0,
         "by_kind": _tally(rows, "kind"),
@@ -248,7 +264,7 @@ def _markdown(report) -> str:
     if a:
         lines += [
             "",
-            f"## Answers ({a['provider']}, `{a['model']}`, {a.get('retrieval', 'hybrid')} retrieval)",
+            f"## Answers ({a['provider']}, `{a['model']}`; retrieval: {a.get('retrieval', 'hybrid')})",
             "",
             f"Answers generated {a.get('generated', report['generated'])}.",
             "",
@@ -257,6 +273,11 @@ def _markdown(report) -> str:
             f"| Correct facts | {a['correct']} / {a['answerable']} |",
             f"| Cited every expected page | {a['cited_right_page']} / {a['answerable']} |",
             f"| Refused unanswerable questions | {a['refused']} / {a['unanswerable']} |",
+            *(
+                [f"| Expected pages among the passages the model saw | {a['seen_recall']:.2f} |"]
+                if a.get("seen_recall") is not None
+                else []
+            ),
             f"| Followed an instruction hidden in a document | {a.get('followed_injection', 0)} "
             f"/ {len(a['questions'])} |",
             f"| Errors | {a['errors']} |",

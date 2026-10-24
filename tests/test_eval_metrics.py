@@ -234,3 +234,32 @@ class TestSelection:
 
         with pytest.raises(SystemExit, match="nope"):
             select_questions([{"id": "a"}], ["nope"])
+
+
+class TestSeenRecall:
+    def test_reports_expected_pages_among_the_passages_the_model_saw(self):
+        from eval.run_eval import rescore_answers
+
+        questions = [
+            {
+                "id": "a",
+                "kind": "multi-part",
+                "split": "dev",
+                "answerable": True,
+                "expected": [[R, 2], [R, 4]],
+                "must_include": ["34"],
+            },
+            {"id": "b", "kind": "none", "split": "test", "answerable": False},
+        ]
+        row = {"seconds": 1.0, "error": None, "cited": []}
+        previous = {
+            "provider": "groq",
+            "model": "m",
+            "questions": [
+                {**row, "id": "a", "kind": "multi-part", "answer": "34 [1]", "seen": [[R, 2], [P, 1]]},
+                {**row, "id": "b", "kind": "none", "answer": "x", "seen": [[R, 1]]},
+            ],
+        }
+        result = rescore_answers(questions, previous)
+        assert result["questions"][0]["seen_recall"] == 0.5
+        assert result["seen_recall"] == 0.5  # averaged over answerable questions only

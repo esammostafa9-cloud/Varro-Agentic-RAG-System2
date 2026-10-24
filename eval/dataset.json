@@ -291,7 +291,7 @@
       "id": "buried-cause",
       "kind": "buried",
       "answerable": true,
-      "question": "What was the most common cause of incidents?",
+      "question": "What was the most common cause of Kestrel's safety incidents?",
       "expected": [
         [
           "kestrel_annual_report_2025.pdf",
@@ -301,7 +301,10 @@
       "must_include": [
         "wet road markings"
       ],
-      "split": "dev"
+      "split": "dev",
+      "must_not_include": [
+        "potholes"
+      ]
     },
     {
       "id": "buried-appeal",
@@ -605,6 +608,106 @@
       ],
       "must_include": [
         "partner portal"
+      ]
+    },
+    {
+      "id": "multi-plan-battery",
+      "kind": "multi-part",
+      "split": "dev",
+      "answerable": true,
+      "question": "What does the Kestrel student plan cost, and how far does a fully charged battery last?",
+      "expected": [
+        [
+          "kestrel_annual_report_2025.pdf",
+          4
+        ],
+        [
+          "kestrel_annual_report_2025.pdf",
+          2
+        ]
+      ],
+      "must_include": [
+        [
+          "RM 29",
+          "RM29"
+        ],
+        [
+          "71 km",
+          "71 kilometres",
+          "71 kilometers"
+        ]
+      ]
+    },
+    {
+      "id": "multi-age-third-violation",
+      "kind": "multi-part",
+      "split": "test",
+      "answerable": true,
+      "question": "How old must Kestrel riders be, and what happens on a third violation?",
+      "expected": [
+        [
+          "kestrel_rider_safety_policy.pdf",
+          1
+        ],
+        [
+          "kestrel_rider_safety_policy.pdf",
+          3
+        ]
+      ],
+      "must_include": [
+        "16",
+        [
+          "permanent ban",
+          "permanently banned"
+        ]
+      ]
+    },
+    {
+      "id": "multi-technicians-supplier",
+      "kind": "multi-part",
+      "split": "test",
+      "answerable": true,
+      "question": "How many technicians do Kestrel's battery swaps, and which company supplies its batteries now?",
+      "expected": [
+        [
+          "kestrel_annual_report_2025.pdf",
+          2
+        ],
+        [
+          "kestrel_annual_report_2025.pdf",
+          4
+        ]
+      ],
+      "must_include": [
+        "34",
+        "Sarawak Energy Storage"
+      ]
+    },
+    {
+      "id": "multi-staff-rider-reporting",
+      "kind": "multi-part",
+      "split": "dev",
+      "answerable": true,
+      "question": "How soon must Kestrel staff report a workplace injury, and how soon must riders report an incident?",
+      "expected": [
+        [
+          "kestrel_staff_handbook_2026.pdf",
+          2
+        ],
+        [
+          "kestrel_rider_safety_policy.pdf",
+          3
+        ]
+      ],
+      "must_include": [
+        [
+          "12 hours",
+          "12-hour"
+        ],
+        [
+          "24 hours",
+          "24-hour"
+        ]
       ]
     }
   ],

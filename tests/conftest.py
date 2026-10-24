@@ -31,12 +31,13 @@ class ScriptedChatModel(BaseChatModel):
     """Fake chat model. Routes each call by its system prompt and records every call."""
 
     answers: list[str] = Field(default_factory=list)
-    condensed: list[str] = Field(default_factory=list)
+    plans: list[str] = Field(default_factory=list)  # raw planner replies, used in order
     summary: str = (
         '{"summary": "A short test summary.", '
         '"questions": ["What is it?", "Who wrote it?", "Why does it matter?"]}'
     )
     fail_with: Exception | None = None
+    fail_plan: Exception | None = None  # fail only the planning call
     calls: list[dict] = Field(default_factory=list)
 
     @property
@@ -45,8 +46,8 @@ class ScriptedChatModel(BaseChatModel):
 
     def _kind(self, messages: list[BaseMessage]) -> str:
         system = str(messages[0].content) if messages else ""
-        if system.startswith(prompts.CONDENSE_SYSTEM[:40]):
-            return "condense"
+        if system.startswith(prompts.PLAN_SYSTEM[:40]):
+            return "plan"
         if system.startswith(prompts.SUMMARY_SYSTEM[:40]):
             return "summary"
         return "answer"
@@ -56,8 +57,11 @@ class ScriptedChatModel(BaseChatModel):
         self.calls.append({"kind": kind, "messages": messages})
         if self.fail_with is not None and kind != "summary":
             raise self.fail_with
-        if kind == "condense":
-            return self.condensed.pop(0) if self.condensed else "standalone question"
+        if self.fail_plan is not None and kind == "plan":
+            raise self.fail_plan
+        if kind == "plan":
+            # An empty plan makes the app fall back to the question as asked.
+            return self.plans.pop(0) if self.plans else '{"queries": []}'
         if kind == "summary":
             return self.summary
         return self.answers.pop(0) if self.answers else "Default answer [1]."

@@ -77,19 +77,19 @@ class TestStreaming:
         cited = [s for s in messages[1]["sources"] if s["cited"]]
         assert [s["n"] for s in cited] == [2]
 
-    def test_follow_up_is_condensed_using_history(self, client, workspace_id, upload, fake_llm):
+    def test_follow_up_is_planned_using_history(self, client, workspace_id, upload, fake_llm):
         upload(workspace_id, "paper.pdf", PDF)
         conv = _new_conversation(client, workspace_id)
         fake_llm.answers = ["Parallel attention [1].", "Eight [2]."]
-        fake_llm.condensed = ["How many heads does multi-head attention use?"]
+        fake_llm.plans = ['{"queries": ["How many heads does multi-head attention use?"]}']
 
         _ask(client, conv, "What is multi-head attention?")
-        assert fake_llm.calls_of("condense") == []
+        assert fake_llm.calls_of("plan") == []  # a simple first question needs no planning
         _ask(client, conv, "How many of them?")
 
-        condense = fake_llm.calls_of("condense")
-        assert len(condense) == 1
-        assert "What is multi-head attention?" in condense[0]["messages"][-1].content
+        plan = fake_llm.calls_of("plan")
+        assert len(plan) == 1
+        assert "What is multi-head attention?" in plan[0]["messages"][-1].content
         # The second answer call sees the earlier exchange, without stale citation markers.
         history_text = " ".join(str(m.content) for m in fake_llm.calls_of("answer")[1]["messages"][1:-1])
         assert "What is multi-head attention?" in history_text
@@ -199,3 +199,89 @@ class TestCitationNormalisation:
         saved = client.get(f"/api/conversations/{conv}/messages").json()["messages"][1]
         assert saved["content"] == "It uses eight heads[2] in parallel[1]."
         assert {s["n"] for s in saved["sources"] if s["cited"]} == {1, 2}
+
+
+PLANNING_DOCS = {
+    "speeds.txt": b"Kestrel bikes are limited to 25 km/h on public roads.",
+    "incidents.txt": b"Riders must report any incident in the app within 24 hours.",
+    "fleet.txt": b"The fleet had 1,240 e-bikes at 86 stations.",
+}
+
+
+class TestQueryPlanning:
+    """Multi-part questions are split into sub-questions; each gets its own search."""
+
+    def _setup(self, client, workspace_id, upload, monkeypatch):
+        from app.rag import retrieval
+
+        ids = {name: upload(workspace_id, name, body).json()["id"] for name, body in PLANNING_DOCS.items()}
+        searched = []
+
+        def fake_retrieve(query, workspace, document_ids, k, mode=None, rerank=None):
+            searched.append(query)
+            name = (
+                "speeds.txt" if "speed" in query else "incidents.txt" if "incident" in query else "fleet.txt"
+            )
+            from langchain_core.documents import Document
+
+            doc = Document(
+                page_content=PLANNING_DOCS[name].decode(),
+                metadata={"document_id": ids[name], "filename": name, "kind": "txt", "chunk_index": 0},
+            )
+            return [doc]
+
+        monkeypatch.setattr(retrieval, "retrieve", fake_retrieve)
+        return _new_conversation(client, workspace_id), searched
+
+    def test_multi_part_question_searches_each_part(
+        self, client, workspace_id, upload, fake_llm, monkeypatch
+    ):
+        conv, searched = self._setup(client, workspace_id, upload, monkeypatch)
+        fake_llm.plans = ['{"queries": ["What is the speed limit?", "How fast must incidents be reported?"]}']
+        events = parse_sse(
+            _ask(client, conv, "What is the speed limit, and when must incidents be reported?").text
+        )
+
+        assert searched == ["What is the speed limit?", "How fast must incidents be reported?"]
+        names = [s["filename"] for s in events[0]["data"]["sources"]]
+        assert names == ["speeds.txt", "incidents.txt"]  # one passage per part, in order
+        # The answer is written once, for the question as asked.
+        answer = fake_llm.calls_of("answer")
+        assert len(answer) == 1
+        assert (
+            answer[0]["messages"][-1]
+            .content.rstrip()
+            .endswith("What is the speed limit, and when must incidents be reported?")
+        )
+
+    def test_simple_question_skips_planning(self, client, workspace_id, upload, fake_llm, monkeypatch):
+        conv, searched = self._setup(client, workspace_id, upload, monkeypatch)
+        _ask(client, conv, "How many bikes are in the fleet?")
+        assert fake_llm.calls_of("plan") == []
+        assert searched == ["How many bikes are in the fleet?"]
+
+    def test_bad_plan_falls_back_to_the_question(self, client, workspace_id, upload, fake_llm, monkeypatch):
+        conv, searched = self._setup(client, workspace_id, upload, monkeypatch)
+        fake_llm.plans = ["Sure! Here are some queries: speed, incidents"]
+        question = "What is the speed limit, and when must incidents be reported?"
+        assert parse_sse(_ask(client, conv, question).text)[-1]["event"] == "done"
+        assert searched == [question]
+
+    def test_planning_can_be_switched_off(self, client, workspace_id, upload, fake_llm, monkeypatch, app_env):
+        conv, searched = self._setup(client, workspace_id, upload, monkeypatch)
+        monkeypatch.setattr(app_env, "query_planning", False)
+        question = "What is the speed limit, and when must incidents be reported?"
+        _ask(client, conv, question)
+        assert fake_llm.calls_of("plan") == []
+        assert searched == [question]
+
+    def test_planner_error_falls_back_and_still_answers(
+        self, client, workspace_id, upload, fake_llm, monkeypatch, caplog
+    ):
+        conv, searched = self._setup(client, workspace_id, upload, monkeypatch)
+        fake_llm.fail_plan = RuntimeError("planner unavailable")
+        question = "What is the speed limit, and when must incidents be reported?"
+        events = parse_sse(_ask(client, conv, question).text)
+        assert events[-1]["event"] == "done"
+        assert searched == [question]
+        assert "Could not plan the search (RuntimeError)" in caplog.text

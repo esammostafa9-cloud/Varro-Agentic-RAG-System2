@@ -15,6 +15,7 @@ from app.rag import keyword, reranker, vectorstore
 
 RRF_K = 60  # standard constant from Cormack et al. (2009)
 RERANK_POOL = 12  # candidates the cross-encoder chooses from
+MAX_PASSAGES = 8  # most passages sent to the model for one multi-part question
 
 
 def _key(doc: Document) -> tuple[str, int]:
@@ -62,3 +63,25 @@ def retrieve(
         return _search(query, workspace_id, document_ids, k, mode)
     pool = _search(query, workspace_id, document_ids, max(k * 3, RERANK_POOL), mode)
     return reranker.rerank(query, pool, k)
+
+
+def retrieve_many(
+    queries: Sequence[str], workspace_id: str, document_ids: Sequence[str] | None, k: int
+) -> list[Document]:
+    """Search each sub-question, then take turns so every part's best passages are included.
+
+    One query is a plain search. Each extra query adds room for two more passages, up to
+    MAX_PASSAGES (but never fewer than k), and a passage found by two queries appears once.
+    """
+    if len(queries) == 1:
+        return retrieve(queries[0], workspace_id, document_ids, k)
+    results = [retrieve(query, workspace_id, document_ids, k) for query in queries]
+    budget = max(k, min(MAX_PASSAGES, k + 2 * (len(queries) - 1)))
+    merged: list[Document] = []
+    seen: set[tuple[str, int]] = set()
+    for rank in range(max(len(hits) for hits in results)):
+        for hits in results:
+            if rank < len(hits) and _key(hits[rank]) not in seen:
+                seen.add(_key(hits[rank]))
+                merged.append(hits[rank])
+    return merged[:budget]

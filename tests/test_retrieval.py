@@ -199,3 +199,34 @@ class TestReranking:
         assert len(first) == len(second) == 2  # the fused order is used instead
         assert fake_reranker.load_attempts == attempts + 1  # no new attempt on every question
         assert "Reranking unavailable" in caplog.text
+
+
+class TestRetrieveMany:
+    def _doc(self, name):
+        return Document(page_content=name, metadata={"document_id": name, "chunk_index": 0})
+
+    def test_takes_turns_between_queries_and_skips_repeats(self, monkeypatch):
+        results = {"a": ["a1", "a2", "shared"], "b": ["shared", "b2", "b3"]}
+        monkeypatch.setattr(
+            retrieval, "retrieve", lambda q, ws, ids, k, **kw: [self._doc(n) for n in results[q]][:k]
+        )
+        got = [d.page_content for d in retrieval.retrieve_many(["a", "b"], "ws", None, k=3)]
+        assert got == ["a1", "shared", "a2", "b2", "b3"]  # budget for two queries: k + 2
+
+    def test_one_query_is_a_plain_search(self, monkeypatch):
+        monkeypatch.setattr(retrieval, "retrieve", lambda q, ws, ids, k, **kw: [self._doc(q)])
+        assert [d.page_content for d in retrieval.retrieve_many(["only"], "ws", None, k=4)] == ["only"]
+
+    def test_extra_room_for_sub_questions_is_capped(self, monkeypatch):
+        monkeypatch.setattr(
+            retrieval, "retrieve", lambda q, ws, ids, k, **kw: [self._doc(f"{q}{i}") for i in range(k)]
+        )
+        # Three queries at k=4 would allow 4 + 2 + 2 = 8, which is also the cap.
+        assert len(retrieval.retrieve_many(["a", "b", "c"], "ws", None, k=4)) == retrieval.MAX_PASSAGES
+        assert len(retrieval.retrieve_many(["a", "b", "c"], "ws", None, k=7)) == retrieval.MAX_PASSAGES
+
+    def test_never_fewer_passages_than_a_simple_question_gets(self, monkeypatch):
+        monkeypatch.setattr(
+            retrieval, "retrieve", lambda q, ws, ids, k, **kw: [self._doc(f"{q}{i}") for i in range(k)]
+        )
+        assert len(retrieval.retrieve_many(["a", "b"], "ws", None, k=10)) == 10

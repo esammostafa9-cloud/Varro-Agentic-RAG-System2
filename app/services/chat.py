@@ -1,4 +1,4 @@
-"""Answer a question: condense follow-ups, retrieve passages, stream a cited answer, save it.
+"""Answer a question: plan the search, retrieve passages, stream a cited answer, save it.
 
 `prepare` does all the checks and the retrieval before any bytes are sent, so input errors come
 back as normal HTTP errors. `stream` then yields Server-Sent Events:
@@ -73,18 +73,20 @@ def prepare(conversation_id: str, query: str, document_ids: list[str] | None) ->
     model = llm.get_chat_model()
     history = conversations.recent_history(conversation_id, settings.history_turns)
 
-    search_query = question
-    if history:
+    # Plan the search: make follow-ups standalone, and split multi-part questions so each part
+    # gets its own search. One short model call, made only when it can help.
+    queries = [question]
+    if history or (settings.query_planning and prompts.may_have_parts(question)):
         try:
-            reply = model.invoke(prompts.build_condense_messages(history, question))
-            rewritten = str(reply.content).strip().strip('"')
-            if 0 < len(rewritten) <= 1000:
-                search_query = rewritten
+            reply = model.invoke(prompts.build_plan_messages(history, question))
+            queries = prompts.parse_plan(str(reply.content), fallback=question)
         except Exception as exc:
             # Retrieval still works with the raw question; the answer call will surface real errors.
-            logger.warning("Could not rewrite follow-up question (%s)", type(exc).__name__)
+            logger.warning("Could not plan the search (%s)", type(exc).__name__)
+        if not settings.query_planning:
+            queries = queries[:1]  # follow-ups are still made standalone, but never split
 
-    hits = retrieval.retrieve(search_query, workspace_id, document_ids or None, settings.retrieval_k)
+    hits = retrieval.retrieve_many(queries, workspace_id, document_ids or None, settings.retrieval_k)
     passages = []
     for doc in hits:
         meta = doc.metadata

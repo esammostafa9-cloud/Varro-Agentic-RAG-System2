@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     retrieval_k: int = Field(default=4, ge=1, le=12)
     # hybrid = semantic + keyword (BM25) merged with reciprocal rank fusion
     retrieval_mode: RetrievalMode = "hybrid"
+    # Split multi-part questions into up to 3 searches (one short extra model call when needed).
+    query_planning: bool = True
     # Re-order the candidates with a small cross-encoder (downloaded once, about 90 MB).
     rerank: bool = True
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"

@@ -241,3 +241,34 @@ class TestCitationFormats:
         from app.rag.prompts import ANSWER_SYSTEM
 
         assert "plain square brackets" in ANSWER_SYSTEM
+
+
+class TestQueryPlans:
+    def test_parse_plan_keeps_up_to_three_clean_queries(self):
+        from app.rag.prompts import parse_plan
+
+        queries = '[" Speed limit? ", "speed limit?", "", "Incidents?", "Fleet?", "Extra?"]'
+        raw = "Plan:" + chr(10) + '{"queries": ' + queries + "}"
+        assert parse_plan(raw, "fallback") == ["Speed limit?", "Incidents?", "Fleet?"]
+
+    def test_parse_plan_falls_back_on_anything_odd(self):
+        from app.rag.prompts import parse_plan
+
+        for raw in (
+            "no json here",
+            '{"queries": "one string"}',
+            '{"queries": []}',
+            '{"other": 1}',
+            "{broken",
+        ):
+            assert parse_plan(raw, "the question") == ["the question"], raw
+        assert parse_plan('{"queries": ["' + "x" * 900 + '"]}', "q") == ["x" * 300]
+
+    def test_multi_part_detection(self):
+        from app.rag.prompts import may_have_parts
+
+        assert may_have_parts("What is the speed limit, and when must incidents be reported?")
+        assert may_have_parts("Who runs it? Where is it based?")
+        assert may_have_parts("What does the plan cost; how long are rides?")
+        assert not may_have_parts("How many bikes are in the fleet?")
+        assert not may_have_parts("What is the student plan price?")

@@ -8,12 +8,25 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 
 NOT_FOUND = "The provided documents do not contain information to answer this question."
 
-CONDENSE_SYSTEM = (
-    "You rewrite follow-up questions so they can be understood without the conversation. "
-    "Given the conversation so far and a follow-up question, return one standalone question "
-    "that keeps the user's meaning and names whatever 'it', 'they' or 'that' refers to. "
-    "Return only the question, with no preamble."
+PLAN_SYSTEM = (
+    "You turn a user's question into search queries for a document search engine. "
+    'Reply with JSON only, in this exact shape: {"queries": ["<query>"]}. '
+    "Each query must be a standalone question that keeps the user's meaning and names whatever "
+    "'it', 'they' or 'that' refers to in the conversation. If the question asks for several "
+    "separate things, write one query for each, at most 3. Otherwise write exactly one. "
+    "Do not answer the question."
 )
+MAX_PLAN_QUERIES = 3
+MAX_PLAN_QUERY_CHARS = 300
+
+# Cheap signs that a first question may have several parts. A false alarm costs one short
+# model call; a miss just keeps the single search the app did before.
+_MULTI_PART = re.compile(r"\?.*\S.*\?|;|\b(?:and|also|as well as|both)\b", re.IGNORECASE | re.DOTALL)
+
+
+def may_have_parts(question: str) -> bool:
+    return _MULTI_PART.search(question) is not None
+
 
 ANSWER_SYSTEM = (
     "You are Sentinel, an assistant that answers questions using only the numbered passages "
@@ -80,16 +93,32 @@ def format_passage(n: int, filename: str, page: int | None, text: str) -> str:
     return f'<passage number="{n}" source="{where}">\n{body}\n</passage>'
 
 
-def build_condense_messages(history: Sequence[tuple[str, str]], question: str) -> list[BaseMessage]:
+def build_plan_messages(history: Sequence[tuple[str, str]], question: str) -> list[BaseMessage]:
     lines = []
     for user, assistant in history:
         lines.append(f"User: {user}")
         lines.append(f"Assistant: {strip_citations(assistant)}")
-    transcript = "\n".join(lines)
-    return [
-        SystemMessage(content=CONDENSE_SYSTEM),
-        HumanMessage(content=f"Conversation:\n{transcript}\n\nFollow-up question: {question}"),
-    ]
+    parts = ["Conversation:\n" + "\n".join(lines)] if lines else []
+    parts.append(f"Question: {question}")
+    return [SystemMessage(content=PLAN_SYSTEM), HumanMessage(content="\n\n".join(parts))]
+
+
+def parse_plan(raw: str, fallback: str) -> list[str]:
+    """Up to three distinct queries from the planner's reply; [fallback] if it is unusable."""
+    start, end = raw.find("{"), raw.rfind("}")
+    try:
+        data = json.loads(raw[start : end + 1]) if 0 <= start < end else {}
+    except ValueError:
+        data = {}
+    items = data.get("queries") if isinstance(data, dict) else None
+    queries: list[str] = []
+    for item in items if isinstance(items, list) else []:
+        text = " ".join(str(item).split())[:MAX_PLAN_QUERY_CHARS]
+        if text and text.lower() not in {q.lower() for q in queries}:
+            queries.append(text)
+            if len(queries) == MAX_PLAN_QUERIES:
+                break
+    return queries or [fallback]
 
 
 def build_answer_messages(
