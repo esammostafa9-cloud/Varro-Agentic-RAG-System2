@@ -126,7 +126,8 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def friendly_error(exc: Exception) -> str:
+def friendly_error(exc: Exception, fallback: str = "Could not generate an answer. Please try again.") -> str:
+    """What to tell the person when a model call fails; `fallback` for errors with no better advice."""
     if isinstance(exc, groq.AuthenticationError):
         return "The Groq API key was rejected. Check GROQ_API_KEY in your .env file."
     if isinstance(exc, groq.RateLimitError):
@@ -138,7 +139,7 @@ def friendly_error(exc: Exception) -> str:
         return "Could not reach Groq. Check your internet connection."
     if isinstance(exc, httpx.ConnectError | ConnectionError):
         return f"Could not reach Ollama at {settings.ollama_base_url}. Is it running?"
-    return "Could not generate an answer. Please try again."
+    return fallback
 
 
 def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]) -> Iterator[str]:

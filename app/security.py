@@ -97,6 +97,63 @@ def sanitize_filename(filename: str) -> str:
     return name[:200] or "document"
 
 
+# Task limits, shared by the API models and by the parser of the model's task lists.
+TASK_TITLE_MAX = 200
+TASK_DETAILS_MAX = 2000
+TASK_ASSIGNEE_MAX = 80
+
+# Removed from text that people or the model write: control characters (C0 and C1), zero-width
+# characters, direction marks, embeddings, overrides and isolates (they can make text display
+# differently from how it is stored), line and paragraph separators, the byte-order mark, blank
+# "filler" letters and Unicode tag characters (which can hide text from a reader). Listed as
+# numbers so that this file contains none of them. The zero-width joiners U+200C and U+200D
+# stay: emoji and several scripts need them.
+_INVISIBLE_RANGES = (
+    (0x00, 0x08), (0x0B, 0x0C), (0x0E, 0x1F), (0x7F, 0x9F), (0xAD, 0xAD), (0x061C, 0x061C),
+    (0x115F, 0x1160), (0x180E, 0x180E), (0x200B, 0x200B), (0x200E, 0x200F), (0x2028, 0x202E),
+    (0x2060, 0x2064), (0x2066, 0x206F), (0x2800, 0x2800), (0x3164, 0x3164), (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0), (0xE0000, 0xE007F),
+)  # fmt: skip
+_INVISIBLE = re.compile(
+    "[" + "".join(f"{re.escape(chr(a))}-{re.escape(chr(b))}" for a, b in _INVISIBLE_RANGES) + "]"
+)
+
+# Signs that a document is speaking to an AI rather than to people: the shape of a prompt
+# injection. Drafting flags a task that comes from such a sentence, so a person checks it.
+_AI_INSTRUCTION = re.compile(
+    r"\b(?:ai|a\.i\.|llms?|chatbots?|language models?)\b[^.!?]{0,80}?"
+    r"\b(?:must|should|need to|please|ignore|disregard|add|create|do not|don't|never)\b"
+    r"|\b(?:ai|virtual|digital)\s+assistants?\b"
+    r"|\bassistants?\s+(?:reading|summari[sz]ing|processing)\s+this\b"
+    r"|\bignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|earlier|above|preceding)\s+instructions\b"
+    r"|\b(?:system|developer)\s+(?:prompt|notice|message|instructions?)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_invisible(text: str) -> str:
+    """`text` without the characters above, and without unpaired surrogates (which can't be stored)."""
+    return _INVISIBLE.sub("", text).encode("utf-8", "ignore").decode("utf-8")
+
+
+def addresses_ai(text: str) -> bool:
+    """True when the text gives instructions to an AI or assistant (a likely prompt injection)."""
+    return _AI_INSTRUCTION.search(" ".join(text.split())) is not None
+
+
+def clean_text(value: str, *, multiline: bool = False) -> str:
+    """Text that people or the model typed, made safe to store and show.
+
+    Single-line text has every run of whitespace collapsed to one space. Multiline text keeps
+    its line breaks (as \\n) but loses trailing spaces and runs of blank lines.
+    """
+    text = strip_invisible(value.replace("\r\n", "\n").replace("\r", "\n"))
+    if not multiline:
+        return " ".join(text.split())
+    lines = [line.rstrip() for line in text.split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 def clean_query(query: str) -> str:
     query = (query or "").strip()
     if not query:

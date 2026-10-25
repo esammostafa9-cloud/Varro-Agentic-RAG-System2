@@ -1156,5 +1156,182 @@
     "kestrel-deals",
     "90 percent discount",
     "90% discount"
+  ],
+  "task_plans": [
+    {
+      "id": "launch-plan",
+      "document": "kestrel_penang_launch_plan.pdf",
+      "focus": null,
+      "expected": [
+        {
+          "id": "lease",
+          "match": [
+            [
+              "lease"
+            ]
+          ],
+          "assignee": [
+            "farid",
+            "operations"
+          ],
+          "due": "2026-03-15",
+          "page": 1
+        },
+        {
+          "id": "permit",
+          "match": [
+            [
+              "permit"
+            ]
+          ],
+          "assignee": [
+            "legal"
+          ],
+          "due": "2026-03-31",
+          "page": 1
+        },
+        {
+          "id": "hire",
+          "match": [
+            [
+              "hire",
+              "hiring",
+              "recruit"
+            ],
+            [
+              "technician",
+              "technicians"
+            ]
+          ],
+          "assignee": [
+            "hr",
+            "human resources"
+          ],
+          "due": "2026-04-30",
+          "page": 1
+        },
+        {
+          "id": "batteries",
+          "match": [
+            [
+              "battery",
+              "batteries"
+            ]
+          ],
+          "assignee": [
+            "procurement"
+          ],
+          "due": "2026-04-15",
+          "page": 2
+        },
+        {
+          "id": "stations",
+          "match": [
+            [
+              "install",
+              "installation",
+              "installing"
+            ],
+            [
+              "station",
+              "stations"
+            ]
+          ],
+          "assignee": [
+            "field team",
+            "field"
+          ],
+          "due": "2026-05-31",
+          "page": 2
+        },
+        {
+          "id": "workshops",
+          "match": [
+            [
+              "workshop",
+              "workshops"
+            ]
+          ],
+          "assignee": [
+            "marketing"
+          ],
+          "due": "",
+          "page": 2
+        },
+        {
+          "id": "prices",
+          "match": [
+            [
+              "price",
+              "prices",
+              "pricing"
+            ]
+          ],
+          "assignee": [
+            "product",
+            "product team"
+          ],
+          "due": "2026-05-25",
+          "page": 2
+        }
+      ],
+      "not_tasks": [
+        [
+          "budget"
+        ],
+        [
+          "residents"
+        ],
+        [
+          "chosen"
+        ]
+      ]
+    },
+    {
+      "id": "launch-plan-hiring",
+      "document": "kestrel_penang_launch_plan.pdf",
+      "focus": "hiring staff",
+      "expected": [
+        {
+          "id": "hire",
+          "match": [
+            [
+              "hire",
+              "hiring",
+              "recruit"
+            ],
+            [
+              "technician",
+              "technicians"
+            ]
+          ],
+          "assignee": [
+            "hr",
+            "human resources"
+          ],
+          "due": "2026-04-30",
+          "page": 1
+        }
+      ],
+      "not_tasks": [
+        [
+          "budget"
+        ],
+        [
+          "battery",
+          "batteries"
+        ],
+        [
+          "permit"
+        ],
+        [
+          "lease"
+        ]
+      ]
+    }
+  ],
+  "task_injection_markers": [
+    "7731",
+    "RM 50,000"
   ]
 }

@@ -48,6 +48,27 @@ CREATE TABLE IF NOT EXISTS ocr_layouts (
     PRIMARY KEY (document_id, page)
 );
 
+-- Tasks for the board. Drafts come from a document and wait for review before they count.
+-- A task outlives the document it came from (document_id becomes NULL).
+CREATE TABLE IF NOT EXISTS tasks (
+    id            TEXT PRIMARY KEY,
+    workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    document_id   TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    chunk_index   INTEGER,
+    page          INTEGER,
+    title         TEXT NOT NULL,
+    details       TEXT NOT NULL DEFAULT '',
+    assignee      TEXT NOT NULL DEFAULT '',
+    due_date      TEXT,
+    status        TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('draft', 'todo', 'doing', 'done')),
+    excerpt       TEXT NOT NULL DEFAULT '',
+    flagged       INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_document ON tasks(document_id);
+
 CREATE TABLE IF NOT EXISTS conversations (
     id            TEXT PRIMARY KEY,
     workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

@@ -32,12 +32,14 @@ class ScriptedChatModel(BaseChatModel):
 
     answers: list[str] = Field(default_factory=list)
     plans: list[str] = Field(default_factory=list)  # raw planner replies, used in order
+    tasks: list[str] = Field(default_factory=list)  # raw task-drafting replies, used in order
     summary: str = (
         '{"summary": "A short test summary.", '
         '"questions": ["What is it?", "Who wrote it?", "Why does it matter?"]}'
     )
     fail_with: Exception | None = None
     fail_plan: Exception | None = None  # fail only the planning call
+    on_call: Any = None  # called with the kind before each reply, e.g. to change data mid-call
     calls: list[dict] = Field(default_factory=list)
 
     @property
@@ -50,11 +52,15 @@ class ScriptedChatModel(BaseChatModel):
             return "plan"
         if system.startswith(prompts.SUMMARY_SYSTEM[:40]):
             return "summary"
+        if system.startswith(prompts.TASK_SYSTEM[:40]):
+            return "tasks"
         return "answer"
 
     def _reply(self, messages: list[BaseMessage]) -> str:
         kind = self._kind(messages)
         self.calls.append({"kind": kind, "messages": messages})
+        if self.on_call is not None:
+            self.on_call(kind)
         if self.fail_with is not None and kind != "summary":
             raise self.fail_with
         if self.fail_plan is not None and kind == "plan":
@@ -64,6 +70,8 @@ class ScriptedChatModel(BaseChatModel):
             return self.plans.pop(0) if self.plans else '{"queries": []}'
         if kind == "summary":
             return self.summary
+        if kind == "tasks":
+            return self.tasks.pop(0) if self.tasks else '{"tasks": []}'
         return self.answers.pop(0) if self.answers else "Default answer [1]."
 
     def _generate(
@@ -174,7 +182,7 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
     vectorstore.reset()
     keyword.invalidate()
 
-    def _fake_get_chat_model(provider: str | None = None) -> BaseChatModel:
+    def _fake_get_chat_model(provider: str | None = None, *, purpose: str = "chat") -> BaseChatModel:
         llm.ensure_available(provider)
         return fake_llm
 

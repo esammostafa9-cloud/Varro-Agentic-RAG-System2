@@ -131,6 +131,26 @@ def document_chunks(document_id: str, limit: int | None = None) -> list[Document
     return docs[:limit] if limit else docs
 
 
+def document_chunk_range(document_id: str, start: int, count: int) -> list[Document]:
+    """Chunks `start` to `start + count - 1` of one document, in reading order."""
+    if count <= 0:
+        return []
+    where = {
+        "$and": [
+            {"document_id": document_id},
+            {"chunk_index": {"$gte": start}},
+            {"chunk_index": {"$lt": start + count}},
+        ]
+    }
+    result = get_store().get(where=where, include=["documents", "metadatas"])
+    docs = [
+        Document(page_content=text, metadata=meta)
+        for text, meta in zip(result["documents"], result["metadatas"], strict=True)
+    ]
+    docs.sort(key=lambda d: d.metadata.get("chunk_index", 0))
+    return docs
+
+
 def delete_document(document_id: str) -> None:
     store = get_store()
     ids = store.get(where={"document_id": document_id}, include=[])["ids"]

@@ -46,4 +46,4 @@ jobs:
           node-version: "22"
 
       - name: Frontend tests
-        run: node --test tests/js/markdown.test.mjs tests/js/background.test.mjs
+        run: node --test tests/js/markdown.test.mjs tests/js/background.test.mjs tests/js/tasks.test.mjs

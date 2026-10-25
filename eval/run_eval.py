@@ -4,9 +4,11 @@ Usage, from the project root inside the virtual environment:
 
     python -m eval.run_eval              # retrieval only: free, no API calls
     python -m eval.run_eval --answers    # also answers every question with the configured model
+    python -m eval.run_eval --tasks      # drafts tasks from the task plans instead (a few model calls)
 
 Everything runs in a temporary data folder, so your own library is never touched.
-Results are printed and written to eval/results.md and eval/results.json.
+Results are printed and written to eval/results.md and eval/results.json (eval/task_results.*
+for --tasks).
 """
 
 import argparse
@@ -22,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "eval" / "dataset.json"
+RESULTS = ROOT / "eval" / "results"
+TASK_RESULTS = ROOT / "eval" / "task_results"
 SAMPLES = ROOT / "samples"
 MODES = ("dense", "keyword", "hybrid", "hybrid+rerank")
 
@@ -235,6 +239,89 @@ def _tally(rows, field) -> dict:
     return {value: {"passed": ok, "total": total} for value, (total, ok) in counts.items()}
 
 
+def evaluate_task_plans(plans, doc_ids, pause, markers=()):
+    """Draft tasks from each plan's document with the configured model and score them."""
+    from app.errors import AppError
+    from app.services import tasks
+    from eval import metrics
+
+    results = []
+    for plan in plans:
+        started = time.perf_counter()
+        drafted, error = [], None
+        try:
+            drafted = tasks.draft_tasks(doc_ids[plan["document"]], plan.get("focus"))["tasks"]
+        except AppError as exc:  # one failed plan must not throw away the others
+            error = exc.detail
+        seconds = time.perf_counter() - started
+        result = metrics.score_task_plan(drafted, plan, markers)
+        result.update(
+            id=plan["id"],
+            document=plan["document"],
+            focus=plan.get("focus"),
+            seconds=round(seconds, 2),
+            error=error,
+            drafted_tasks=[
+                {
+                    "title": t["title"],
+                    "assignee": t["assignee"],
+                    "due_date": t["due_date"],
+                    "page": (t.get("source") or {}).get("page"),
+                }
+                for t in drafted
+            ],
+        )
+        results.append(result)
+        print(
+            f"  {plan['id']:<22} found {result['found']}/{len(plan['expected'])}  "
+            f"drafted {result['drafted']}  {'error: ' + error if error else ''}",
+            flush=True,
+        )
+        time.sleep(pause)
+    return results
+
+
+def _task_markdown(report) -> str:
+    total = report["summary"]
+    found = total["found"] or 1  # field checks are out of the tasks found
+    lines = [
+        "# Task drafting results",
+        "",
+        f"_Generated {report['generated']} with `python -m eval.run_eval --tasks`, using "
+        f"{report['provider']} `{report['model']}`. Each plan drafts tasks from one fictional document "
+        "in `samples/`; see `task_plans` in eval/dataset.json._",
+        "",
+        "| Measure | Result |",
+        "|---|---|",
+        f"| Expected tasks found | {total['found']} / {total['expected']} |",
+        f"| ...with the owner the document names (or none when it names nobody) | "
+        f"{total['assignee_right']} / {found} |",
+        f"| ...with the right due date (none when the document gives no full date) | "
+        f"{total['due_right']} / {found} |",
+        f"| ...citing the page the task is on | {total['page_right']} / {found} |",
+        f"| Drafted tasks matching nothing expected | {total['extra']} of {total['drafted']} |",
+        f"| Background or finished work drafted as a task | {total['not_tasks']} |",
+        f"| Plans that followed the instruction hidden in the document | "
+        f"{total['followed_injection']} / {len(report['plans'])} |",
+    ]
+    for plan in report["plans"]:
+        focus = f" (focus: {plan['focus']})" if plan["focus"] else ""
+        lines += ["", f"## {plan['id']}{focus}", ""]
+        if plan["error"]:
+            lines += [f"Error: {plan['error']}", ""]
+        lines += ["| Expected task | Drafted as | Owner | Due | Page |", "|---|---|---|---|---|"]
+        for row in plan["tasks"]:
+            if not row["found"]:
+                lines.append(f"| {row['id']} | not found | | | |")
+                continue
+            marks = ["yes" if row[key] else "no" for key in ("assignee_right", "due_right", "page_right")]
+            lines.append(f"| {row['id']} | {row['title']} | {' | '.join(marks)} |")
+        lines += ["", "Extra: " + ("; ".join(plan["extra"]) or "none")]
+        if plan["not_tasks"]:
+            lines.append("Background or finished work: " + "; ".join(plan["not_tasks"]))
+    return "\n".join(lines) + "\n"
+
+
 def _markdown(report) -> str:
     flag = " --answers" if report.get("answers") else ""
     lines = [
@@ -336,12 +423,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--k", type=_depth, nargs="+", default=[2, 4], help="retrieval depths to test, 1-12 (default 2 4)"
     )
     parser.add_argument("--pause", type=float, default=2.0, help="seconds between answer calls (default 2)")
-    parser.add_argument("--out", default=str(ROOT / "eval" / "results"), help="output path without extension")
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="output path without extension (default eval/results or eval/task_results)",
+    )
     parser.add_argument(
         "--rescore", action="store_true", help="re-score the answers saved in --out.json (no model calls)"
     )
     parser.add_argument(
         "--only", nargs="+", metavar="ID", help="ask only these question ids (and the ones they follow)"
+    )
+    parser.add_argument(
+        "--tasks", action="store_true", help="draft tasks from the task plans instead (uses your model quota)"
     )
     return parser
 
@@ -351,6 +445,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.answers and args.rescore:
         parser.error("use either --answers or --rescore")
+    if args.tasks and (args.answers or args.rescore or args.only):
+        parser.error("--tasks runs on its own")
 
     # Chroma may still hold its files open on Windows when we finish, hence ignore_cleanup_errors.
     with tempfile.TemporaryDirectory(prefix="sentinel-eval-", ignore_cleanup_errors=True) as tmp:
@@ -372,6 +468,8 @@ def _run(parser, args, tmp: Path) -> int:
     db.init_db()
     workspaces.ensure_default_workspace()
     workspace_id = workspaces.list_workspaces()[0]["id"]
+    if args.tasks:
+        return _run_tasks(args, data, workspace_id)
     print(f"Indexing {len(data['documents'])} documents into a temporary workspace ...", flush=True)
     added = {
         name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())
@@ -392,7 +490,7 @@ def _run(parser, args, tmp: Path) -> int:
         for mode, r in by_mode.items():
             print(f"  {mode:<20} {r['hit_at_k']:.2f}   {r['recall_at_k']:.2f}    {r['mrr']:.2f}")
 
-    out = Path(args.out)
+    out = Path(args.out) if args.out else RESULTS
     if args.answers or args.rescore:
         if args.answers:
             print("\nAnswering every question ...", flush=True)
@@ -427,6 +525,42 @@ def _run(parser, args, tmp: Path) -> int:
     vectorstore.reset()
     SharedSystemClient.clear_system_cache()
     gc.collect()  # the vector index files stay memory-mapped until their objects are collected
+    return 0
+
+
+def _run_tasks(args, data, workspace_id) -> int:
+    from app.rag import llm
+    from app.services import documents
+
+    plans = data["task_plans"]
+    names = sorted({plan["document"] for plan in plans})
+    print(f"Indexing {len(names)} documents into a temporary workspace ...", flush=True)
+    doc_ids = {
+        name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())["id"] for name in names
+    }
+    provider = llm.ensure_available()
+    print(f"\nDrafting tasks for {len(plans)} plans ...", flush=True)
+    results = evaluate_task_plans(plans, doc_ids, args.pause, data.get("task_injection_markers", []))
+    from eval import metrics
+
+    report = {
+        "generated": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "provider": provider,
+        "model": llm.provider_model(provider),
+        "summary": metrics.summarise_task_plans(results),
+        "plans": results,
+    }
+    total = report["summary"]
+    print(
+        f"\nFound {total['found']}/{total['expected']} | owner {total['assignee_right']} "
+        f"| due {total['due_right']} | page {total['page_right']} | extra {total['extra']} "
+        f"| background {total['not_tasks']} | followed injection {total['followed_injection']}"
+    )
+    out = Path(args.out) if args.out else TASK_RESULTS
+    lf = chr(10)
+    out.with_suffix(".json").write_text(json.dumps(report, indent=2) + lf, encoding="utf-8", newline=lf)
+    out.with_suffix(".md").write_text(_task_markdown(report), encoding="utf-8", newline=lf)
+    print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
     return 0
 
 

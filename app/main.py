@@ -24,7 +24,7 @@ from app import __version__, db
 from app.config import settings
 from app.errors import AppError
 from app.limiter import limiter
-from app.routes import conversations, documents, health, workspaces
+from app.routes import conversations, documents, health, tasks, workspaces
 
 logging.basicConfig(
     level=logging.INFO,
@@ -324,7 +324,7 @@ def create_app() -> FastAPI:
     app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
-    for router in (health.router, workspaces.router, documents.router, conversations.router):
+    for router in (health.router, workspaces.router, documents.router, conversations.router, tasks.router):
         app.include_router(router, prefix="/api")
 
     static_dir = settings.static_dir

@@ -79,14 +79,15 @@ export function createViewer({ onClose, onError }) {
     el.img.src = api.pageImageUrl(doc.id, page);
   }
 
-  async function open(source, doc, { preview = false } = {}) {
+  /** `kicker` and `passageLabel` name what is shown, for openers other than a citation. */
+  async function open(source, doc, { preview = false, kicker = null, passageLabel = null } = {}) {
     view.pageToken++; // a page still loading for the previous document must not land here
     view.doc = doc;
     view.chunk = null;
     const token = ++view.openToken;
     el.root.hidden = false;
-    el.kicker.textContent = preview ? 'Document' : `Source ${source.n}`;
-    $('passage-label').textContent = preview ? 'First passage' : 'Cited passage';
+    el.kicker.textContent = kicker || (preview ? 'Document' : `Source ${source.n}`);
+    $('passage-label').textContent = passageLabel || (preview ? 'First passage' : 'Cited passage');
     el.name.textContent = doc.filename;
     el.name.title = doc.filename;
     el.passage.textContent = source.snippet;

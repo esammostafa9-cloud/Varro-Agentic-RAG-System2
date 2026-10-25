@@ -187,6 +187,21 @@ class TestModelFactory:
         assert ollama_model.model == app_env.ollama_model
         # A stalled local model must not pin a server thread forever.
         assert ollama_model.client_kwargs.get("timeout")
+        # Ollama's default window would silently cut a long prompt.
+        assert ollama_model.num_ctx == llm.OLLAMA_CONTEXT and ollama_model.format is None
+
+    def test_extraction_models_are_deterministic_json_writers(self, app_env, monkeypatch):
+        groq_model = llm.build_chat_model("groq", "extract")
+        # langchain-groq sends 0 as 1e-8, its stand-in for "no sampling".
+        assert groq_model.temperature < 1e-6 and groq_model.max_tokens == llm.EXTRACT_MAX_TOKENS
+        assert groq_model.reasoning_effort == "low"  # GPT-OSS reasons within max_tokens
+        ollama_model = llm.build_chat_model("ollama", "extract")
+        assert ollama_model.format == "json" and ollama_model.num_predict == llm.EXTRACT_MAX_TOKENS
+        # A larger configured limit is kept, and non-GPT-OSS models get no reasoning setting.
+        monkeypatch.setattr(app_env, "llm_max_tokens", 6000)
+        monkeypatch.setattr(app_env, "llm_model", "llama-3.3-70b-versatile")
+        other = llm.build_chat_model("groq", "extract")
+        assert other.max_tokens == 6000 and other.reasoning_effort is None
 
     def test_missing_groq_key_is_unavailable(self, app_env, monkeypatch):
         import pytest

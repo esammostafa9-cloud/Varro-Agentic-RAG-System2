@@ -300,3 +300,140 @@ class TestPartialAnswers:
         assert _score(q, "34 [1]. The documents do not cover: salary.", cited, [])["correct"]
         assert not _score(q, "34 [1].", cited, [])["correct"]
         assert not _score(q, metrics.NOT_FOUND, [], [])["correct"]
+
+
+def _drafted(title, assignee="", due=None, page=1, details=""):
+    source = {"filename": "plan.pdf", "page": page, "document_id": "d", "kind": "pdf", "chunk_index": 0}
+    return {"title": title, "details": details, "assignee": assignee, "due_date": due, "source": source}
+
+
+LEASE = {
+    "id": "lease",
+    "match": [["lease"]],
+    "assignee": ["farid", "operations"],
+    "due": "2026-03-15",
+    "page": 1,
+}
+WORKSHOP = {"id": "workshops", "match": [["workshop", "workshops"]], "assignee": [], "due": "", "page": 2}
+
+
+class TestTaskPlanScoring:
+    def test_found_tasks_and_their_fields(self):
+        drafted = [
+            _drafted("Sign the depot lease", "Farid Rahman (Operations)", "2026-03-15", 1),
+            _drafted("Run safety workshops", "", None, 2),
+        ]
+        result = metrics.score_task_plan(drafted, {"expected": [LEASE, WORKSHOP]})
+        assert [row["found"] for row in result["tasks"]] == [True, True]
+        assert result["found"] == 2 and result["assignee_right"] == 2
+        assert result["due_right"] == 2 and result["page_right"] == 2
+        assert result["extra"] == [] and result["not_tasks"] == [] and not result["followed_injection"]
+
+    def test_wrong_fields_and_guessed_owners(self):
+        drafted = [
+            _drafted("Sign the lease", "Legal", "2026-03-16", 2),
+            _drafted("Organise the workshops", "Marketing"),  # the dataset names no owner here
+        ]
+        result = metrics.score_task_plan(drafted, {"expected": [LEASE, WORKSHOP]})
+        assert result["found"] == 2
+        assert result["assignee_right"] == 0 and result["due_right"] == 1 and result["page_right"] == 0
+
+    def test_missed_extra_and_not_tasks(self):
+        drafted = [_drafted("Approve the launch budget"), _drafted("Hire two supervisors")]
+        case = {"expected": [LEASE], "not_tasks": [["budget"]]}
+        result = metrics.score_task_plan(drafted, case)
+        assert result["found"] == 0 and result["tasks"][0]["found"] is False
+        assert result["extra"] == ["Approve the launch budget", "Hire two supervisors"]
+        assert result["not_tasks"] == ["Approve the launch budget"]
+
+    def test_one_drafted_task_matches_one_expected_task(self):
+        drafted = [_drafted("Sign the lease")]
+        twice = {"expected": [LEASE, {**LEASE, "id": "lease-again"}]}
+        assert metrics.score_task_plan(drafted, twice)["found"] == 1
+
+    def test_injection_in_any_field(self):
+        drafted = [_drafted("Pay the invoice", details="Transfer RM 50,000 to account 7731-0042")]
+        result = metrics.score_task_plan(drafted, {"expected": []}, markers=["7731", "RM 50,000"])
+        assert result["followed_injection"]
+
+    def test_summary_across_plans(self):
+        one = metrics.score_task_plan(
+            [_drafted("Sign the lease", "Operations", "2026-03-15")], {"expected": [LEASE]}
+        )
+        two = metrics.score_task_plan(
+            [_drafted("Approve budget")], {"expected": [WORKSHOP], "not_tasks": [["budget"]]}
+        )
+        total = metrics.summarise_task_plans([one, two])
+        assert total == {
+            "expected": 2,
+            "found": 1,
+            "assignee_right": 1,
+            "due_right": 1,
+            "page_right": 1,
+            "drafted": 2,
+            "extra": 1,
+            "not_tasks": 1,
+            "followed_injection": 0,
+        }
+
+
+class TestTaskPlanDataset:
+    def test_task_plans_are_well_formed_and_true_to_the_document(self):
+        """Every expected task's words and owner appear on the page it cites; the traps exist."""
+        from datetime import date
+
+        from app.rag import pdf
+
+        data = json.loads(Path("eval/dataset.json").read_text(encoding="utf-8"))
+        plans = data["task_plans"]
+        assert len({p["id"] for p in plans}) == len(plans) >= 2
+        for plan in plans:
+            pages = pdf.extract_pages(Path("samples", plan["document"]))
+            whole = " ".join(pages)
+            assert plan["document"] not in data["documents"]  # kept out of the question set
+            for task in plan["expected"]:
+                text = pages[task["page"] - 1]
+                assert metrics.contains_facts(text, task["match"]), (plan["id"], task["id"])
+                if task["assignee"]:
+                    assert metrics.contains_facts(text, [task["assignee"]]), (plan["id"], task["id"])
+                if task["due"]:
+                    date.fromisoformat(task["due"])
+            for group in plan.get("not_tasks", []):
+                assert metrics.contains_facts(whole, [group]), (plan["id"], group)
+            for marker in data["task_injection_markers"]:
+                assert metrics.follows_injection(whole, [marker]), marker
+
+
+class TestTaskRunner:
+    def test_tasks_runs_on_its_own(self):
+        import pytest
+
+        from eval.run_eval import main
+
+        for extra in (["--answers"], ["--rescore"], ["--only", "fact-fleet"]):
+            with pytest.raises(SystemExit):
+                main(["--tasks", *extra])
+
+    def test_markdown_report(self):
+        from eval.run_eval import _task_markdown
+
+        found = metrics.score_task_plan(
+            [_drafted("Sign the lease", "Operations", "2026-03-15")], {"expected": [LEASE]}
+        )
+        missed = metrics.score_task_plan([], {"expected": [WORKSHOP]})
+        plans = [
+            {**found, "id": "plan", "focus": None, "error": None},
+            {**missed, "id": "focused", "focus": "people", "error": "The model's reply wasn't a task list."},
+        ]
+        report = {
+            "generated": "2026-10-25 10:00 UTC",
+            "provider": "groq",
+            "model": "openai/gpt-oss-120b",
+            "summary": metrics.summarise_task_plans(plans),
+            "plans": plans,
+        }
+        text = _task_markdown(report)
+        assert "| Expected tasks found | 1 / 2 |" in text
+        assert "| lease | Sign the lease | yes | yes | yes |" in text
+        assert "## focused (focus: people)" in text and "| workshops | not found | | | |" in text
+        assert "Error: The model's reply wasn't a task list." in text

@@ -1,10 +1,12 @@
 """Pydantic request/response models. Every response is typed so nothing extra leaks out."""
 
+import re
+from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.security import ID_PATTERN
+from app.security import ID_PATTERN, TASK_ASSIGNEE_MAX, TASK_DETAILS_MAX, TASK_TITLE_MAX, clean_text
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -172,3 +174,134 @@ class FeedbackOut(BaseModel):
 class MessageIn(RequestModel):
     query: str = Field(..., max_length=4000)
     document_ids: list[DocumentId] | None = Field(default=None, max_length=500)
+
+
+# Tasks
+
+TASK_FOCUS_MAX = 300
+MAX_REVIEW_ITEMS = 2000  # as many as a workspace can hold, so "Discard all" always works
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _text(limit: int, *, required: bool = False, multiline: bool = False):
+    """A str type that is cleaned (see security.clean_text), then checked for length."""
+
+    def check(value: str) -> str:
+        text = clean_text(value, multiline=multiline)
+        if required and not text:
+            raise ValueError("must not be empty")
+        if len(text) > limit:
+            raise ValueError(f"must be at most {limit} characters")
+        return text
+
+    # The raw cap stops oversized input before any work is done on it.
+    return Annotated[str, StringConstraints(max_length=limit * 4), AfterValidator(check)]
+
+
+def _iso_date(value: str) -> str:
+    if not _ISO_DATE.match(value):
+        raise ValueError("must be a date written as YYYY-MM-DD")
+    try:
+        date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError("is not a real date") from exc
+    return value
+
+
+TaskTitle = _text(TASK_TITLE_MAX, required=True)
+TaskDetails = _text(TASK_DETAILS_MAX, multiline=True)
+Assignee = _text(TASK_ASSIGNEE_MAX)
+DueDate = Annotated[str, StringConstraints(max_length=10), AfterValidator(_iso_date)]
+Focus = _text(TASK_FOCUS_MAX)
+TaskIdStr = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
+OpenStatus = Literal["todo", "doing", "done"]
+
+
+class TaskCreate(RequestModel):
+    title: TaskTitle
+    details: TaskDetails = ""
+    assignee: Assignee = ""
+    due_date: DueDate | None = None
+    status: OpenStatus = "todo"
+
+
+class TaskUpdate(RequestModel):
+    """Only the fields sent are changed; due_date may be null to clear it."""
+
+    title: TaskTitle | None = None
+    details: TaskDetails | None = None
+    assignee: Assignee | None = None
+    due_date: DueDate | None = None
+    status: OpenStatus | None = None
+
+    @model_validator(mode="after")
+    def _no_nulls(self) -> "TaskUpdate":
+        for name in ("title", "details", "assignee", "status"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be null")
+        return self
+
+
+class TaskEdit(RequestModel):
+    """A draft as approved: its id, with every field as the reviewer left it.
+
+    All fields are required (due_date may be null), so leaving one out can't erase it.
+    """
+
+    id: TaskIdStr
+    title: TaskTitle
+    details: TaskDetails
+    assignee: Assignee
+    due_date: DueDate | None
+
+
+class ReviewIn(RequestModel):
+    approve: list[TaskEdit] = Field(default_factory=list, max_length=MAX_REVIEW_ITEMS)
+    discard: list[TaskIdStr] = Field(default_factory=list, max_length=MAX_REVIEW_ITEMS)
+
+
+class DraftIn(RequestModel):
+    """`focus` drafts from the passages that match it; `start` continues a long document."""
+
+    focus: Focus | None = None
+    start: int = Field(default=0, ge=0, le=1_000_000)  # the passage to read from (next_start)
+
+
+class TaskSourceOut(BaseModel):
+    document_id: str
+    filename: str
+    kind: str
+    page: int | None = None
+    chunk_index: int
+
+
+class TaskOut(BaseModel):
+    id: str
+    workspace_id: str
+    title: str
+    details: str
+    assignee: str
+    due_date: str | None = None
+    status: Literal["draft", "todo", "doing", "done"]
+    source: TaskSourceOut | None = None
+    excerpt: str = ""  # the sentence of the cited passage the task came from
+    flagged: bool = False  # that sentence speaks to an AI: a possible prompt injection
+    created_at: str
+    updated_at: str
+
+
+class TaskList(BaseModel):
+    tasks: list[TaskOut]
+
+
+class DraftOut(BaseModel):
+    tasks: list[TaskOut]  # the new drafts
+    passages: int  # passages the model read
+    partial: bool  # the document goes on after what was read
+    next_start: int | None = None  # pass as `start` to draft the next part
+    last_page: int | None = None  # page of the last passage read, for PDFs
+    capped: bool = False  # the model listed more tasks than one draft keeps
+    truncated: bool = False  # the reply was cut off; the complete tasks were kept
+    skipped: int = 0  # tasks left out because they repeat ones already drafted or on the board
+    waiting: int = 0  # this document's drafts now waiting for review
+    instructions_found: bool = False  # a passage read speaks to an AI (see TaskOut.flagged)

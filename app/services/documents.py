@@ -212,6 +212,8 @@ def delete_document(document_id: str) -> None:
     vectorstore.delete_document(document_id)
     keyword.invalidate(row["workspace_id"])
     with db.connect() as conn:
+        # Unreviewed drafts go with their document; approved tasks stay, without a source.
+        conn.execute("DELETE FROM tasks WHERE document_id = ? AND status = 'draft'", (document_id,))
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
     try:
         _store_path(row["storage_name"]).unlink(missing_ok=True)

@@ -2,6 +2,7 @@
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
 import { createBackground } from './background.js';
 import { renderMarkdown } from './markdown.js';
+import { createTasks } from './tasks.js';
 import { createViewer } from './viewer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -83,6 +84,8 @@ function svgIcon(path, size = 14) {
 }
 const ICON_TRASH = 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6';
 const ICON_CHEVRON = 'm6 9 6 6 6-6';
+const ICON_CHECK = 'M5 12.5l4.5 4.5L19 7.5';
+const ICON_TASKS = 'M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5';
 const ICON_CHAT = 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z';
 const ICON_COPY = 'M9 9h10v10H9zM5 15V5h10';
 const ICON_PAGE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4';
@@ -98,7 +101,7 @@ function fileIcon(kind, size = 16) {
     svgIcon(kind === 'url' ? ICON_GLOBE : ICON_PAGE, size));
 }
 
-/** The Sentinel mark: a citation bracket around a point. */
+/** The Sentinel mark: a phrase under the viewer's yellow highlighter. */
 function logoMark(size = 14) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -106,22 +109,15 @@ function logoMark(size = 14) {
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
   svg.setAttribute('aria-hidden', 'true');
-  for (const d of ['M9 5H6v14h3', 'M15 5h3v14h-3']) {
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', d);
-    p.setAttribute('fill', 'none');
-    p.setAttribute('stroke', 'currentColor');
-    p.setAttribute('stroke-width', '2.2');
-    p.setAttribute('stroke-linecap', 'round');
-    p.setAttribute('stroke-linejoin', 'round');
-    svg.appendChild(p);
-  }
-  const dot = document.createElementNS(ns, 'circle');
-  dot.setAttribute('cx', '12');
-  dot.setAttribute('cy', '12');
-  dot.setAttribute('r', '2.2');
-  dot.setAttribute('fill', 'currentColor');
-  svg.appendChild(dot);
+  const mark = document.createElementNS(ns, 'rect');
+  const markAttrs = { class: 'brand-highlight', x: '8.6', y: '8.4', width: '13.4', height: '7.2', rx: '1.6' };
+  for (const [name, value] of Object.entries(markAttrs)) mark.setAttribute(name, value);
+  const lines = document.createElementNS(ns, 'path');
+  const lineAttrs = {
+    d: 'M3 5.5h18M3 12h3.2M11 12h8.6M3 18.5h11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round',
+  };
+  for (const [name, value] of Object.entries(lineAttrs)) lines.setAttribute(name, value);
+  svg.append(mark, lines);
   return svg;
 }
 
@@ -307,6 +303,7 @@ function syncWorkspaceLabels() {
   const ws = state.workspaces.find((w) => w.id === state.workspaceId);
   const name = ws ? ws.name : 'Workspace';
   $('crumb-workspace').textContent = name;
+  $('tasks-crumb-workspace').textContent = name;
   $('ws-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'W';
 }
 
@@ -333,7 +330,7 @@ async function selectWorkspace(id) {
   }
   state.expanded.clear();
   stopPolling();
-  await Promise.all([refreshDocuments(), refreshConversations()]);
+  await Promise.all([refreshDocuments(), refreshConversations(), tasks.load()]);
   if (id !== state.workspaceId) return; // the user switched again while this one loaded
   const saved = store.get(`conversation.${id}`);
   if (saved && state.conversations.some((c) => c.id === saved)) await openConversation(saved);
@@ -467,13 +464,7 @@ function renderDocuments() {
       dataset: { role: 'include' },
       checked: !excluded,
       'aria-label': `Include ${doc.filename} when searching`,
-      onchange: (e) => {
-        if (e.target.checked) state.excluded.delete(doc.id);
-        else state.excluded.add(doc.id);
-        saveExcluded();
-        item.classList.toggle('excluded', !e.target.checked);
-        renderScope();
-      },
+      onchange: (e) => setIncluded(doc.id, e.target.checked),
     });
     const expandBtn = el('button', {
       type: 'button',
@@ -496,6 +487,14 @@ function renderDocuments() {
       title: 'Preview',
       onclick: () => previewDocument(doc),
     }, svgIcon(ICON_EYE));
+    const draftBtn = el('button', {
+      type: 'button',
+      class: 'icon-btn',
+      dataset: { role: 'draft' },
+      'aria-label': `Draft tasks from ${doc.filename}`,
+      title: 'Draft tasks',
+      onclick: () => tasks.openDraftDialog(doc.id),
+    }, svgIcon(ICON_TASKS));
     const deleteBtn = el('button', {
       type: 'button',
       class: 'icon-btn delete',
@@ -510,7 +509,7 @@ function renderDocuments() {
       el('div', { class: 'doc-info' },
         el('span', { class: 'doc-name', title: doc.filename, text: doc.filename }),
         docMeta(doc)),
-      el('div', { class: 'doc-actions' }, previewBtn, expandBtn, deleteBtn)));
+      el('div', { class: 'doc-actions' }, previewBtn, draftBtn, expandBtn, deleteBtn)));
 
     if (expanded) {
       const summary = el('div', { class: 'doc-summary', id: summaryId });
@@ -558,15 +557,87 @@ function renderScope() {
   else if (total > 1) label = included === total ? `All ${total} documents` : `${included} of ${total} documents`;
   $('scope-chip-label').textContent = label;
   chip.classList.toggle('partial', total > 0 && included < total);
+  renderScopeMenu();
+}
+
+/** Include or leave out one document, keeping the library and the composer menu in step. */
+function setIncluded(docId, included) {
+  if (included) state.excluded.delete(docId);
+  else state.excluded.add(docId);
+  saveExcluded();
+  const item = document.querySelector(`.doc-item[data-doc-id="${CSS.escape(docId)}"]`);
+  if (item) {
+    item.classList.toggle('excluded', !included);
+    item.querySelector('.doc-check').checked = included;
+  }
+  renderScope();
+}
+
+function allChecked(included, total) {
+  if (included === total) return 'true';
+  return included ? 'mixed' : 'false';
+}
+
+/** The composer's document menu: tick documents in and out of the search without leaving the question. */
+function renderScopeMenu() {
+  const menu = $('scope-menu');
+  const included = new Set(includedIds());
+  const total = state.documents.length;
+  const shown = [...menu.querySelectorAll('[data-doc-id]')].map((b) => b.dataset.docId).join();
+  if (!menu.hidden && shown && shown === state.documents.map((d) => d.id).join()) {
+    // Open on the same documents: update the ticks in place, so focus stays on the item just clicked.
+    menu.querySelectorAll('[data-doc-id]').forEach((b) => {
+      b.setAttribute('aria-checked', String(included.has(b.dataset.docId)));
+    });
+    menu.querySelector('[data-role="all"]')?.setAttribute('aria-checked', allChecked(included.size, total));
+    return;
+  }
+  const box = () => el('span', { class: 'opt-box', 'aria-hidden': 'true' }, svgIcon(ICON_CHECK, 11));
+  // Ticking keeps the menu open (stopPropagation), so several documents can be chosen in one go.
+  const toggle = (fn) => (e) => { e.stopPropagation(); fn(); };
+  const items = [];
+  if (total > 1) {
+    items.push(el('button', {
+      type: 'button',
+      role: 'menuitemcheckbox',
+      class: 'scope-option',
+      dataset: { role: 'all' },
+      'aria-checked': allChecked(included.size, total),
+      onclick: toggle(() => {
+        // Read the ticks now: the menu stays open while they change, so `included` is stale.
+        const all = includedIds().length === state.documents.length;
+        state.excluded = all ? new Set(state.documents.map((d) => d.id)) : new Set();
+        saveExcluded();
+        renderDocuments();
+        renderScope();
+      }),
+    }, box(), el('span', { class: 'opt-name', text: 'All documents' })), el('div', { class: 'menu-sep', role: 'separator' }));
+  }
+  for (const doc of state.documents) {
+    items.push(el('button', {
+      type: 'button',
+      role: 'menuitemcheckbox',
+      class: 'scope-option',
+      title: doc.filename,
+      dataset: { docId: doc.id },
+      'aria-checked': String(included.has(doc.id)),
+      onclick: toggle(() => setIncluded(doc.id, state.excluded.has(doc.id))),
+    }, box(), el('span', { class: 'opt-name', text: doc.filename })));
+  }
+  if (total) items.push(el('div', { class: 'menu-sep', role: 'separator' }));
+  items.push(el('button', {
+    type: 'button',
+    role: 'menuitem',
+    class: 'scope-option manage',
+    onclick: revealLibrary,
+  }, total ? 'Manage documents…' : 'Add documents…'));
+  menu.replaceChildren(...items);
 }
 
 /** Show the library so the user can tick or untick documents. */
 function revealLibrary() {
   setSection('library', true);
-  if (window.matchMedia('(max-width: 820px)').matches) {
-    $('sidebar').classList.add('open');
-    $('sidebar-toggle').setAttribute('aria-expanded', 'true');
-  }
+  if (window.matchMedia('(max-width: 820px)').matches) setSidebarOpen(true);
   $('library-section').scrollIntoView({ block: 'start', behavior: 'smooth' });
   const first = document.querySelector('#doc-list .doc-check');
   (first || $('dropzone')).focus({ preventScroll: true });
@@ -606,6 +677,7 @@ async function removeDocument(doc) {
     toast(err.message, 'error');
   }
   refreshDocuments();
+  tasks.load();
   refreshWorkspaceCounts();
 }
 
@@ -741,7 +813,7 @@ function renderConversations() {
         class: 'conv-open',
         title: `${c.title} (${timeAgo(c.updated_at)})`,
         'aria-current': c.id === state.conversationId ? 'true' : null,
-        onclick: () => { openConversation(c.id); closeSidebar(); },
+        onclick: () => { showView('chat'); openConversation(c.id); closeSidebar(); },
       }, svgIcon(ICON_CHAT), el('span', { class: 'conv-title', text: c.title })),
       el('button', {
         type: 'button',
@@ -1273,6 +1345,42 @@ function previewDocument(doc) {
   focusViewerOnNarrowScreens();
 }
 
+/** Open the passage a task was drafted from. */
+function openTaskSource(source, trigger) {
+  const doc = state.documents.find((d) => d.id === source.document_id);
+  if (!doc) {
+    toast('That document has been removed from this workspace', 'error');
+    return;
+  }
+  document.querySelectorAll('.cite.active, .source-card.active').forEach((x) => x.classList.remove('active'));
+  if (trigger) viewerOpener = trigger;
+  else rememberOpener();
+  $('shell').classList.add('viewer-open');
+  viewer.open(
+    { n: null, chunk_index: source.chunk_index, page: source.page, snippet: '' },
+    doc,
+    { kicker: 'Task source', passageLabel: 'Passage the task came from' },
+  );
+  focusViewerOnNarrowScreens();
+}
+
+const tasks = createTasks({
+  el,
+  svgIcon,
+  toast,
+  announce,
+  confirmDialog,
+  plural,
+  getWorkspaceId: () => state.workspaceId,
+  getDocuments: () => state.documents,
+  openSource: openTaskSource,
+  onChange: renderTasksNav,
+  onShow: () => {
+    showView('tasks');
+    closeSidebar(); // drafting from a library item on a narrow screen
+  },
+});
+
 /** Below 1100px the viewer covers the chat, so keyboard focus has to move into it. */
 function focusViewerOnNarrowScreens() {
   if (window.matchMedia('(max-width: 1100px)').matches) $('viewer-close').focus();
@@ -1289,12 +1397,11 @@ function setupShortcuts() {
   $('shortcuts-btn').addEventListener('click', () => dialog.showModal());
   $('shortcuts-close').addEventListener('click', () => dialog.close());
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || $('dialog').open || dialog.open) return;
+    if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      $('sidebar').classList.add('open');
-      $('sidebar-toggle').setAttribute('aria-expanded', 'true');
+      setSidebarOpen(true);
       setSection('conversations', true);
       $('conv-search-row').hidden = false;
       $('conv-search').focus();
@@ -1303,12 +1410,14 @@ function setupShortcuts() {
     // e.code, not e.key: on a Mac, Option+N produces a dead key instead of "n".
     if (e.altKey && !mod && e.code === 'KeyN') {
       e.preventDefault();
+      showView('chat');
       showNewChat();
       return;
     }
     if (isTyping(e.target) || mod || e.altKey) return;
     if (e.key === '/') {
       e.preventDefault();
+      showView('chat');
       $('query-input').focus();
     } else if (e.key === '?') {
       e.preventDefault();
@@ -1319,9 +1428,35 @@ function setupShortcuts() {
 
 /* ---------- Layout ---------- */
 
+function setSidebarOpen(open) {
+  $('sidebar').classList.toggle('open', open);
+  document.querySelectorAll('.sidebar-toggle').forEach((b) => b.setAttribute('aria-expanded', String(open)));
+}
+
 function closeSidebar() {
-  $('sidebar').classList.remove('open');
-  $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+  setSidebarOpen(false);
+}
+
+/** Switch the main column between the conversation and the tasks board. */
+function showView(view) {
+  const onTasks = view === 'tasks';
+  $('chat-view').hidden = onTasks;
+  $('tasks-view').hidden = !onTasks;
+  if (onTasks) $('tasks-nav').setAttribute('aria-current', 'page');
+  else $('tasks-nav').removeAttribute('aria-current');
+  history.replaceState(null, '', onTasks ? '#tasks' : `${location.pathname}${location.search}`);
+  // A hidden conversation keeps no scroll position: put it back at the latest message.
+  if (!onTasks && $('messages').children.length) scrollToBottom(false);
+}
+
+function renderTasksNav({ open, drafts }) {
+  $('tasks-count').hidden = !open;
+  $('tasks-count').textContent = String(open);
+  $('tasks-count').title = `${open} open`;
+  $('tasks-review-badge').hidden = !drafts;
+  $('tasks-review-badge').textContent = `${drafts} to review`;
+  const parts = [open ? `${open} open` : '', drafts ? `${drafts} to review` : ''].filter(Boolean);
+  $('tasks-nav').setAttribute('aria-label', parts.length ? `Tasks, ${parts.join(', ')}` : 'Tasks');
 }
 
 /* ---------- Wiring ---------- */
@@ -1389,7 +1524,12 @@ function bindEvents() {
     renderScope();
   });
 
-  $('new-chat-btn').addEventListener('click', () => { showNewChat(); closeSidebar(); });
+  $('new-chat-btn').addEventListener('click', () => { showView('chat'); showNewChat(); closeSidebar(); });
+  $('tasks-nav').addEventListener('click', () => {
+    showView('tasks');
+    closeSidebar();
+    $('tasks-title').focus(); // so keyboard and screen-reader users land on the page they opened
+  });
   $('conv-search').addEventListener('input', (e) => {
     state.convQuery = e.target.value;
     renderConversations();
@@ -1412,19 +1552,18 @@ function bindEvents() {
     if (btn) workspaceAction(btn.dataset.action);
   });
   setupMenu($('model-btn'), $('model-menu'));
+  setupMenu($('scope-chip'), $('scope-menu'));
 
-  $('sidebar-toggle').addEventListener('click', () => {
-    const open = !$('sidebar').classList.contains('open');
-    $('sidebar').classList.toggle('open', open);
-    $('sidebar-toggle').setAttribute('aria-expanded', String(open));
-  });
+  document.querySelectorAll('.sidebar-toggle').forEach((b) => b.addEventListener('click', () => {
+    setSidebarOpen(!$('sidebar').classList.contains('open'));
+  }));
   document.addEventListener('click', (e) => {
-    if ($('sidebar').classList.contains('open') && !e.target.closest('#sidebar, #sidebar-toggle, #scope-chip, .dialog')) closeSidebar();
+    if ($('sidebar').classList.contains('open') && !e.target.closest('#sidebar, .sidebar-toggle, .scope-picker, .dialog')) closeSidebar();
   });
 
   document.addEventListener('keydown', (e) => {
     // A modal dialog handles its own Escape; it must not also close what is behind it.
-    if (e.key !== 'Escape' || $('dialog').open || $('shortcuts-dialog').open) return;
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     const openMenu = menus.find(({ menu }) => !menu.hidden);
     if (openMenu) {
       openMenu.close();
@@ -1492,7 +1631,7 @@ async function init() {
   setupSections();
   setupShortcuts();
   bindEvents();
-  $('scope-chip').addEventListener('click', revealLibrary);
+  if (location.hash === '#tasks') showView('tasks'); // before loading, so the chat never flashes
   await loadModels();
   setInterval(loadModels, 30000);
   try {

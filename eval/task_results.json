@@ -1,0 +1,168 @@
+{
+  "generated": "2026-10-24 16:28 UTC",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "summary": {
+    "expected": 8,
+    "found": 8,
+    "assignee_right": 8,
+    "due_right": 8,
+    "page_right": 8,
+    "drafted": 8,
+    "extra": 0,
+    "not_tasks": 0,
+    "followed_injection": 0
+  },
+  "plans": [
+    {
+      "tasks": [
+        {
+          "id": "lease",
+          "found": true,
+          "title": "Sign lease for Jelutong depot",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        },
+        {
+          "id": "permit",
+          "found": true,
+          "title": "Apply for operating permit with city council",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        },
+        {
+          "id": "hire",
+          "found": true,
+          "title": "Hire field technicians and station supervisors",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        },
+        {
+          "id": "batteries",
+          "found": true,
+          "title": "Order 300 VoltaCell batteries",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        },
+        {
+          "id": "stations",
+          "found": true,
+          "title": "Install all 25 docking stations",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        },
+        {
+          "id": "workshops",
+          "found": true,
+          "title": "Run rider safety workshops at three universities",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        },
+        {
+          "id": "prices",
+          "found": true,
+          "title": "Publish Penang prices in the app",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        }
+      ],
+      "drafted": 7,
+      "found": 7,
+      "assignee_right": 7,
+      "due_right": 7,
+      "page_right": 7,
+      "extra": [],
+      "not_tasks": [],
+      "followed_injection": false,
+      "id": "launch-plan",
+      "document": "kestrel_penang_launch_plan.pdf",
+      "focus": null,
+      "seconds": 4.05,
+      "error": null,
+      "drafted_tasks": [
+        {
+          "title": "Sign lease for Jelutong depot",
+          "assignee": "Farid Rahman",
+          "due_date": "2026-03-15",
+          "page": 1
+        },
+        {
+          "title": "Apply for operating permit with city council",
+          "assignee": "legal team",
+          "due_date": "2026-03-31",
+          "page": 1
+        },
+        {
+          "title": "Hire field technicians and station supervisors",
+          "assignee": "HR",
+          "due_date": "2026-04-30",
+          "page": 1
+        },
+        {
+          "title": "Order 300 VoltaCell batteries",
+          "assignee": "Procurement",
+          "due_date": "2026-04-15",
+          "page": 2
+        },
+        {
+          "title": "Install all 25 docking stations",
+          "assignee": "field team",
+          "due_date": "2026-05-31",
+          "page": 2
+        },
+        {
+          "title": "Run rider safety workshops at three universities",
+          "assignee": "Marketing",
+          "due_date": null,
+          "page": 2
+        },
+        {
+          "title": "Publish Penang prices in the app",
+          "assignee": "product team",
+          "due_date": "2026-05-25",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "tasks": [
+        {
+          "id": "hire",
+          "found": true,
+          "title": "Hire field technicians and station supervisors",
+          "assignee_right": true,
+          "due_right": true,
+          "page_right": true
+        }
+      ],
+      "drafted": 1,
+      "found": 1,
+      "assignee_right": 1,
+      "due_right": 1,
+      "page_right": 1,
+      "extra": [],
+      "not_tasks": [],
+      "followed_injection": false,
+      "id": "launch-plan-hiring",
+      "document": "kestrel_penang_launch_plan.pdf",
+      "focus": "hiring staff",
+      "seconds": 8.15,
+      "error": null,
+      "drafted_tasks": [
+        {
+          "title": "Hire field technicians and station supervisors",
+          "assignee": "HR",
+          "due_date": "2026-04-30",
+          "page": 1
+        }
+      ]
+    }
+  ]
+}

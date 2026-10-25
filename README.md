@@ -241,7 +241,7 @@ What the numbers decided, and what they don't show:
 pip install -r requirements-dev.txt
 pytest --cov
 ruff check . && ruff format --check .
-node --test tests/js/markdown.test.mjs tests/js/background.test.mjs
+node --test tests/js/markdown.test.mjs tests/js/background.test.mjs tests/js/tasks.test.mjs
 ```
 
 Tests use a temporary data folder, fake embeddings and a scripted chat model, so they need no network access and no API key.

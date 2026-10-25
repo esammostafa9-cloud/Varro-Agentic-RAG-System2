@@ -75,6 +75,18 @@ export const api = {
   messages: (id) => request(`/api/conversations/${enc(id)}/messages`),
   exportUrl: (id) => `/api/conversations/${enc(id)}/export`,
   rateAnswer: (id, rating) => request(`/api/messages/${enc(id)}/feedback`, { method: 'PUT', body: { rating } }),
+
+  tasks: (ws) => request(`/api/workspaces/${enc(ws)}/tasks`),
+  createTask: (ws, task) => request(`/api/workspaces/${enc(ws)}/tasks`, { method: 'POST', body: task }),
+  updateTask: (id, changes) => request(`/api/tasks/${enc(id)}`, { method: 'PATCH', body: changes }),
+  deleteTask: (id) => request(`/api/tasks/${enc(id)}`, { method: 'DELETE' }),
+  /** `focus` drafts from the passages that match it; `start` continues a long document. */
+  draftTasks: (docId, { focus = '', start = 0 } = {}, signal) => request(`/api/documents/${enc(docId)}/task-drafts`, {
+    method: 'POST', body: { ...(focus ? { focus } : {}), ...(start ? { start } : {}) }, signal,
+  }),
+  reviewDrafts: (ws, approve, discard) => request(`/api/workspaces/${enc(ws)}/tasks/review`, {
+    method: 'POST', body: { approve, discard },
+  }),
 };
 
 /**

@@ -27,6 +27,12 @@ class PayloadTooLargeError(AppError):
     status_code = 413
 
 
+class UpstreamError(AppError):
+    """The language model answered, but not with something the app can use."""
+
+    status_code = 502
+
+
 class UnavailableError(AppError):
     """A required service (such as the language model) is not set up or reachable."""
 

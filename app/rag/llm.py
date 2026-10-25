@@ -6,6 +6,7 @@ the choice is stored in the app database.
 
 import time
 from functools import lru_cache
+from typing import Literal
 
 import httpx
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -15,6 +16,7 @@ from app.config import LLMProvider, settings
 from app.errors import UnavailableError
 
 PROVIDERS: tuple[LLMProvider, ...] = ("groq", "ollama")
+Purpose = Literal["chat", "extract"]
 _SETTING_KEY = "llm_provider"
 _OLLAMA_CACHE_SECONDS = 5.0
 _ollama_cache: dict[str, tuple[float, bool, str]] = {}
@@ -84,19 +86,41 @@ def ensure_available(provider: str | None = None) -> LLMProvider:
     return chosen  # type: ignore[return-value]
 
 
-def build_chat_model(provider: str) -> BaseChatModel:
+# Drafting tasks extracts JSON. It needs room for 20 tasks, and GPT-OSS counts its reasoning
+# against the same limit; low effort keeps the reply inside it and under Groq's free 8K tokens
+# a minute. A configured LLM_MAX_TOKENS larger than this is kept.
+EXTRACT_MAX_TOKENS = 3072
+# Ollama's default context window is smaller than a prompt with 12 passages and silently cuts
+# the start of a longer one off.
+OLLAMA_CONTEXT = 8192
+
+
+def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
+    """A chat model for `provider`.
+
+    "chat" answers questions. "extract" returns JSON: deterministic, with room for the reply,
+    brief reasoning on GPT-OSS and JSON mode on Ollama.
+    """
+    extract = purpose == "extract"
+    temperature = 0.0 if extract else settings.llm_temperature
+    limit = max(EXTRACT_MAX_TOKENS, settings.llm_max_tokens) if extract else settings.llm_max_tokens
     if provider == "groq":
         from langchain_groq import ChatGroq
 
         if not settings.groq_configured:
             raise UnavailableError("GROQ_API_KEY is not set")
+        # Only the GPT-OSS models take a reasoning effort; others would reject the request.
+        reasoning = (
+            {"reasoning_effort": "low"} if extract and settings.llm_model.startswith("openai/gpt-oss") else {}
+        )
         return ChatGroq(
             api_key=settings.groq_api_key,
             model=settings.llm_model,
-            temperature=settings.llm_temperature,
-            max_tokens=settings.llm_max_tokens,
+            temperature=temperature,
+            max_tokens=limit,
             timeout=60,
             max_retries=2,
+            **reasoning,
         )
     if provider == "ollama":
         from langchain_ollama import ChatOllama
@@ -104,8 +128,10 @@ def build_chat_model(provider: str) -> BaseChatModel:
         return ChatOllama(
             model=settings.ollama_model,
             base_url=settings.ollama_base_url,
-            temperature=settings.llm_temperature,
-            num_predict=settings.llm_max_tokens,
+            temperature=temperature,
+            num_predict=limit,
+            num_ctx=OLLAMA_CONTEXT,
+            format="json" if extract else None,
             # Per-read timeout. Without one a stalled model pins a server thread forever,
             # and Stop can't free it. Generous enough for a cold model load.
             client_kwargs={"timeout": 180},
@@ -113,11 +139,11 @@ def build_chat_model(provider: str) -> BaseChatModel:
     raise UnavailableError(f"Unknown provider: {provider}")
 
 
-@lru_cache(maxsize=len(PROVIDERS))
-def _cached_model(provider: str) -> BaseChatModel:
-    return build_chat_model(provider)
+@lru_cache(maxsize=2 * len(PROVIDERS))
+def _cached_model(provider: str, purpose: Purpose) -> BaseChatModel:
+    return build_chat_model(provider, purpose)
 
 
-def get_chat_model(provider: str | None = None) -> BaseChatModel:
+def get_chat_model(provider: str | None = None, *, purpose: Purpose = "chat") -> BaseChatModel:
     """The chat model for `provider` (or the active one). Raises UnavailableError if not set up."""
-    return _cached_model(ensure_available(provider))
+    return _cached_model(ensure_available(provider), purpose)
