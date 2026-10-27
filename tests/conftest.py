@@ -190,10 +190,18 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
     monkeypatch.setattr(
         llm, "ollama_status", lambda: (False, "Ollama isn't running at http://localhost:11434")
     )
+    from app import crypto
+    from app.services import preferences
+
+    crypto.reset()  # a new data folder gets its own key file
+    llm.forget_models()
     limiter_mod.limiter.enabled = False
     yield settings
     limiter_mod.limiter.enabled = True
     vectorstore.reset()
+    preferences.restore_defaults_in_memory()  # runtime settings changed by a test must not leak
+    llm.forget_models()
+    crypto.reset()
 
 
 @pytest.fixture

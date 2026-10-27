@@ -37,12 +37,20 @@ class HealthOut(BaseModel):
     max_upload_mb: int
 
 
+ProviderId = Literal["groq", "openai", "ollama"]
+
+
 class ProviderOut(BaseModel):
     id: str
     label: str
     model: str
     available: bool
     reason: str
+    # Never the key itself: whether there is one, where it came from, and its last characters.
+    has_key: bool = False
+    key_source: Literal["saved", "environment"] | None = None
+    key_hint: str | None = None
+    base_url: str | None = None  # None for Groq, whose address is fixed
 
 
 class ModelsOut(BaseModel):
@@ -51,7 +59,60 @@ class ModelsOut(BaseModel):
 
 
 class SetProviderIn(RequestModel):
-    provider: Literal["groq", "ollama"]
+    provider: ProviderId
+
+
+ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class ProviderIn(RequestModel):
+    """Fields left out keep their current value. The key is write-only."""
+
+    api_key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=500)] | None = (
+        None
+    )
+    model: ModelName | None = None
+    base_url: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=300)] | None
+    ) = None
+    activate: bool = False
+
+
+class ProviderModelsOut(BaseModel):
+    models: list[str]
+
+
+class RuntimeSettingsOut(BaseModel):
+    retrieval_mode: str
+    retrieval_k: int
+    rerank: bool
+    query_planning: bool
+    research: bool
+    history_turns: int
+    llm_temperature: float
+    auto_summaries: bool
+
+
+class IngestionSettingsOut(BaseModel):
+    embedding_model: str
+    chunk_size: int
+    chunk_overlap: int
+    max_upload_mb: int
+    ocr_available: bool
+    max_ocr_pages: int
+
+
+class SettingsOut(BaseModel):
+    """How the server is configured, for the settings page. Never carries a secret: the API key
+    and the password are reported only as present or not."""
+
+    version: str
+    environment: str
+    password_protected: bool
+    rerank_model: str
+    runtime: RuntimeSettingsOut  # changeable from the settings page
+    defaults: RuntimeSettingsOut  # what the environment sets, for "Reset to defaults"
+    ingestion: IngestionSettingsOut
 
 
 # Workspaces
@@ -93,6 +154,27 @@ class DocumentOut(BaseModel):
 
 class DocumentList(BaseModel):
     documents: list[DocumentOut]
+
+
+class CitedPassageOut(BaseModel):
+    chunk_index: int
+    page: int | None
+    count: int
+    snippet: str
+
+
+class DocumentUsageOut(BaseModel):
+    document_id: str
+    citations: int  # cited passages across all saved answers
+    answers: int  # answers that cite the document at least once
+    last_cited_at: str | None
+    open_tasks: int
+    drafts: int
+    top_passages: list[CitedPassageOut]
+
+
+class DocumentUsageList(BaseModel):
+    documents: list[DocumentUsageOut]
 
 
 class UrlIn(RequestModel):
@@ -171,9 +253,30 @@ class FeedbackOut(BaseModel):
     rating: Literal["up", "down"] | None
 
 
+AnswerStyle = Literal["concise", "balanced", "detailed"]
+AnswerLanguage = Literal[
+    "auto",
+    "English",
+    "Arabic",
+    "Chinese",
+    "French",
+    "German",
+    "Hindi",
+    "Indonesian",
+    "Japanese",
+    "Malay",
+    "Portuguese",
+    "Spanish",
+    "Turkish",
+]
+
+
 class MessageIn(RequestModel):
     query: str = Field(..., max_length=4000)
     document_ids: list[DocumentId] | None = Field(default=None, max_length=500)
+    # Chosen from fixed lists, never free text: both reach the model's instructions.
+    style: AnswerStyle = "balanced"
+    language: AnswerLanguage = "auto"
 
 
 # Tasks

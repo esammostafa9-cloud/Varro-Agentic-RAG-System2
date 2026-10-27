@@ -52,8 +52,15 @@ const enc = encodeURIComponent;
 
 export const api = {
   health: () => request('/api/health'),
+  settings: () => request('/api/settings'),
+  patchSettings: (changes) => request('/api/settings', { method: 'PATCH', body: changes }),
+  resetSettings: () => request('/api/settings/reset', { method: 'POST' }),
   models: () => request('/api/models'),
   setModel: (provider) => request('/api/models/active', { method: 'PUT', body: { provider } }),
+  /** Tests the key, model or address with the provider before saving; the key never comes back. */
+  saveProvider: (id, body) => request(`/api/providers/${enc(id)}`, { method: 'PUT', body }),
+  forgetProviderKey: (id) => request(`/api/providers/${enc(id)}/key`, { method: 'DELETE' }),
+  providerModels: (id) => request(`/api/providers/${enc(id)}/models`),
 
   workspaces: () => request('/api/workspaces'),
   createWorkspace: (name) => request('/api/workspaces', { method: 'POST', body: { name } }),
@@ -61,6 +68,7 @@ export const api = {
   deleteWorkspace: (id) => request(`/api/workspaces/${enc(id)}`, { method: 'DELETE' }),
 
   documents: (ws) => request(`/api/workspaces/${enc(ws)}/documents`),
+  documentUsage: (ws) => request(`/api/workspaces/${enc(ws)}/document-usage`),
   addUrl: (ws, url) => request(`/api/workspaces/${enc(ws)}/documents/url`, { method: 'POST', body: { url } }),
   deleteDocument: (id) => request(`/api/documents/${enc(id)}`, { method: 'DELETE' }),
   regenerateSummary: (id) => request(`/api/documents/${enc(id)}/summary`, { method: 'POST' }),

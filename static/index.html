@@ -55,6 +55,11 @@
         <span class="nav-count" id="tasks-count" hidden></span>
       </span>
     </button>
+    <button class="new-chat-btn page-nav" type="button" id="documents-nav">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l4 4v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM16 3v4h4M3 7v12a2 2 0 0 0 2 2h9"/></svg>
+      Documents
+      <span class="nav-badges"><span class="nav-count" id="documents-count" hidden></span></span>
+    </button>
 
     <div class="sidebar-scroll">
       <section class="side-section" id="library-section">
@@ -106,7 +111,6 @@
           <label class="sr-only" for="conv-search">Search conversations</label>
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="search" id="conv-search" class="input" placeholder="Search conversations" autocomplete="off">
-          <kbd class="kbd">Ctrl K</kbd>
         </div>
         <ul class="conv-list section-body" id="conv-list"></ul>
       </section>
@@ -118,15 +122,11 @@
         Stored locally
       </span>
       <span class="foot-actions">
-      <button class="icon-btn small" id="shortcuts-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      <button class="icon-btn small" id="settings-btn" type="button" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
       </button>
       <button class="icon-btn small" id="motion-btn" type="button" aria-pressed="true" aria-label="Background animation">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="5" r="1.2"/><circle cx="19" cy="19" r="1.2"/><circle class="motion-lit" cx="12" cy="5" r="2.2"/><circle class="motion-lit" cx="12" cy="19" r="2.2"/><path class="motion-off" d="M3 3l18 18"/></svg>
-      </button>
-      <button class="icon-btn small" id="theme-btn" type="button" aria-label="Switch to dark theme">
-        <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
-        <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
       </span>
     </div>
@@ -153,6 +153,7 @@
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>
           Export
         </button>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
       </div>
     </header>
 
@@ -257,6 +258,7 @@
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           New task
         </button>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
       </div>
     </header>
     <div class="tasks-scroll" id="tasks-scroll">
@@ -275,6 +277,198 @@
       <section class="draft-progress" id="draft-progress" aria-labelledby="draft-progress-title" hidden></section>
       <section class="drafts" id="drafts" aria-labelledby="drafts-title" hidden></section>
       <div class="board" id="task-board" hidden></div>
+    </div>
+  </section>
+
+  <!-- ===================== Documents ===================== -->
+  <section class="page-view" id="documents-view" aria-labelledby="documents-title" hidden>
+    <header class="chat-head">
+      <button class="icon-btn only-narrow sidebar-toggle" id="documents-sidebar-toggle" type="button" aria-label="Show library and conversations" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="crumbs" aria-label="Location">
+        <span class="crumb" id="documents-crumb-workspace">Workspace</span>
+        <svg class="crumb-sep" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        <h1 class="chat-title" id="documents-title" tabindex="-1">Documents</h1>
+      </nav>
+      <div class="chat-actions">
+        <label class="btn" for="file-input">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+          Add files
+        </label>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      </div>
+    </header>
+    <div class="page-scroll">
+      <div class="page-body">
+        <div class="lib-toolbar" id="lib-toolbar" hidden>
+          <p class="lib-overview" id="lib-summary"></p>
+          <div class="lib-search">
+            <label class="sr-only" for="lib-search">Filter documents by name</label>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="lib-search" class="input" placeholder="Filter by name" autocomplete="off">
+          </div>
+          <label class="sr-only" for="lib-sort">Sort documents</label>
+          <select class="input lib-sort-select" id="lib-sort">
+            <option value="" disabled hidden>Custom order</option>
+            <option value="added-desc">Newest first</option>
+            <option value="added-asc">Oldest first</option>
+            <option value="name-asc">Name, A to Z</option>
+            <option value="cited-desc">Most cited</option>
+            <option value="tasks-desc">Most tasks</option>
+            <option value="passages-desc">Most passages</option>
+          </select>
+        </div>
+        <div class="tasks-empty" id="lib-empty" hidden>
+          <h2 class="welcome-title">No documents yet</h2>
+          <p class="welcome-body">Add PDFs, Word files, notes or web pages. Each one is split into passages that answers can cite.</p>
+          <div class="tasks-empty-actions"><label class="btn btn-primary" for="file-input">Add files</label></div>
+        </div>
+        <table class="lib-table" id="lib-table" hidden>
+          <caption class="sr-only">Documents in this workspace. Choose a name to show its details.</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="lib-check"><span class="sr-only">Include when searching</span></th>
+              <th scope="col" data-sort="name" class="lib-name-col" aria-sort="none"><button type="button" class="lib-sort">Name<svg class="lib-sort-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="up" d="m7 10 5-5 5 5"/><path class="down" d="m7 14 5 5 5-5"/></svg></button></th>
+              <th scope="col" data-sort="passages" class="num col-wide" aria-sort="none"><button type="button" class="lib-sort">Passages<svg class="lib-sort-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="up" d="m7 10 5-5 5 5"/><path class="down" d="m7 14 5 5 5-5"/></svg></button></th>
+              <th scope="col" data-sort="cited" class="num" aria-sort="none"><button type="button" class="lib-sort">Cited<svg class="lib-sort-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="up" d="m7 10 5-5 5 5"/><path class="down" d="m7 14 5 5 5-5"/></svg></button></th>
+              <th scope="col" data-sort="tasks" class="num" aria-sort="none"><button type="button" class="lib-sort">Tasks<svg class="lib-sort-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="up" d="m7 10 5-5 5 5"/><path class="down" d="m7 14 5 5 5-5"/></svg></button></th>
+              <th scope="col" data-sort="added" class="col-wide" aria-sort="none"><button type="button" class="lib-sort">Added<svg class="lib-sort-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="up" d="m7 10 5-5 5 5"/><path class="down" d="m7 14 5 5 5-5"/></svg></button></th>
+              <th scope="col" class="lib-actions"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="lib-rows"></tbody>
+        </table>
+        <p class="lib-none" id="lib-none" role="status" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Settings ===================== -->
+  <section class="page-view" id="settings-view" aria-labelledby="settings-title" hidden>
+    <header class="chat-head">
+      <button class="icon-btn only-narrow sidebar-toggle" id="settings-sidebar-toggle" type="button" aria-label="Show library and conversations" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="crumbs" aria-label="Location">
+        <h1 class="chat-title" id="settings-title" tabindex="-1">Settings</h1>
+      </nav>
+      <div class="chat-actions">
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      </div>
+    </header>
+    <div class="page-scroll">
+      <div class="page-body settings">
+        <section class="set-section" aria-labelledby="set-model-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-model-title">Answering model</h2>
+            <p class="set-desc">Used for answers, summaries and drafting tasks. Your documents are searched on this computer either way.</p>
+          </div>
+          <div class="set-providers" id="set-models"></div>
+        </section>
+
+        <section class="set-section" aria-labelledby="set-answers-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-answers-title">Answers</h2>
+            <p class="set-desc">How your answers are written. Saved in this browser only.</p>
+          </div>
+          <div class="set-rows">
+            <div class="set-row">
+              <label class="set-row-label" for="set-style">Length</label>
+              <select class="input set-select" id="set-style">
+                <option value="concise">Short</option>
+                <option value="balanced">Balanced</option>
+                <option value="detailed">Detailed</option>
+              </select>
+            </div>
+            <div class="set-row">
+              <label class="set-row-label" for="set-language">Language
+                <span class="set-row-note">Citations and sources stay as they are in the documents</span>
+              </label>
+              <select class="input set-select" id="set-language"></select>
+            </div>
+            <div class="set-row">
+              <label class="set-row-label" for="set-uncited">Show sources an answer didn&rsquo;t cite
+                <span class="set-row-note">Passages that were searched but not used, shown faded</span>
+              </label>
+              <input type="checkbox" class="set-switch" id="set-uncited" role="switch">
+            </div>
+          </div>
+        </section>
+
+        <section class="set-section" aria-labelledby="set-look-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-look-title">Appearance</h2>
+            <p class="set-desc">Saved in this browser only.</p>
+          </div>
+          <div class="set-rows">
+            <div class="set-row">
+              <label class="set-row-label" for="set-theme">Theme</label>
+              <select class="input set-select" id="set-theme">
+                <option value="system">Match the system</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+            <div class="set-row">
+              <label class="set-row-label" for="set-motion">Background animation
+                <span class="set-row-note" id="set-motion-note" hidden>Off because your system asks for reduced motion</span>
+              </label>
+              <input type="checkbox" class="set-switch" id="set-motion" role="switch">
+            </div>
+          </div>
+        </section>
+
+        <section class="set-section" aria-labelledby="set-ws-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-ws-title">Workspace</h2>
+            <p class="set-desc">Questions only search the documents in their own workspace.</p>
+          </div>
+          <div class="set-rows">
+            <div class="set-row">
+              <span class="set-row-label"><span id="set-ws-name"></span><span class="set-row-note" id="set-ws-counts"></span></span>
+              <span class="set-row-actions">
+                <button class="btn" type="button" id="set-ws-rename">Rename</button>
+                <button class="btn" type="button" id="set-ws-new">New workspace</button>
+              </span>
+            </div>
+            <div class="set-row set-danger">
+              <span class="set-row-label">Delete this workspace<span class="set-row-note">Removes its documents, conversations and tasks for good.</span></span>
+              <button class="btn danger-text" type="button" id="set-ws-delete">Delete</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="tasks-error" id="set-server-error" role="alert" hidden>
+          <p>The server&rsquo;s settings couldn&rsquo;t be loaded.</p>
+          <button class="btn" type="button" id="set-server-retry">Try again</button>
+        </div>
+
+        <section class="set-section" aria-labelledby="set-search-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-search-title">How answers are found</h2>
+            <p class="set-desc">For everyone using this server. Changes apply to the next question.</p>
+            <p class="set-saved" id="set-search-status" role="status"></p>
+          </div>
+          <div class="set-rows" id="set-retrieval" hidden></div>
+        </section>
+
+        <section class="set-section" aria-labelledby="set-index-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-index-title">Reading documents</h2>
+            <p class="set-desc">Changing the embedding model or passage size only affects documents added afterwards.</p>
+          </div>
+          <dl class="set-list" id="set-ingestion" hidden></dl>
+        </section>
+
+        <section class="set-section" aria-labelledby="set-about-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-about-title">About</h2>
+            <p class="set-desc">This server&rsquo;s version and protection.</p>
+          </div>
+          <dl class="set-list" id="set-about" hidden></dl>
+        </section>
+      </div>
     </div>
   </section>
 
@@ -389,22 +583,6 @@
       <button class="btn btn-primary" type="submit" id="task-save">Save</button>
     </div>
   </form>
-</dialog>
-
-<dialog class="dialog shortcuts" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
-  <div class="dialog-form">
-    <h3 class="dialog-title" id="shortcuts-title">Keyboard shortcuts</h3>
-    <dl class="shortcut-list">
-      <div><dt><kbd class="kbd">/</kbd></dt><dd>Focus the question box</dd></div>
-      <div><dt><kbd class="kbd">Enter</kbd></dt><dd>Send the question</dd></div>
-      <div><dt><kbd class="kbd">Shift</kbd> <kbd class="kbd">Enter</kbd></dt><dd>New line in the question</dd></div>
-      <div><dt><kbd class="kbd">Alt</kbd> <kbd class="kbd">N</kbd></dt><dd>New conversation</dd></div>
-      <div><dt><kbd class="kbd">Ctrl</kbd> <kbd class="kbd">K</kbd></dt><dd>Search conversations</dd></div>
-      <div><dt><kbd class="kbd">Esc</kbd></dt><dd>Close the source viewer or a menu</dd></div>
-      <div><dt><kbd class="kbd">?</kbd></dt><dd>Show this list</dd></div>
-    </dl>
-    <div class="dialog-actions"><button class="btn" type="button" id="shortcuts-close">Close</button></div>
-  </div>
 </dialog>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>

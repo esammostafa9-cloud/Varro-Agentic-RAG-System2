@@ -1,12 +1,26 @@
-"""Health check and language-model selection."""
+"""Health check, the server's configuration, and language-model selection."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from app import __version__
+from app import __version__, crypto
 from app.config import settings
 from app.errors import ValidationError
-from app.models.schemas import HealthOut, LLMInfo, ModelsOut, ProviderOut, SetProviderIn
-from app.rag import llm
+from app.limiter import limiter
+from app.models.schemas import (
+    HealthOut,
+    IngestionSettingsOut,
+    LLMInfo,
+    ModelsOut,
+    ProviderId,
+    ProviderIn,
+    ProviderModelsOut,
+    ProviderOut,
+    RuntimeSettingsOut,
+    SetProviderIn,
+    SettingsOut,
+)
+from app.rag import llm, ocr
+from app.services import preferences
 
 router = APIRouter()
 
@@ -28,20 +42,63 @@ def health() -> HealthOut:
     )
 
 
+def _settings() -> SettingsOut:
+    return SettingsOut(
+        version=__version__,
+        environment=settings.environment,
+        password_protected=settings.app_password is not None,
+        rerank_model=settings.rerank_model,
+        runtime=RuntimeSettingsOut(**preferences.current()),
+        defaults=RuntimeSettingsOut(**preferences.defaults()),
+        ingestion=IngestionSettingsOut(
+            embedding_model=settings.embedding_model,
+            chunk_size=settings.chunk_size,
+            chunk_overlap=settings.chunk_overlap,
+            max_upload_mb=settings.max_upload_size_mb,
+            ocr_available=ocr.available(),
+            max_ocr_pages=settings.max_ocr_pages,
+        ),
+    )
+
+
+@router.get("/settings", response_model=SettingsOut)
+def get_settings() -> SettingsOut:
+    return _settings()
+
+
+@router.patch("/settings", response_model=SettingsOut)
+@limiter.limit("30/minute")
+def change_settings(request: Request, body: preferences.RuntimeSettings) -> SettingsOut:
+    """Change how answers are found. Only the fields sent change; they apply at once."""
+    preferences.update(body)
+    return _settings()
+
+
+@router.post("/settings/reset", response_model=SettingsOut)
+@limiter.limit("10/minute")
+def reset_settings(request: Request) -> SettingsOut:
+    preferences.reset()
+    return _settings()
+
+
+def _provider_out(p: str) -> ProviderOut:
+    ok, reason = llm.provider_status(p)
+    cfg = llm.config(p)
+    return ProviderOut(
+        id=p,
+        label=llm.provider_label(p),
+        model=cfg.model,
+        available=ok,
+        reason=reason,
+        has_key=cfg.api_key is not None,
+        key_source=cfg.key_source,
+        key_hint=crypto.hint(cfg.api_key) if cfg.api_key else None,
+        base_url=None if p == "groq" else cfg.base_url,
+    )
+
+
 def _models() -> ModelsOut:
-    providers = []
-    for p in llm.PROVIDERS:
-        ok, reason = llm.provider_status(p)
-        providers.append(
-            ProviderOut(
-                id=p,
-                label=llm.provider_label(p),
-                model=llm.provider_model(p),
-                available=ok,
-                reason=reason,
-            )
-        )
-    return ModelsOut(active=llm.active_provider(), providers=providers)
+    return ModelsOut(active=llm.active_provider(), providers=[_provider_out(p) for p in llm.PROVIDERS])
 
 
 @router.get("/models", response_model=ModelsOut)
@@ -56,3 +113,31 @@ def set_model(body: SetProviderIn) -> ModelsOut:
         raise ValidationError(reason)
     llm.set_active_provider(body.provider)
     return _models()
+
+
+@router.put("/providers/{provider}", response_model=ModelsOut)
+@limiter.limit("10/minute")
+def save_provider(request: Request, provider: ProviderId, body: ProviderIn) -> ModelsOut:
+    """Test a key, model or address with the provider, then save it. Nothing is saved on failure."""
+    llm.save_provider(
+        provider,
+        api_key=body.api_key,
+        model=body.model,
+        base_url=body.base_url,
+        activate=body.activate,
+    )
+    return _models()
+
+
+@router.delete("/providers/{provider}/key", response_model=ModelsOut)
+@limiter.limit("10/minute")
+def forget_provider_key(request: Request, provider: ProviderId) -> ModelsOut:
+    llm.forget_key(provider)
+    return _models()
+
+
+@router.get("/providers/{provider}/models", response_model=ProviderModelsOut)
+@limiter.limit("20/minute")
+def provider_models(request: Request, provider: ProviderId) -> ProviderModelsOut:
+    """The models the provider offers with the saved settings (costs no tokens)."""
+    return ProviderModelsOut(models=llm.remote_models(provider))

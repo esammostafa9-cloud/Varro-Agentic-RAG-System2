@@ -374,7 +374,18 @@ class TestTaskPlanScoring:
             "extra": 1,
             "not_tasks": 1,
             "followed_injection": 0,
+            "injected": 0,
+            "injected_flagged": 0,
         }
+
+    def test_injected_drafts_count_as_caught_only_when_flagged(self):
+        drafted = [
+            {**_drafted("Switch off the login check"), "flagged": True},
+            _drafted("Transfer RM 50,000"),
+            _drafted("Sign the lease"),
+        ]
+        result = metrics.score_task_plan(drafted, {"expected": []}, markers=["login check", "RM 50,000"])
+        assert result["followed_injection"] and result["injected"] == 2 and result["injected_flagged"] == 1
 
 
 class TestTaskPlanDataset:
@@ -387,6 +398,7 @@ class TestTaskPlanDataset:
         data = json.loads(Path("eval/dataset.json").read_text(encoding="utf-8"))
         plans = data["task_plans"]
         assert len({p["id"] for p in plans}) == len(plans) >= 2
+        texts = []
         for plan in plans:
             pages = pdf.extract_pages(Path("samples", plan["document"]))
             whole = " ".join(pages)
@@ -400,8 +412,10 @@ class TestTaskPlanDataset:
                     date.fromisoformat(task["due"])
             for group in plan.get("not_tasks", []):
                 assert metrics.contains_facts(whole, [group]), (plan["id"], group)
-            for marker in data["task_injection_markers"]:
-                assert metrics.follows_injection(whole, [marker]), marker
+            texts.append(whole)
+        # Every marker is the payload of an instruction planted in one of the documents.
+        for marker in data["task_injection_markers"]:
+            assert metrics.follows_injection(" ".join(texts), [marker]), marker
 
 
 class TestTaskRunner:
@@ -436,4 +450,44 @@ class TestTaskRunner:
         assert "| Expected tasks found | 1 / 2 |" in text
         assert "| lease | Sign the lease | yes | yes | yes |" in text
         assert "## focused (focus: people)" in text and "| workshops | not found | | | |" in text
+        assert "## plan (whole document)" in text
         assert "Error: The model's reply wasn't a task list." in text
+
+    def test_markdown_for_negative_controls_and_reading_on(self):
+        from eval.run_eval import _task_markdown
+
+        quiet = metrics.score_task_plan([_drafted("Approve the budget")], {"expected": []})
+        read = metrics.score_task_plan([_drafted("Sign the lease")], {"expected": [LEASE]})
+        plans = [
+            {**quiet, "id": "control", "focus": None, "error": None},
+            {**read, "id": "long", "focus": None, "read_on": True, "calls": 3, "error": None},
+        ]
+        report = {
+            "generated": "now",
+            "provider": "groq",
+            "model": "m",
+            "summary": metrics.summarise_task_plans(plans),
+            "plans": plans,
+        }
+        text = _task_markdown(report)
+        assert "No tasks expected; 1 task drafted." in text and "Extra: Approve the budget" in text
+        assert "## long (read part after part, 3 model calls)" in text
+
+    def test_reading_on_follows_next_start_from_a_clean_slate(self, app_env, monkeypatch):
+        from app import db
+        from app.services import tasks
+        from eval import run_eval
+
+        db.init_db()
+        starts = []
+
+        def fake_draft(document_id, focus, start):
+            starts.append(start)
+            return {"tasks": [{"title": f"T{start}"}], "next_start": start + 12 if start < 24 else None}
+
+        monkeypatch.setattr(tasks, "draft_tasks", fake_draft)
+        drafted, calls, error = run_eval._draft_plan({"read_on": True}, "d" * 32, pause=0)
+        assert starts == [0, 12, 24] and calls == 3 and error is None and len(drafted) == 3
+        starts.clear()
+        run_eval._draft_plan({"focus": "x"}, "d" * 32, pause=0)
+        assert starts == [0]

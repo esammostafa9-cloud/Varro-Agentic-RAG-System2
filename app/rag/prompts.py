@@ -316,13 +316,39 @@ def parse_task_plan(raw: str, passage_count: int) -> TaskPlan:
     return plan
 
 
+_STYLE_RULES = {
+    "concise": "- Keep the answer short: two or three sentences, or a short list, unless more is essential.",
+    "balanced": "",
+    "detailed": (
+        "- Give a thorough answer: include every relevant detail the passages give, organised in short "
+        "paragraphs or lists. Still cite every factual sentence."
+    ),
+}
+
+
+def answer_rules(style: str = "balanced", language: str = "auto") -> str:
+    """Extra rules for the answer's length and language. Both come from fixed lists (schemas)."""
+    rules = [_STYLE_RULES.get(style, "")]
+    if language != "auto":
+        rules.append(
+            f"- Write the answer in {language}, whatever the language of the passages. Keep the two "
+            "exact sentences above (no information, and what is missing) in English, word for word."
+        )
+    return "\n".join(r for r in rules if r)
+
+
 def build_answer_messages(
     passages: Sequence[tuple[int, str, int | None, str]],
     history: Sequence[tuple[str, str]],
     question: str,
+    *,
+    style: str = "balanced",
+    language: str = "auto",
 ) -> list[BaseMessage]:
     """`passages` are (n, filename, page, text) tuples."""
-    messages: list[BaseMessage] = [SystemMessage(content=ANSWER_SYSTEM)]
+    extra = answer_rules(style, language)
+    system = f"{ANSWER_SYSTEM}\n{extra}" if extra else ANSWER_SYSTEM
+    messages: list[BaseMessage] = [SystemMessage(content=system)]
     for user, assistant in history:
         messages.append(HumanMessage(content=user))
         messages.append(AIMessage(content=strip_citations(assistant)))

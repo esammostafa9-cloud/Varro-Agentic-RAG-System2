@@ -1,0 +1,129 @@
+// Run with: node --test tests/js/pages.test.mjs
+// The documents and settings pages' pure helpers. Importing either module touches no DOM.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  filterDocuments, formatBytes, librarySummary, safeHttpUrl, sortDocuments,
+} from '../../static/js/library.js';
+import {
+  describeServer, LANGUAGES, parseBoundedInt, providerStatus, SEARCH_FIELDS, STYLES,
+} from '../../static/js/settings.js';
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const doc = (id, filename, extra = {}) => ({
+  id, filename, chunk_count: 1, page_count: null, created_at: '2026-01-01T00:00:00', source_url: null, ...extra,
+});
+
+test('sizes read like a file browser', () => {
+  assert.equal(formatBytes(0), '0 B');
+  assert.equal(formatBytes(1023), '1023 B');
+  assert.equal(formatBytes(1536), '1.5 KB');
+  assert.equal(formatBytes(20 * 1024 * 1024), '20 MB');
+  assert.equal(formatBytes(-1), '');
+  assert.equal(formatBytes(Number.NaN), '');
+});
+
+test('the filter matches every word of the name or address, ignoring case', () => {
+  const docs = [
+    doc('a', 'Annual Report 2025.pdf'),
+    doc('b', 'rider_safety.pdf'),
+    doc('c', 'Kestrel blog', { source_url: 'https://kestrel.example/blog/safety' }),
+  ];
+  assert.deepEqual(filterDocuments(docs, '').map((d) => d.id), ['a', 'b', 'c']);
+  assert.deepEqual(filterDocuments(docs, '  REPORT  2025 ').map((d) => d.id), ['a']);
+  assert.deepEqual(filterDocuments(docs, 'safety').map((d) => d.id), ['b', 'c']);
+  assert.deepEqual(filterDocuments(docs, 'safety blog').map((d) => d.id), ['c']);
+  assert.deepEqual(filterDocuments(docs, 'nothing'), []);
+});
+
+test('sorting by name is natural and ignores case', () => {
+  const docs = [doc('1', 'report 10.pdf'), doc('2', 'Report 2.pdf'), doc('3', 'appendix.pdf')];
+  const names = (key, dir) => sortDocuments(docs, { key, dir }).map((d) => d.filename);
+  assert.deepEqual(names('name', 'asc'), ['appendix.pdf', 'Report 2.pdf', 'report 10.pdf']);
+  assert.deepEqual(names('name', 'desc'), ['report 10.pdf', 'Report 2.pdf', 'appendix.pdf']);
+});
+
+test('sorting by usage reads the counts, and ties fall back to the name', () => {
+  const docs = [doc('a', 'b.pdf'), doc('b', 'a.pdf'), doc('c', 'c.pdf')];
+  const usage = new Map([
+    ['a', { answers: 3, open_tasks: 0, drafts: 0 }],
+    ['b', { answers: 3, open_tasks: 1, drafts: 2 }],
+  ]);
+  const ids = (key) => sortDocuments(docs, { key, dir: 'desc' }, usage).map((d) => d.id);
+  assert.deepEqual(ids('cited'), ['b', 'a', 'c']); // a.pdf before b.pdf on the tie; c has no usage yet
+  assert.deepEqual(ids('tasks'), ['b', 'a', 'c']);
+});
+
+test('sorting by date and passages, and never in place', () => {
+  const docs = [
+    doc('old', 'x.pdf', { created_at: '2026-01-01T00:00:00', chunk_count: 9 }),
+    doc('new', 'y.pdf', { created_at: '2026-03-01T00:00:00', chunk_count: 2 }),
+  ];
+  assert.deepEqual(sortDocuments(docs, { key: 'added', dir: 'desc' }).map((d) => d.id), ['new', 'old']);
+  assert.deepEqual(sortDocuments(docs, { key: 'passages', dir: 'asc' }).map((d) => d.id), ['new', 'old']);
+  assert.deepEqual(docs.map((d) => d.id), ['old', 'new']);
+});
+
+test('the overview line counts pages and passages and says what is searched', () => {
+  const docs = [doc('a', 'a.pdf', { page_count: 5, chunk_count: 5 }), doc('b', 'b.txt', { chunk_count: 2 })];
+  assert.equal(librarySummary(docs, 2, plural), '2 documents · 5 pages · 7 passages · all searched');
+  assert.equal(librarySummary(docs, 1, plural), '2 documents · 5 pages · 7 passages · 1 searched');
+  assert.equal(librarySummary([doc('c', 'c.txt')], 1, plural), '1 document · 1 passage · all searched');
+  assert.equal(librarySummary([], 0, plural), '');
+});
+
+test('only http and https addresses become links', () => {
+  assert.equal(safeHttpUrl('https://example.com/a?b=1'), 'https://example.com/a?b=1');
+  assert.equal(safeHttpUrl('http://example.com'), 'http://example.com/');
+  assert.equal(safeHttpUrl('javascript:alert(1)'), null);
+  assert.equal(safeHttpUrl('data:text/html,hi'), null);
+  assert.equal(safeHttpUrl('not a url'), null);
+  assert.equal(safeHttpUrl(null), null);
+});
+
+test('the server settings are described in plain words', () => {
+  const groups = describeServer({
+    version: '2.0.0',
+    environment: 'production',
+    password_protected: true,
+    ingestion: {
+      embedding_model: 'BAAI/bge-small-en-v1.5', chunk_size: 1000, chunk_overlap: 150, max_upload_mb: 20,
+      ocr_available: false, max_ocr_pages: 50,
+    },
+  });
+  const map = (rows) => Object.fromEntries(rows);
+  assert.equal(map(groups.ingestion)['OCR for scanned pages'], 'Off (not installed)');
+  assert.equal(map(groups.ingestion)['Passage size'], '1000 characters, 150 overlapping');
+  assert.deepEqual(groups.about, [['Version', '2.0.0'], ['Environment', 'Production'], ['Password protection', 'On']]);
+});
+
+test('whole numbers only, within their limits', () => {
+  assert.equal(parseBoundedInt('6', 1, 12), 6);
+  assert.equal(parseBoundedInt(' 12 ', 1, 12), 12);
+  assert.equal(parseBoundedInt('0', 1, 12), null);
+  assert.equal(parseBoundedInt('13', 1, 12), null);
+  assert.equal(parseBoundedInt('4.5', 1, 12), null);
+  assert.equal(parseBoundedInt('-1', 0, 20), null);
+  assert.equal(parseBoundedInt('1e1', 1, 12), null);
+  assert.equal(parseBoundedInt('', 0, 20), null);
+});
+
+test('a provider says what is wrong, or where its key came from, never the key', () => {
+  assert.equal(providerStatus({ available: false, reason: 'No API key yet.' }), 'No API key yet.');
+  assert.match(providerStatus({ available: true, key_source: 'saved', key_hint: '…cdef' }), /saved here, ending …cdef/);
+  assert.match(providerStatus({ available: true, key_source: 'environment', key_hint: '…0000' }), /\.env/);
+  assert.equal(providerStatus({ available: true, key_source: null }), 'Ready');
+});
+
+test('the answer options match what the server accepts', () => {
+  assert.deepEqual(STYLES, ['concise', 'balanced', 'detailed']);
+  assert.equal(LANGUAGES[0][0], 'auto');
+  assert.equal(new Set(LANGUAGES.map(([v]) => v)).size, LANGUAGES.length);
+  // Every search control names a setting the server can change, once.
+  const fields = SEARCH_FIELDS.map(([f]) => f);
+  assert.equal(new Set(fields).size, fields.length);
+  assert.deepEqual([...fields].sort(), [
+    'auto_summaries', 'history_turns', 'llm_temperature', 'query_planning', 'rerank', 'research', 'retrieval_k', 'retrieval_mode',
+  ]);
+});

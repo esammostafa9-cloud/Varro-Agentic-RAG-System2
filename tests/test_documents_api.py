@@ -1,3 +1,6 @@
+import json
+
+from app import db
 from app.rag import vectorstore
 from tests.builders import make_docx, make_pdf
 
@@ -336,3 +339,106 @@ class TestDuplicates:
         with db.connect() as conn:
             hashes = dict(conn.execute("SELECT id, content_hash FROM documents").fetchall())
         assert hashes == {"d1": hashlib.sha256(b"hello").hexdigest(), "d2": None}
+
+
+class TestDocumentUsage:
+    """Citations come from the saved answers' sources; only cited passages count."""
+
+    def _ask(self, client, workspace_id, answer, fake_llm, query="How many heads?"):
+        conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        fake_llm.answers = [answer]
+        resp = client.post(f"/api/conversations/{conv}/messages", json={"query": query})
+        assert resp.status_code == 200
+        return conv
+
+    def _usage(self, client, workspace_id) -> dict:
+        resp = client.get(f"/api/workspaces/{workspace_id}/document-usage")
+        assert resp.status_code == 200
+        return {d["document_id"]: d for d in resp.json()["documents"]}
+
+    def test_new_document_has_no_usage(self, client, workspace_id, upload):
+        doc = upload(workspace_id, "paper.pdf", _pdf()).json()
+        usage = self._usage(client, workspace_id)[doc["id"]]
+        assert usage == {
+            "document_id": doc["id"],
+            "citations": 0,
+            "answers": 0,
+            "last_cited_at": None,
+            "open_tasks": 0,
+            "drafts": 0,
+            "top_passages": [],
+        }
+
+    def test_counts_only_cited_passages(self, client, workspace_id, upload, fake_llm):
+        doc = upload(workspace_id, "paper.pdf", _pdf()).json()
+        self._ask(client, workspace_id, "It has eight heads [1].", fake_llm)
+        self._ask(client, workspace_id, "Eight heads [1], six layers [2].", fake_llm)
+        self._ask(client, workspace_id, "Not in the documents.", fake_llm)  # cites nothing
+        usage = self._usage(client, workspace_id)[doc["id"]]
+        assert usage["answers"] == 2
+        assert usage["citations"] == 3
+        assert usage["last_cited_at"] is not None
+        top = usage["top_passages"]
+        assert sum(p["count"] for p in top) == 3
+        assert top == sorted(top, key=lambda p: (-p["count"], p["chunk_index"]))
+        assert all(p["snippet"] and p["page"] in (1, 2) for p in top)
+
+    def test_counts_tasks_by_status(self, client, workspace_id, upload):
+        doc = upload(workspace_id, "paper.pdf", _pdf()).json()
+        stamp = db.now()
+        with db.connect() as conn:
+            for n, status in enumerate(("draft", "todo", "doing", "done", "draft")):
+                conn.execute(
+                    "INSERT INTO tasks (id, workspace_id, document_id, chunk_index, page, title, status, "
+                    "created_at, updated_at) VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?)",
+                    (db.new_id(), workspace_id, doc["id"], f"Task {n}", status, stamp, stamp),
+                )
+        usage = self._usage(client, workspace_id)[doc["id"]]
+        assert (usage["open_tasks"], usage["drafts"]) == (2, 2)
+
+    def test_removed_document_is_left_out(self, client, workspace_id, upload, fake_llm):
+        keep = upload(workspace_id, "paper.pdf", _pdf()).json()
+        gone = upload(workspace_id, "notes.txt", b"The decoder has six layers and eight heads.").json()
+        self._ask(client, workspace_id, "Six layers [1] [2].", fake_llm, query="How many layers?")
+        assert client.delete(f"/api/documents/{gone['id']}").status_code == 204
+        usage = self._usage(client, workspace_id)
+        assert set(usage) == {keep["id"]}
+
+    def test_malformed_saved_sources_are_skipped(self, client, workspace_id, upload, fake_llm):
+        doc = upload(workspace_id, "paper.pdf", _pdf()).json()
+        conv = self._ask(client, workspace_id, "It has eight heads [1].", fake_llm)
+        before = self._usage(client, workspace_id)[doc["id"]]
+        entries = [
+            "a string",
+            {"document_id": doc["id"], "chunk_index": "0", "cited": True},
+            {"document_id": doc["id"], "chunk_index": True, "cited": True},
+            {"document_id": doc["id"], "chunk_index": -1, "cited": True},
+            {"document_id": 7, "chunk_index": 0, "cited": True},
+            {"document_id": doc["id"], "chunk_index": 0, "cited": "yes"},
+            {"document_id": doc["id"], "chunk_index": 0, "cited": True, "page": "2", "snippet": None},
+        ]
+        bad = ["not json", json.dumps({"not": "a list"}), json.dumps(entries)]
+        stamp = db.now()
+        with db.connect() as conn:
+            for sources in bad:
+                conn.execute(
+                    "INSERT INTO messages (conversation_id, role, content, sources, created_at) "
+                    "VALUES (?, 'assistant', 'x', ?, ?)",
+                    (conv, sources, stamp),
+                )
+        usage = self._usage(client, workspace_id)[doc["id"]]
+        # Only the last entry is well formed; its bad page and snippet are dropped.
+        assert usage["answers"] == before["answers"] + 1
+        assert usage["citations"] == before["citations"] + 1
+        zero = next(p for p in usage["top_passages"] if p["chunk_index"] == 0)
+        assert zero["page"] is None and zero["snippet"] == ""
+
+    def test_other_workspaces_answers_do_not_count(self, client, workspace_id, upload, fake_llm):
+        doc = upload(workspace_id, "paper.pdf", _pdf()).json()
+        other = client.post("/api/workspaces", json={"name": "Other"}).json()["id"]
+        upload(other, "paper.pdf", _pdf())
+        self._ask(client, other, "Eight heads [1].", fake_llm)
+        assert self._usage(client, workspace_id)[doc["id"]]["citations"] == 0
+
+    def test_unknown_workspace_is_404(self, client):
+        assert client.get(f"/api/workspaces/{'0' * 32}/document-usage").status_code == 404

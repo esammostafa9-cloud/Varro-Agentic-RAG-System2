@@ -205,3 +205,65 @@ def resolve_public_url(url: str) -> tuple[str, str]:
     if not addresses:
         raise ValidationError(f"Could not find the website {host}")
     return url, str(addresses[0])
+
+
+def origin(url: str) -> str:
+    """scheme://host:port of an address, with the default port spelled out, for comparisons."""
+    parts = urlsplit(url)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    return f"{parts.scheme}://{(parts.hostname or '').lower()}:{port}"
+
+
+def _blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    # ::1 sits inside IPv6's reserved ::/8 block, but loopback is this computer, not an odd address.
+    if ip.is_loopback:
+        return False
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
+
+
+def _local(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return ip.is_loopback or ip.is_private
+
+
+def resolve_model_endpoint(url: str, *, sends_key: bool, trusted: frozenset[str] = frozenset()) -> str:
+    """Check where a model API lives before the server connects to it; returns the checked IP.
+
+    - Never link-local (cloud metadata), multicast, unspecified or reserved addresses.
+    - Loopback and private networks are fine on your own computer (Ollama, LM Studio). In
+      production they are allowed only for addresses set in .env (`trusted`) or hosts listed
+      in ALLOWED_MODEL_HOSTS, so a typed address can't reach the server's own network.
+    - A key is never sent over plain http to a host outside this computer or network.
+
+    Connect to the returned IP (or re-check before each use): a later DNS answer could differ.
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValidationError("That doesn't look like a valid address") from exc
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not host:
+        raise ValidationError("The address must start with http:// or https:// and name a host")
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError) as exc:
+        raise ValidationError(f"Could not find {host}. Check the address.") from exc
+    addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+    if not addresses or any(_blocked(ip) for ip in addresses):
+        raise ValidationError("That address isn't allowed for a model API.")
+    local = all(_local(ip) for ip in addresses)
+    if any(_local(ip) for ip in addresses) and settings.is_production:
+        allowed = origin(url) in trusted or host.lower() in settings.model_hosts_allowed
+        if not allowed:
+            raise ValidationError(
+                "Addresses on the server's own network must be listed in ALLOWED_MODEL_HOSTS."
+            )
+    if sends_key and parts.scheme == "http" and not local:
+        raise ValidationError("Use https:// for this address, so the API key isn't sent unencrypted.")
+    return str(addresses[0])

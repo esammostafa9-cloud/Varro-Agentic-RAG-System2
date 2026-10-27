@@ -1,7 +1,9 @@
 /* Sentinel RAG: application controller. */
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
 import { createBackground } from './background.js';
+import { createLibrary } from './library.js';
 import { renderMarkdown } from './markdown.js';
+import { createSettings, LANGUAGES, STYLES } from './settings.js';
 import { createTasks } from './tasks.js';
 import { createViewer } from './viewer.js';
 
@@ -11,10 +13,11 @@ const ACCEPTED = ['.pdf', '.docx', '.txt', '.md', '.markdown'];
 const KIND_NAME = { pdf: 'PDF', docx: 'Word', txt: 'Text', md: 'Markdown', url: 'Web page' };
 const SUMMARY_POLL_MS = 2500;
 const SUMMARY_POLL_LIMIT = 60;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
   maxUploadMb: 20,
-  models: null,
+  models: undefined, // null once the server fails to answer
   workspaces: [],
   workspaceId: null,
   documents: [],
@@ -28,6 +31,7 @@ const state = {
   uploading: false,
   pollTimer: null,
   pollCount: 0,
+  taskCounts: { open: 0, drafts: 0 },
 };
 
 // Per-message sources, keyed by the message element.
@@ -238,12 +242,14 @@ function renderModels() {
     banner.hidden = false;
     banner.textContent = 'Cannot reach the Sentinel server. Make sure it is running, then reload this page.';
     menu.replaceChildren();
+    settings.renderModels();
     return;
   }
   const active = m.providers.find((p) => p.id === m.active);
   dot.className = `dot ${active && active.available ? 'live' : 'warn'}`;
   label.textContent = active ? active.model.split('/').pop() : 'No model';
   $('model-btn').title = active ? `${active.label}: ${active.model}` : 'Choose a model';
+  settings.renderModels();
   if (active && !active.available) {
     banner.hidden = false;
     banner.textContent = `Questions can't be answered yet: ${active.reason}`;
@@ -304,6 +310,8 @@ function syncWorkspaceLabels() {
   const name = ws ? ws.name : 'Workspace';
   $('crumb-workspace').textContent = name;
   $('tasks-crumb-workspace').textContent = name;
+  $('documents-crumb-workspace').textContent = name;
+  settings.renderWorkspace();
   $('ws-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'W';
 }
 
@@ -329,9 +337,12 @@ async function selectWorkspace(id) {
     state.excluded = new Set();
   }
   state.expanded.clear();
+  library.reset();
   stopPolling();
   await Promise.all([refreshDocuments(), refreshConversations(), tasks.load()]);
   if (id !== state.workspaceId) return; // the user switched again while this one loaded
+  settings.renderWorkspace();
+  if (currentView() === 'documents') library.refresh();
   const saved = store.get(`conversation.${id}`);
   if (saved && state.conversations.some((c) => c.id === saved)) await openConversation(saved);
   else showNewChat({ focus: false }); // keep focus on the workspace picker
@@ -448,6 +459,10 @@ function renderDocuments() {
   const focusRole = active?.dataset.role;
   const count = state.documents.length;
   $('doc-count').textContent = plural(count, 'document');
+  $('documents-count').hidden = !count;
+  $('documents-count').textContent = String(count);
+  $('documents-nav').setAttribute('aria-label', count ? `Documents, ${count}` : 'Documents');
+  library.render();
   if (!count) {
     list.replaceChildren(el('li', { class: 'empty-note', text: 'No documents yet. Add a file or a link above.' }));
     return;
@@ -571,6 +586,7 @@ function setIncluded(docId, included) {
     item.querySelector('.doc-check').checked = included;
   }
   renderScope();
+  library.render();
 }
 
 function allChecked(included, total) {
@@ -629,18 +645,9 @@ function renderScopeMenu() {
     type: 'button',
     role: 'menuitem',
     class: 'scope-option manage',
-    onclick: revealLibrary,
+    onclick: () => openPage('documents'),
   }, total ? 'Manage documents…' : 'Add documents…'));
   menu.replaceChildren(...items);
-}
-
-/** Show the library so the user can tick or untick documents. */
-function revealLibrary() {
-  setSection('library', true);
-  if (window.matchMedia('(max-width: 820px)').matches) setSidebarOpen(true);
-  $('library-section').scrollIntoView({ block: 'start', behavior: 'smooth' });
-  const first = document.querySelector('#doc-list .doc-check');
-  (first || $('dropzone')).focus({ preventScroll: true });
 }
 
 /* ---------- Collapsible sidebar sections ---------- */
@@ -679,6 +686,7 @@ async function removeDocument(doc) {
   refreshDocuments();
   tasks.load();
   refreshWorkspaceCounts();
+  if (currentView() === 'documents') library.refresh();
 }
 
 async function refreshWorkspaceCounts() {
@@ -948,7 +956,7 @@ function isNearBottom() {
 
 function userMessage(text) {
   return el('article', { class: 'msg msg-user' },
-    el('div', { class: 'msg-role', text: 'You' }),
+    el('div', { class: 'msg-role', text: 'Question' }),
     el('div', { class: 'msg-body', text }));
 }
 
@@ -1241,7 +1249,8 @@ async function sendQuery(raw) {
       renderConversations();
     }
 
-    const body = { query };
+    const prefs = answerPrefs();
+    const body = { query, style: prefs.style, language: prefs.language };
     if (included.length !== state.documents.length) body.document_ids = included;
 
     let finished = false;
@@ -1345,8 +1354,8 @@ function previewDocument(doc) {
   focusViewerOnNarrowScreens();
 }
 
-/** Open the passage a task was drafted from. */
-function openTaskSource(source, trigger) {
+/** Open the passage a task was drafted from (or, with other labels, any passage). */
+function openTaskSource(source, trigger, labels = { kicker: 'Task source', passageLabel: 'Passage the task came from' }) {
   const doc = state.documents.find((d) => d.id === source.document_id);
   if (!doc) {
     toast('That document has been removed from this workspace', 'error');
@@ -1359,7 +1368,7 @@ function openTaskSource(source, trigger) {
   viewer.open(
     { n: null, chunk_index: source.chunk_index, page: source.page, snippet: '' },
     doc,
-    { kicker: 'Task source', passageLabel: 'Passage the task came from' },
+    labels,
   );
   focusViewerOnNarrowScreens();
 }
@@ -1374,11 +1383,87 @@ const tasks = createTasks({
   getWorkspaceId: () => state.workspaceId,
   getDocuments: () => state.documents,
   openSource: openTaskSource,
-  onChange: renderTasksNav,
+  onChange: (counts) => {
+    renderTasksNav(counts);
+    state.taskCounts = counts;
+    settings.renderWorkspace();
+  },
   onShow: () => {
     showView('tasks');
     closeSidebar(); // drafting from a library item on a narrow screen
   },
+});
+
+/** Ask a document's suggested question in a new conversation, searching that document too. */
+function askAbout(question, doc) {
+  if (state.stream) {
+    toast('Wait for the current answer to finish first', 'error');
+    return;
+  }
+  if (state.excluded.has(doc.id)) {
+    setIncluded(doc.id, true);
+    toast(`${doc.filename} is now included in the search`);
+  }
+  showView('chat');
+  showNewChat({ focus: false });
+  sendQuery(question);
+}
+
+const library = createLibrary({
+  el,
+  svgIcon,
+  fileIcon,
+  toast,
+  plural,
+  timeAgo,
+  getWorkspaceId: () => state.workspaceId,
+  getDocuments: () => state.documents,
+  isIncluded: (id) => !state.excluded.has(id),
+  setIncluded,
+  preview: previewDocument,
+  openPassage: (doc, passage, trigger) => openTaskSource(
+    { document_id: doc.id, chunk_index: passage.chunk_index, page: passage.page },
+    trigger,
+    { kicker: 'Cited passage', passageLabel: `Cited in ${plural(passage.count, 'answer')}` },
+  ),
+  draftTasks: (id) => tasks.openDraftDialog(id),
+  removeDocument,
+  regenerateSummary: async (doc) => {
+    try {
+      await api.regenerateSummary(doc.id);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await refreshDocuments();
+  },
+  ask: askAbout,
+  showTasks: () => openPage('tasks'),
+});
+
+const settings = createSettings({
+  el,
+  toast,
+  plural,
+  getModels: () => state.models,
+  setModels: (models) => {
+    state.models = models;
+    renderModels();
+  },
+  switchModel,
+  getTheme: themeChoice,
+  setTheme,
+  getMotion: () => motionOn(),
+  setMotion,
+  motionLocked: reducedMotion,
+  getPrefs: answerPrefs,
+  setPref: setAnswerPref,
+  getWorkspace: () => state.workspaces.find((w) => w.id === state.workspaceId) || null,
+  getCounts: () => ({
+    documents: state.documents.length,
+    conversations: state.conversations.length,
+    tasks: state.taskCounts.open,
+  }),
+  workspaceAction,
 });
 
 /** Below 1100px the viewer covers the chat, so keyboard focus has to move into it. */
@@ -1393,9 +1478,6 @@ function isTyping(target) {
 }
 
 function setupShortcuts() {
-  const dialog = $('shortcuts-dialog');
-  $('shortcuts-btn').addEventListener('click', () => dialog.showModal());
-  $('shortcuts-close').addEventListener('click', () => dialog.close());
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -1419,9 +1501,6 @@ function setupShortcuts() {
       e.preventDefault();
       showView('chat');
       $('query-input').focus();
-    } else if (e.key === '?') {
-      e.preventDefault();
-      dialog.showModal();
     }
   });
 }
@@ -1437,16 +1516,42 @@ function closeSidebar() {
   setSidebarOpen(false);
 }
 
-/** Switch the main column between the conversation and the tasks board. */
+/* The main column shows one of these; each page other than the chat has its own address. */
+const VIEWS = {
+  chat: { section: 'chat-view' },
+  tasks: { section: 'tasks-view', nav: 'tasks-nav', title: 'tasks-title' },
+  documents: { section: 'documents-view', nav: 'documents-nav', title: 'documents-title' },
+  settings: { section: 'settings-view', nav: 'settings-btn', title: 'settings-title' },
+};
+
+function currentView() {
+  return Object.keys(VIEWS).find((v) => !$(VIEWS[v].section).hidden) || 'chat';
+}
+
+/** Switch the main column between the conversation and the other pages. */
 function showView(view) {
-  const onTasks = view === 'tasks';
-  $('chat-view').hidden = onTasks;
-  $('tasks-view').hidden = !onTasks;
-  if (onTasks) $('tasks-nav').setAttribute('aria-current', 'page');
-  else $('tasks-nav').removeAttribute('aria-current');
-  history.replaceState(null, '', onTasks ? '#tasks' : `${location.pathname}${location.search}`);
+  const target = Object.hasOwn(VIEWS, view) ? view : 'chat';
+  const before = currentView();
+  for (const [name, v] of Object.entries(VIEWS)) {
+    $(v.section).hidden = name !== target;
+    if (v.nav) {
+      if (name === target) $(v.nav).setAttribute('aria-current', 'page');
+      else $(v.nav).removeAttribute('aria-current');
+    }
+  }
+  history.replaceState(null, '', target === 'chat' ? `${location.pathname}${location.search}` : `#${target}`);
+  if (target === 'documents' && before !== 'documents') library.refresh();
+  if (target === 'settings' && before !== 'settings') settings.open();
   // A hidden conversation keeps no scroll position: put it back at the latest message.
-  if (!onTasks && $('messages').children.length) scrollToBottom(false);
+  if (target === 'chat' && $('messages').children.length) scrollToBottom(false);
+}
+
+/** Open a page from the sidebar or a menu, landing keyboard and screen-reader users on its title. */
+function openPage(view) {
+  showView(view);
+  closeSidebar();
+  const title = VIEWS[view].title;
+  if (title) $(title).focus();
 }
 
 function renderTasksNav({ open, drafts }) {
@@ -1525,11 +1630,9 @@ function bindEvents() {
   });
 
   $('new-chat-btn').addEventListener('click', () => { showView('chat'); showNewChat(); closeSidebar(); });
-  $('tasks-nav').addEventListener('click', () => {
-    showView('tasks');
-    closeSidebar();
-    $('tasks-title').focus(); // so keyboard and screen-reader users land on the page they opened
-  });
+  $('tasks-nav').addEventListener('click', () => openPage('tasks'));
+  $('documents-nav').addEventListener('click', () => openPage('documents'));
+  $('settings-btn').addEventListener('click', () => openPage('settings'));
   $('conv-search').addEventListener('input', (e) => {
     state.convQuery = e.target.value;
     renderConversations();
@@ -1580,24 +1683,27 @@ function bindEvents() {
 
 let background = null;
 
-function setupBackground() {
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  background = createBackground($('chat-bg'), { reducedMotion });
+function motionOn() {
+  return $('motion-btn').getAttribute('aria-pressed') === 'true';
+}
+
+function setMotion(on) {
   const button = $('motion-btn');
-  const apply = (on) => {
-    background.setEnabled(on);
-    button.setAttribute('aria-pressed', String(on && !reducedMotion));
-    button.title = reducedMotion
-      ? 'Background animation is off because your system asks for reduced motion'
-      : `Background animation: ${on ? 'on' : 'off'}`;
-  };
-  button.disabled = reducedMotion;
-  apply(store.get('motion') !== 'off');
-  button.addEventListener('click', () => {
-    const on = button.getAttribute('aria-pressed') !== 'true';
-    store.set('motion', on ? null : 'off');
-    apply(on);
-  });
+  store.set('motion', on ? 'on' : null);
+  background.setEnabled(on);
+  button.setAttribute('aria-pressed', String(on && !reducedMotion));
+  button.title = reducedMotion
+    ? 'Background animation is off because your system asks for reduced motion'
+    : `Background animation: ${on ? 'on' : 'off'}`;
+  settings.renderAppearance();
+}
+
+function setupBackground() {
+  background = createBackground($('chat-bg'), { reducedMotion });
+  $('motion-btn').disabled = reducedMotion;
+  // Off unless chosen: a still page reads as a tool, and nothing moves behind the text.
+  setMotion(store.get('motion') === 'on');
+  $('motion-btn').addEventListener('click', () => setMotion(!motionOn()));
 }
 
 /* ---------- Theme ---------- */
@@ -1610,28 +1716,68 @@ function currentTheme() {
 
 function syncThemeButton() {
   const next = currentTheme() === 'dark' ? 'light' : 'dark';
-  $('theme-btn').setAttribute('aria-label', `Switch to ${next} theme`);
-  $('theme-btn').title = `Switch to ${next} theme`;
+  document.querySelectorAll('.theme-toggle').forEach((b) => {
+    b.setAttribute('aria-label', `Switch to ${next} theme`);
+    b.title = `Switch to ${next} theme`;
+  });
+}
+
+/** The saved choice: 'light', 'dark', or 'system' when the page follows the operating system. */
+function themeChoice() {
+  const saved = document.documentElement.getAttribute('data-theme');
+  return saved === 'light' || saved === 'dark' ? saved : 'system';
+}
+
+function setTheme(choice) {
+  if (choice === 'light' || choice === 'dark') {
+    document.documentElement.setAttribute('data-theme', choice);
+    store.set('theme', choice);
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+    store.set('theme', null);
+  }
+  syncThemeButton();
+  settings.renderAppearance();
 }
 
 function setupTheme() {
-  $('theme-btn').addEventListener('click', () => {
-    const next = currentTheme() === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    store.set('theme', next);
-    syncThemeButton();
-  });
+  document.querySelectorAll('.theme-toggle').forEach((b) => b.addEventListener('click', () => {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  }));
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeButton);
   syncThemeButton();
 }
 
+/* ---------- Answer preferences (this browser) ---------- */
+
+/** Saved choices, each checked against the lists the server accepts. */
+function answerPrefs() {
+  const style = store.get('answer.style');
+  const language = store.get('answer.language');
+  return {
+    style: STYLES.includes(style) ? style : 'balanced',
+    language: LANGUAGES.some(([value]) => value === language) ? language : 'auto',
+    showUncited: store.get('answer.uncited') !== 'hide',
+  };
+}
+
+function setAnswerPref(name, value) {
+  if (name === 'style') store.set('answer.style', value === 'balanced' ? null : value);
+  else if (name === 'language') store.set('answer.language', value === 'auto' ? null : value);
+  else if (name === 'showUncited') store.set('answer.uncited', value ? null : 'hide');
+  document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
+}
+
 async function init() {
+  document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
   setupTheme();
   setupBackground();
   setupSections();
   setupShortcuts();
   bindEvents();
-  if (location.hash === '#tasks') showView('tasks'); // before loading, so the chat never flashes
+  // Before loading, so the chat never flashes on the way to another page.
+  const page = location.hash.slice(1);
+  if (page !== 'chat' && Object.hasOwn(VIEWS, page)) showView(page);
   await loadModels();
   setInterval(loadModels, 30000);
   try {

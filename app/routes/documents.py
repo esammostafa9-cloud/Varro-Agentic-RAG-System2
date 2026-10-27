@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from app.config import settings
 from app.errors import PayloadTooLargeError
 from app.limiter import limiter
-from app.models.schemas import ChunkOut, DocumentList, DocumentOut, UrlIn
+from app.models.schemas import ChunkOut, DocumentList, DocumentOut, DocumentUsageList, UrlIn
 from app.routes.deps import DocumentIdPath, WorkspaceId
 from app.services import documents, summaries
 
@@ -37,6 +37,11 @@ def _queue_summary(background: BackgroundTasks, doc: dict) -> None:
 @router.get("/workspaces/{workspace_id}/documents", response_model=DocumentList)
 def list_documents(workspace_id: WorkspaceId) -> DocumentList:
     return DocumentList(documents=documents.list_documents(workspace_id))
+
+
+@router.get("/workspaces/{workspace_id}/document-usage", response_model=DocumentUsageList)
+def document_usage(workspace_id: WorkspaceId) -> DocumentUsageList:
+    return DocumentUsageList(documents=documents.usage(workspace_id))
 
 
 @router.post(

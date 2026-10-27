@@ -61,7 +61,9 @@ def get_messages(conversation_id: ConversationId) -> MessageList:
 @limiter.limit(f"{settings.rate_limit_per_minute}/minute")
 def send_message(request: Request, conversation_id: ConversationId, body: MessageIn) -> StreamingResponse:
     """Ask a question. Responds with a text/event-stream of sources, tokens and a final event."""
-    turn = chat.prepare(conversation_id, body.query, body.document_ids)
+    turn = chat.prepare(
+        conversation_id, body.query, body.document_ids, style=body.style, language=body.language
+    )
     return StreamingResponse(
         chat.stream(turn),
         media_type="text/event-stream",

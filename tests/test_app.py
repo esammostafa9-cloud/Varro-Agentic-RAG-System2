@@ -13,6 +13,20 @@ class TestHealthAndHeaders:
         assert data["max_upload_mb"] == 20
         assert "gsk_" not in str(data)
 
+    def test_settings_describe_the_server_without_secrets(self, client, app_env, monkeypatch):
+        monkeypatch.setattr(app_env, "rerank", False)
+        data = client.get("/api/settings").json()
+        assert data["environment"] == "development"
+        assert data["password_protected"] is False
+        assert data["runtime"]["retrieval_mode"] == "hybrid"
+        assert data["runtime"]["retrieval_k"] == app_env.retrieval_k
+        assert data["runtime"]["rerank"] is False
+        assert data["defaults"]["retrieval_k"] == app_env.retrieval_k
+        assert data["ingestion"]["ocr_available"] is False
+        assert data["ingestion"]["max_upload_mb"] == 20
+        assert "gsk_" not in str(data)
+        assert str(app_env.data_dir) not in str(data)
+
     def test_security_headers(self, client):
         headers = client.get("/").headers
         csp = headers["content-security-policy"]
@@ -171,13 +185,21 @@ class TestModels:
         assert client.get("/api/health").json()["llm"]["provider"] == "ollama"
 
     def test_rejects_unknown_provider(self, client):
-        assert client.put("/api/models/active", json={"provider": "openai"}).status_code == 422
+        assert client.put("/api/models/active", json={"provider": "anthropic"}).status_code == 422
+
+    def test_models_never_include_a_key(self, client):
+        data = client.get("/api/models").json()
+        groq_entry = next(p for p in data["providers"] if p["id"] == "groq")
+        assert groq_entry["has_key"] is True and groq_entry["key_source"] == "environment"
+        assert groq_entry["key_hint"] == "…0000"
+        assert "gsk_test_placeholder" not in str(data)
 
 
 class TestModelFactory:
-    """Uses the real factory (not the fake), without making any network call."""
+    """Uses the real factory (not the fake), without making any network call. The app is started
+    (client) so the database the provider settings live in exists."""
 
-    def test_builds_groq_and_ollama_clients(self, app_env):
+    def test_builds_groq_and_ollama_clients(self, client, app_env):
         groq_model = llm.build_chat_model("groq")
         assert isinstance(groq_model, ChatGroq)
         assert groq_model.model_name == app_env.llm_model
@@ -190,7 +212,7 @@ class TestModelFactory:
         # Ollama's default window would silently cut a long prompt.
         assert ollama_model.num_ctx == llm.OLLAMA_CONTEXT and ollama_model.format is None
 
-    def test_extraction_models_are_deterministic_json_writers(self, app_env, monkeypatch):
+    def test_extraction_models_are_deterministic_json_writers(self, client, app_env, monkeypatch):
         groq_model = llm.build_chat_model("groq", "extract")
         # langchain-groq sends 0 as 1e-8, its stand-in for "no sampling".
         assert groq_model.temperature < 1e-6 and groq_model.max_tokens == llm.EXTRACT_MAX_TOKENS
@@ -203,7 +225,7 @@ class TestModelFactory:
         other = llm.build_chat_model("groq", "extract")
         assert other.max_tokens == 6000 and other.reasoning_effort is None
 
-    def test_missing_groq_key_is_unavailable(self, app_env, monkeypatch):
+    def test_missing_groq_key_is_unavailable(self, client, app_env, monkeypatch):
         import pytest
 
         from app.errors import UnavailableError
@@ -297,6 +319,21 @@ class TestPasswordProtection:
             data = c.get("/api/health").json()
         assert data["status"] == "ok"
         assert self.PASSWORD not in str(data)
+
+    def test_settings_need_the_password_and_never_show_it(self, app_env, monkeypatch):
+        with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            assert c.get("/api/settings").status_code == 401
+            resp = c.get("/api/settings", headers=self._basic(self.PASSWORD))
+        assert resp.status_code == 200
+        assert resp.json()["password_protected"] is True
+        assert self.PASSWORD not in resp.text
+
+    def test_document_usage_needs_the_password(self, app_env, monkeypatch):
+        with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            ws = c.get("/api/workspaces", headers=self._basic(self.PASSWORD)).json()["workspaces"][0]["id"]
+            assert c.get(f"/api/workspaces/{ws}/document-usage").status_code == 401
+            ok = c.get(f"/api/workspaces/{ws}/document-usage", headers=self._basic(self.PASSWORD))
+        assert ok.status_code == 200
 
     def test_local_use_needs_no_password(self, client):
         assert client.get("/api/workspaces").status_code == 200

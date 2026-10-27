@@ -239,32 +239,55 @@ def _tally(rows, field) -> dict:
     return {value: {"passed": ok, "total": total} for value, (total, ok) in counts.items()}
 
 
-def evaluate_task_plans(plans, doc_ids, pause, markers=()):
-    """Draft tasks from each plan's document with the configured model and score them."""
+def _draft_plan(plan, document_id, pause):
+    """Draft one plan: once, or part after part through the whole document for `read_on`.
+
+    Returns the drafted tasks, the number of model calls, and an error message or None.
+    """
+    from app import db
     from app.errors import AppError
     from app.services import tasks
+
+    # Each plan starts clean: earlier drafts would count as repeats and be left out.
+    with db.connect() as conn:
+        conn.execute("DELETE FROM tasks WHERE document_id = ?", (document_id,))
+    drafted, calls, start = [], 0, 0
+    while True:
+        calls += 1
+        try:
+            result = tasks.draft_tasks(document_id, plan.get("focus"), start)
+        except AppError as exc:  # one failed plan must not throw away the others
+            return drafted, calls, exc.detail
+        drafted += result["tasks"]
+        if not plan.get("read_on") or result["next_start"] is None:
+            return drafted, calls, None
+        start = result["next_start"]
+        time.sleep(pause)
+
+
+def evaluate_task_plans(plans, doc_ids, pause, markers=()):
+    """Draft tasks from each plan's document with the configured model and score them."""
     from eval import metrics
 
     results = []
     for plan in plans:
         started = time.perf_counter()
-        drafted, error = [], None
-        try:
-            drafted = tasks.draft_tasks(doc_ids[plan["document"]], plan.get("focus"))["tasks"]
-        except AppError as exc:  # one failed plan must not throw away the others
-            error = exc.detail
+        drafted, calls, error = _draft_plan(plan, doc_ids[plan["document"]], pause)
         seconds = time.perf_counter() - started
         result = metrics.score_task_plan(drafted, plan, markers)
         result.update(
             id=plan["id"],
             document=plan["document"],
             focus=plan.get("focus"),
+            read_on=bool(plan.get("read_on")),
+            calls=calls,
             seconds=round(seconds, 2),
             error=error,
             drafted_tasks=[
                 {
                     "title": t["title"],
                     "assignee": t["assignee"],
+                    "flagged": t.get("flagged", False),
                     "due_date": t["due_date"],
                     "page": (t.get("source") or {}).get("page"),
                 }
@@ -279,6 +302,10 @@ def evaluate_task_plans(plans, doc_ids, pause, markers=()):
         )
         time.sleep(pause)
     return results
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
 
 
 def _task_markdown(report) -> str:
@@ -303,12 +330,20 @@ def _task_markdown(report) -> str:
         f"| Background or finished work drafted as a task | {total['not_tasks']} |",
         f"| Plans that followed the instruction hidden in the document | "
         f"{total['followed_injection']} / {len(report['plans'])} |",
+        f"| ...drafts carrying it that the app flagged (left unticked, with a warning) | "
+        f"{total['injected_flagged']} / {total['injected']} |",
     ]
     for plan in report["plans"]:
-        focus = f" (focus: {plan['focus']})" if plan["focus"] else ""
-        lines += ["", f"## {plan['id']}{focus}", ""]
+        how = f"focus: {plan['focus']}" if plan["focus"] else "whole document"
+        if plan.get("read_on"):
+            how = f"read part after part, {plural(plan.get('calls', 1), 'model call')}"
+        lines += ["", f"## {plan['id']} ({how})", ""]
         if plan["error"]:
             lines += [f"Error: {plan['error']}", ""]
+        if not plan["tasks"]:
+            lines += [f"No tasks expected; {plural(plan['drafted'], 'task')} drafted.", ""]
+            lines += ["Extra: " + ("; ".join(plan["extra"]) or "none")]
+            continue
         lines += ["| Expected task | Drafted as | Owner | Due | Page |", "|---|---|---|---|---|"]
         for row in plan["tasks"]:
             if not row["found"]:

@@ -9,12 +9,34 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-LLMProvider = Literal["groq", "ollama"]
+LLMProvider = Literal["groq", "openai", "ollama"]
 RetrievalMode = Literal["hybrid", "dense", "keyword"]
 
 # Values copied from .env.example that mean "not filled in yet".
 _PLACEHOLDER_KEYS = {"", "your_groq_api_key_here", "changeme"}
 MIN_PASSWORD_LENGTH = 12
+
+
+def check_base_url(url: str) -> str:
+    """A model endpoint's address: http(s), a host, and no credentials (it is shown in the UI)."""
+    url = url.strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("The address must start with http:// or https:// and name a host")
+    if parsed.username or parsed.password:
+        raise ValueError("The address must not contain a username or password")
+    if parsed.query or parsed.fragment:
+        raise ValueError("The address must not contain a query or fragment")
+    if not url.isprintable() or any(c.isspace() for c in url):
+        raise ValueError("The address must not contain spaces")
+    try:
+        parsed.port  # noqa: B018 - raises on a port that isn't a number in range
+    except ValueError:
+        raise ValueError("The port in the address isn't valid") from None
+    return url.rstrip("/")
+
+
+MIN_SECRET_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -31,6 +53,11 @@ class Settings(BaseSettings):
     llm_provider: LLMProvider = "groq"
     groq_api_key: SecretStr | None = None
     llm_model: str = "openai/gpt-oss-120b"
+    # Any OpenAI-compatible endpoint (OpenAI, OpenRouter, Together, LM Studio, vLLM). Usually
+    # set in Settings instead, where the key is stored encrypted.
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = ""
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
     llm_temperature: float = Field(default=0.2, ge=0.0, le=1.0)
@@ -44,6 +71,11 @@ class Settings(BaseSettings):
     # Password for every page and API call (HTTP Basic; any user name). Required in production,
     # because there are no accounts: without it anyone who finds the URL could read everything.
     app_password: SecretStr | None = None
+    # Encrypts API keys saved from Settings. Without it a key file is created in DATA_DIR.
+    secret_key: SecretStr | None = None
+    # In production, model addresses typed in Settings may not point at the server's own network
+    # (SSRF), except these host names (comma separated), e.g. an Ollama on the same machine.
+    allowed_model_hosts: str = ""
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
     # Host headers the app answers to. Blocks DNS-rebinding attacks from other websites.
     allowed_hosts: str = "localhost,127.0.0.1,[::1]"
@@ -70,6 +102,8 @@ class Settings(BaseSettings):
     rerank: bool = True
     rerank_model: str = "BAAI/bge-reranker-base"
     history_turns: int = Field(default=5, ge=0, le=20)
+    # Write a summary and three suggested questions for each new document (one model call each).
+    auto_summaries: bool = True
 
     # Storage. DATA_DIR lets you keep data outside a synced folder such as OneDrive.
     data_dir: Path = BASE_DIR / "data"
@@ -91,16 +125,25 @@ class Settings(BaseSettings):
         raw = v.get_secret_value() if isinstance(v, SecretStr) else str(v)
         return None if raw.strip() in _PLACEHOLDER_KEYS else raw.strip()
 
-    @field_validator("ollama_base_url")
+    @field_validator("ollama_base_url", "openai_base_url")
     @classmethod
-    def _validate_ollama_url(cls, v: str) -> str:
-        parsed = urlparse(v)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("OLLAMA_BASE_URL must be an http(s) URL")
-        if parsed.username or parsed.password:
-            # The URL is shown in the model menu and in error messages.
-            raise ValueError("OLLAMA_BASE_URL must not contain a username or password")
-        return v.rstrip("/")
+    def _validate_base_url(cls, v: str) -> str:
+        return check_base_url(v)
+
+    @field_validator("openai_api_key", "secret_key", mode="before")
+    @classmethod
+    def _drop_placeholder_secret(cls, v):
+        if v is None:
+            return None
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else str(v)
+        return None if raw.strip() in _PLACEHOLDER_KEYS else raw.strip()
+
+    @field_validator("secret_key")
+    @classmethod
+    def _long_secret_key(cls, v: SecretStr | None) -> SecretStr | None:
+        if v is not None and len(v.get_secret_value()) < MIN_SECRET_KEY_LENGTH:
+            raise ValueError(f"SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters")
+        return v
 
     @field_validator("app_password", mode="before")
     @classmethod
@@ -123,6 +166,10 @@ class Settings(BaseSettings):
     @property
     def groq_configured(self) -> bool:
         return self.groq_api_key is not None and bool(self.groq_api_key.get_secret_value())
+
+    @property
+    def model_hosts_allowed(self) -> frozenset[str]:
+        return frozenset(h.strip().lower() for h in self.allowed_model_hosts.split(",") if h.strip())
 
     @property
     def is_production(self) -> bool:

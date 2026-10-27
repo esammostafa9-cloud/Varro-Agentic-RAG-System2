@@ -31,8 +31,9 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
-# At INFO these log every request URL (web pages, Groq, Ollama), and signed links carry tokens.
-for _name in ("httpx", "httpcore", "groq"):
+# At INFO these log every request URL (web pages, Groq, Ollama), and signed links carry tokens;
+# the OpenAI SDK logs whole requests, prompts and passages included, at DEBUG.
+for _name in ("httpx", "httpcore", "groq", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 # Windows can map .js to text/plain in the registry, which breaks ES modules under nosniff.
@@ -262,10 +263,12 @@ class SameOriginWriteMiddleware:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.rag import embeddings
+    from app.services import preferences
     from app.services import workspaces as workspace_service
 
     db.init_db()
     workspace_service.ensure_default_workspace()
+    preferences.apply_saved()
     logger.info("Loading embeddings model (first run downloads it)...")
     try:
         await anyio.to_thread.run_sync(embeddings.get_embeddings)
