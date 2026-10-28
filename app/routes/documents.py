@@ -9,8 +9,8 @@ from app.config import settings
 from app.errors import PayloadTooLargeError
 from app.limiter import limiter
 from app.models.schemas import ChunkOut, DocumentList, DocumentOut, DocumentUsageList, UrlIn
-from app.routes.deps import DocumentIdPath, WorkspaceId
-from app.services import documents, summaries
+from app.routes.deps import CurrentUser, DocumentIdPath, WorkspaceId
+from app.services import audit, documents, summaries
 
 router = APIRouter()
 
@@ -27,6 +27,11 @@ def _read_limited(file: UploadFile) -> bytes:
         if len(buf) > settings.max_upload_bytes:
             raise PayloadTooLargeError(f"File exceeds the {settings.max_upload_size_mb} MB limit")
     return bytes(buf)
+
+
+def _record(action: str, user: dict, doc: dict) -> None:
+    detail = {"filename": doc["filename"], "workspace": doc["workspace_id"]}
+    audit.record(action, user_id=user["id"], target_type="document", target_id=doc["id"], detail=detail)
 
 
 def _queue_summary(background: BackgroundTasks, doc: dict) -> None:
@@ -54,11 +59,13 @@ def upload_document(
     request: Request,
     workspace_id: WorkspaceId,
     background: BackgroundTasks,
+    user: CurrentUser,
     file: UploadFile = File(...),
 ) -> DocumentOut:
     data = _read_limited(file)
     doc = documents.add_upload(workspace_id, file.filename or "document", data)
     _queue_summary(background, doc)
+    _record("document.added", user, doc)
     return DocumentOut(**doc)
 
 
@@ -73,15 +80,19 @@ def add_url(
     workspace_id: WorkspaceId,
     body: UrlIn,
     background: BackgroundTasks,
+    user: CurrentUser,
 ) -> DocumentOut:
     doc = documents.add_url(workspace_id, body.url)
     _queue_summary(background, doc)
+    _record("document.added", user, doc)
     return DocumentOut(**doc)
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_document(document_id: DocumentIdPath) -> Response:
+def delete_document(document_id: DocumentIdPath, user: CurrentUser) -> Response:
+    doc = documents.get_document(document_id)
     documents.delete_document(document_id)
+    _record("document.removed", user, doc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

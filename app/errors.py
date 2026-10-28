@@ -37,3 +37,16 @@ class UnavailableError(AppError):
     """A required service (such as the language model) is not set up or reachable."""
 
     status_code = 503
+
+
+class AuthRequiredError(AppError):
+    """No one is signed in (or the session ended). The browser shows the sign-in screen."""
+
+    status_code = 401
+    code = "auth_required"
+
+
+class ForbiddenError(AppError):
+    """Signed in, but this needs an admin."""
+
+    status_code = 403

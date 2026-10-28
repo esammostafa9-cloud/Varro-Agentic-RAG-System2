@@ -60,6 +60,10 @@
       Documents
       <span class="nav-badges"><span class="nav-count" id="documents-count" hidden></span></span>
     </button>
+    <button class="new-chat-btn page-nav" type="button" id="admin-nav" hidden>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
+      People and access
+    </button>
 
     <div class="sidebar-scroll">
       <section class="side-section" id="library-section">
@@ -117,7 +121,18 @@
     </div>
 
     <div class="sidebar-foot">
-      <span class="foot-note" title="Your documents, index and conversations are stored on this computer">
+      <div class="user-menu" id="user-menu-wrap" hidden>
+        <button class="user-chip" type="button" id="user-btn" aria-haspopup="menu" aria-expanded="false">
+          <span class="user-avatar" id="user-avatar" aria-hidden="true"></span>
+          <span class="user-text"><span class="user-name" id="user-name"></span><span class="user-role" id="user-role"></span></span>
+        </button>
+        <div class="menu menu-up" id="user-menu" role="menu" hidden>
+          <button role="menuitem" type="button" data-action="password">Change password</button>
+          <div class="menu-sep" role="separator"></div>
+          <button role="menuitem" type="button" data-action="logout">Sign out</button>
+        </div>
+      </div>
+      <span class="foot-note" id="foot-local" title="Your documents, index and conversations are stored on this computer">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         Stored locally
       </span>
@@ -472,6 +487,93 @@
     </div>
   </section>
 
+  <!-- ===================== People and access ===================== -->
+  <section class="page-view" id="admin-view" aria-labelledby="admin-title" hidden>
+    <header class="chat-head">
+      <button class="icon-btn only-narrow sidebar-toggle" id="admin-sidebar-toggle" type="button" aria-label="Show library and conversations" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="crumbs" aria-label="Location">
+        <h1 class="chat-title" id="admin-title" tabindex="-1">People and access</h1>
+      </nav>
+      <div class="chat-actions">
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      </div>
+    </header>
+    <div class="page-scroll">
+      <div class="page-body settings">
+        <section class="set-section" aria-labelledby="adm-people-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="adm-people-title">People</h2>
+            <p class="set-desc">Admins manage people, models and settings and can open every workspace. Members open the workspaces they are added to.</p>
+          </div>
+          <div class="adm-block">
+            <table class="adm-table" id="adm-people">
+              <caption class="sr-only">People with an account</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col" class="col-wide">Last sign-in</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="adm-people-rows"></tbody>
+            </table>
+            <form class="adm-form" id="adm-add" autocomplete="off" novalidate>
+              <h3 class="lib-label">Add a person</h3>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Name</span><input class="input" id="adm-add-name" maxlength="80" required></label>
+                <label class="field"><span class="field-label">Email</span><input class="input" id="adm-add-email" type="email" maxlength="254" required></label>
+              </div>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Role</span>
+                  <select class="input" id="adm-add-role"><option value="member">Member</option><option value="admin">Admin</option></select>
+                </label>
+                <label class="field"><span class="field-label">First password</span>
+                  <span class="set-inline"><input class="input" id="adm-add-password" type="text" minlength="10" maxlength="200" spellcheck="false" required><button class="btn" type="button" id="adm-add-generate">Generate</button></span>
+                </label>
+              </div>
+              <p class="field-note">Share the first password privately. They can change it after signing in.</p>
+              <p class="form-error" id="adm-add-error" role="alert" hidden></p>
+              <div class="set-form-actions"><button class="btn btn-primary" type="submit">Add person</button></div>
+            </form>
+          </div>
+        </section>
+
+        <section class="set-section" aria-labelledby="adm-access-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="adm-access-title">Workspace access</h2>
+            <p class="set-desc">Who can open a workspace&rsquo;s documents and tasks. Conversations stay private to the person who started them.</p>
+          </div>
+          <div class="adm-block">
+            <label class="field"><span class="field-label">Workspace</span><select class="input" id="adm-ws"></select></label>
+            <ul class="adm-members" id="adm-members"></ul>
+          </div>
+        </section>
+
+        <section class="set-section" aria-labelledby="adm-log-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="adm-log-title">Activity</h2>
+            <p class="set-desc">Sign-ins and changes, newest first. Names and settings only: never document text or questions.</p>
+          </div>
+          <div class="adm-block">
+            <label class="field"><span class="field-label">Show</span>
+              <select class="input" id="adm-log-filter">
+                <option value="">Everything</option>
+                <option value="auth.">Sign-ins</option>
+                <option value="user.">People</option>
+                <option value="workspace.">Workspaces</option>
+                <option value="document.">Documents</option>
+                <option value="settings.">Search settings</option>
+                <option value="provider.">Models</option>
+              </select>
+            </label>
+            <table class="adm-table" id="adm-log">
+              <caption class="sr-only">Activity, newest first</caption>
+              <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+              <tbody id="adm-log-rows"></tbody>
+            </table>
+            <div class="set-form-actions"><button class="btn" type="button" id="adm-log-more" hidden>Show older</button></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
   <!-- ===================== Source viewer ===================== -->
   <aside class="viewer" id="viewer" aria-label="Source viewer" hidden>
     <div class="viewer-head">
@@ -508,6 +610,35 @@
     </div>
   </aside>
 </main>
+
+<div class="auth-screen" id="auth-screen" hidden>
+  <form class="auth-card" id="auth-form" autocomplete="on" novalidate>
+    <span class="auth-brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect class="brand-highlight" x="8.6" y="8.4" width="13.4" height="7.2" rx="1.6" stroke="none"/><path d="M3 5.5h18M3 12h3.2M11 12h8.6M3 18.5h11"/></svg></span>
+    <h1 class="auth-title" id="auth-title">Sign in to Sentinel</h1>
+    <p class="auth-sub" id="auth-sub"></p>
+    <label class="field" id="auth-name-field" hidden><span class="field-label">Your name</span><input class="input" id="auth-name" autocomplete="name" maxlength="80"></label>
+    <label class="field"><span class="field-label">Email</span><input class="input" id="auth-email" type="email" autocomplete="username" maxlength="254" required></label>
+    <label class="field"><span class="field-label">Password</span><input class="input" id="auth-password" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <label class="field" id="auth-code-field" hidden><span class="field-label">Setup code</span><input class="input" id="auth-code" autocomplete="off" spellcheck="false" maxlength="40"><span class="field-note">Shown in the server&rsquo;s console when it started.</span></label>
+    <p class="form-error" id="auth-error" role="alert" hidden></p>
+    <button class="btn btn-primary btn-lg" type="submit" id="auth-submit">Sign in</button>
+  </form>
+</div>
+
+<dialog class="dialog" id="password-dialog" aria-labelledby="password-dialog-title">
+  <form class="dialog-form" id="password-form" autocomplete="off" novalidate>
+    <h3 class="dialog-title" id="password-dialog-title">Change your password</h3>
+    <p class="dialog-body" id="pw-forced" hidden>An admin set your current password. Choose your own to continue.</p>
+    <label class="field"><span class="field-label">Current password</span><input class="input" id="pw-current" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <label class="field"><span class="field-label">New password</span><input class="input" id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required></label>
+    <p class="field-note">At least 10 characters. Your other signed-in browsers will be signed out.</p>
+    <p class="form-error" id="pw-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button class="btn" type="button" id="pw-cancel">Cancel</button>
+      <button class="btn btn-primary" type="submit">Change password</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="dialog" id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-body">
   <form method="dialog" class="dialog-form" id="dialog-form">

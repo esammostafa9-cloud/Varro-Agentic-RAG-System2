@@ -2,6 +2,7 @@ from langchain_groq import ChatGroq
 from langchain_ollama import ChatOllama
 
 from app.rag import llm
+from tests.conftest import setup_body
 
 
 class TestHealthAndHeaders:
@@ -82,7 +83,10 @@ class TestHealthAndHeaders:
         monkeypatch.setattr(app_env, "environment", "production")
         monkeypatch.setattr(app_env, "app_password", SecretStr("correct horse battery staple"))
         auth = {"Authorization": "Basic " + base64.b64encode(b"me:correct horse battery staple").decode()}
-        with TestClient(create_app()) as c:
+        # Production cookies are Secure (and __Host-), so the browser must be on https.
+        with TestClient(create_app(), base_url="https://testserver") as c:
+            assert c.post("/api/auth/setup", json=setup_body(), headers=auth).status_code == 200
+            assert c.cookies.get("__Host-sentinel_session")
             assert c.get("/api/docs", headers=auth).status_code == 404
             assert c.get("/api/openapi.json", headers=auth).status_code == 404
 
@@ -96,10 +100,11 @@ class TestHealthAndHeaders:
         from app.main import create_app
         from app.services import workspaces
 
-        def boom():
+        def boom(*args):
             raise RuntimeError("secret internal path C:/x")
 
         with TestClient(create_app(), raise_server_exceptions=False) as c:
+            c.post("/api/auth/setup", json=setup_body())
             monkeypatch.setattr(workspaces, "list_workspaces", boom)
             resp = c.get("/api/workspaces")
         assert resp.status_code == 500
@@ -110,7 +115,7 @@ class TestHardening:
     def test_crash_response_keeps_security_headers_and_logs_no_message(self, client, monkeypatch, caplog):
         from app.services import workspaces
 
-        def boom():
+        def boom(*args):
             raise RuntimeError("text from a private document")
 
         monkeypatch.setattr(workspaces, "list_workspaces", boom)
@@ -142,8 +147,8 @@ class TestHardening:
         limiter.reset()
         limiter.enabled = True
         try:
-            for _ in range(61):
-                resp = client.put("/api/messages/999999/feedback", json={"rating": "up"})
+            for _ in range(11):
+                resp = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "x"})
         finally:
             limiter.enabled = False
             limiter.reset()
@@ -311,8 +316,16 @@ class TestPasswordProtection:
                 assert resp.headers["x-content-type-options"] == "nosniff"
             assert c.get("/api/workspaces", headers=self._basic("wrong password!!")).status_code == 401
             assert c.get("/api/workspaces", headers={"Authorization": "Basic !!notbase64"}).status_code == 401
-            assert c.get("/api/workspaces", headers=self._basic(self.PASSWORD)).status_code == 200
             assert c.get("/", headers=self._basic(self.PASSWORD, user="")).status_code == 200
+            # Past the password, the API still needs someone signed in: no browser prompt this time.
+            behind = c.get("/api/workspaces", headers=self._basic(self.PASSWORD))
+            assert behind.status_code == 401 and behind.json()["code"] == "auth_required"
+            assert "www-authenticate" not in behind.headers
+            assert (
+                c.post("/api/auth/setup", json=setup_body(), headers=self._basic(self.PASSWORD)).status_code
+                == 200
+            )
+            assert c.get("/api/workspaces", headers=self._basic(self.PASSWORD)).status_code == 200
 
     def test_health_check_stays_open_for_the_host(self, app_env, monkeypatch):
         with self._client(app_env, monkeypatch, self.PASSWORD) as c:
@@ -323,6 +336,7 @@ class TestPasswordProtection:
     def test_settings_need_the_password_and_never_show_it(self, app_env, monkeypatch):
         with self._client(app_env, monkeypatch, self.PASSWORD) as c:
             assert c.get("/api/settings").status_code == 401
+            c.post("/api/auth/setup", json=setup_body(), headers=self._basic(self.PASSWORD))
             resp = c.get("/api/settings", headers=self._basic(self.PASSWORD))
         assert resp.status_code == 200
         assert resp.json()["password_protected"] is True
@@ -330,6 +344,7 @@ class TestPasswordProtection:
 
     def test_document_usage_needs_the_password(self, app_env, monkeypatch):
         with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            c.post("/api/auth/setup", json=setup_body(), headers=self._basic(self.PASSWORD))
             ws = c.get("/api/workspaces", headers=self._basic(self.PASSWORD)).json()["workspaces"][0]["id"]
             assert c.get(f"/api/workspaces/{ws}/document-usage").status_code == 401
             ok = c.get(f"/api/workspaces/{ws}/document-usage", headers=self._basic(self.PASSWORD))

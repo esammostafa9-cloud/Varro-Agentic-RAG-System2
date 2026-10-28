@@ -1,10 +1,20 @@
 /* Sentinel RAG: API client. All network access goes through this module. */
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code = '') {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
+  }
+}
+
+/** The session ended (or never began): the app listens for this and shows the sign-in screen. */
+function signedOut(data, status) {
+  if (status === 401 && data && data.code === 'auth_required') {
+    window.dispatchEvent(new CustomEvent('sentinel:signed-out'));
+  } else if (status === 403 && data && data.code === 'password_change_required') {
+    window.dispatchEvent(new CustomEvent('sentinel:password-change'));
   }
 }
 
@@ -44,13 +54,36 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   }
   if (res.status === 204) return null;
   const data = await readJson(res);
-  if (!res.ok) throw new ApiError(errorMessage(data, res.status), res.status);
+  if (!res.ok) {
+    signedOut(data, res.status);
+    throw new ApiError(errorMessage(data, res.status), res.status, data && data.code ? data.code : '');
+  }
   return data;
 }
 
 const enc = encodeURIComponent;
 
+const query = (params) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+  return q.toString() ? `?${q}` : '';
+};
+
 export const api = {
+  me: () => request('/api/auth/me'),
+  setup: (body) => request('/api/auth/setup', { method: 'POST', body }),
+  login: (email, password) => request('/api/auth/login', { method: 'POST', body: { email, password } }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  changePassword: (current, next) => request('/api/auth/password', {
+    method: 'POST', body: { current_password: current, new_password: next },
+  }),
+  users: () => request('/api/admin/users'),
+  createUser: (body) => request('/api/admin/users', { method: 'POST', body }),
+  updateUser: (id, changes) => request(`/api/admin/users/${enc(id)}`, { method: 'PATCH', body: changes }),
+  people: (ws) => request(`/api/workspaces/${enc(ws)}/people`),
+  addMember: (ws, user) => request(`/api/admin/workspaces/${enc(ws)}/members/${enc(user)}`, { method: 'PUT' }),
+  removeMember: (ws, user) => request(`/api/admin/workspaces/${enc(ws)}/members/${enc(user)}`, { method: 'DELETE' }),
+  audit: ({ before, action } = {}) => request(`/api/admin/audit${query({ before, action })}`),
+
   health: () => request('/api/health'),
   settings: () => request('/api/settings'),
   patchSettings: (changes) => request('/api/settings', { method: 'PATCH', body: changes }),
@@ -112,8 +145,12 @@ export function uploadFile(ws, file, { onProgress, onSent } = {}) {
     xhr.upload.addEventListener('load', () => onSent && onSent());
     xhr.addEventListener('load', () => {
       const data = xhr.response;
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new ApiError(errorMessage(data, xhr.status), xhr.status));
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+        return;
+      }
+      signedOut(data, xhr.status);
+      reject(new ApiError(errorMessage(data, xhr.status), xhr.status));
     });
     xhr.addEventListener('error', () => reject(new ApiError(errorMessage(null, 0), 0)));
     const form = new FormData();
@@ -153,6 +190,7 @@ export async function streamMessage(conversationId, body, { signal, onEvent }) {
   }
   if (!res.ok) {
     const data = await readJson(res);
+    signedOut(data, res.status);
     throw new ApiError(errorMessage(data, res.status), res.status);
   }
   const reader = res.body.getReader();

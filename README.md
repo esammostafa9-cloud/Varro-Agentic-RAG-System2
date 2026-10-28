@@ -17,6 +17,7 @@ Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come f
 - **Streaming responses.** Answers appear word by word over Server-Sent Events, with a Stop button and a Try again button if anything fails.
 - **Many formats.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link. Scanned PDFs are read with OCR on your own computer once the optional OCR package is installed.
 - **No duplicates.** Adding a file or web page that is already in the workspace is refused with its existing name, before any work is done.
+- **One person, or a team.** On your own computer there is nothing to sign in to. With `TEAM_MODE=true` everyone signs in: admins add people, decide who can open each workspace, manage models and settings, and see an activity log; members use the workspaces they are added to. Conversations stay private to whoever started them.
 - **Workspaces.** Keep separate document collections (for example "Thesis" and "Networks course"). Questions only search the current workspace, and you can untick documents to narrow the search further.
 - **Saved conversations.** Every chat is stored in SQLite with its sources, survives restarts, and can be searched, renamed, deleted or exported to Markdown. Follow-up questions use the last five exchanges.
 - **Summaries and suggested questions.** Each new document gets a short summary and three questions specific to it. Any document can be previewed without asking a question.
@@ -137,6 +138,7 @@ All settings are environment variables (or entries in `.env`). The search settin
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names the server answers to. |
 | `ALLOWED_ORIGINS` | `http://localhost:8000,...` | Extra web origins allowed to call the API. |
 | `ENVIRONMENT` | `development` | `production` turns off the API docs and requires `APP_PASSWORD`. |
+| `TEAM_MODE` | `false` | Accounts and sign-in for several people. Off, the app is used by one person (or everyone who knows `APP_PASSWORD`) as its admin. Turning it on later shows a setup screen that asks for a one-time code printed in the server's console; the first account becomes the admin and keeps the existing conversations. Passwords an admin sets (first passwords, resets) must be changed at the next sign-in. |
 | `APP_PASSWORD` | none | Password for every page and API call (the browser asks for it). Required in production, 12 characters or more. |
 
 ## API
@@ -146,6 +148,13 @@ Interactive docs (Swagger UI, served by the app itself) are at `/api/docs` when 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | Status and active model |
+| GET | `/api/auth/me` | Who is signed in, and whether setup is needed |
+| POST | `/api/auth/setup`, `/api/auth/login`, `/api/auth/logout` | First admin, sign in, sign out (team mode) |
+| POST | `/api/auth/password` | Change your own password |
+| GET, POST, PATCH | `/api/admin/users`, `/api/admin/users/{id}` | People: list, add, change role, reset password, deactivate (admins) |
+| PUT, DELETE | `/api/admin/workspaces/{id}/members/{user}` | Who can open a workspace (admins) |
+| GET | `/api/workspaces/{id}/people` | Everyone who can open a workspace |
+| GET | `/api/admin/audit` | The activity log, newest first (admins) |
 | GET, PATCH | `/api/settings` | The server's configuration (no secrets); change the search settings |
 | POST | `/api/settings/reset` | Search settings back to the `.env` values |
 | PUT | `/api/providers/{id}` | Test and save a provider's key, model or address (`groq`, `openai`, `ollama`) |

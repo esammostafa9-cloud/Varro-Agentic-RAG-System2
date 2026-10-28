@@ -1,10 +1,9 @@
 """Conversation endpoints, including the streaming chat endpoint."""
 
 import re
-from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Path, Request, Response, status
+from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.config import settings
@@ -19,17 +18,16 @@ from app.models.schemas import (
     MessageIn,
     MessageList,
 )
-from app.routes.deps import ConversationId, WorkspaceId
+from app.routes.deps import ConversationId, CurrentUser, MessageId, WorkspaceId
 from app.services import chat, conversations
 
 router = APIRouter()
 
-MessageId = Annotated[int, Path(ge=1, le=2**53, description="Message id")]
-
 
 @router.get("/workspaces/{workspace_id}/conversations", response_model=ConversationList)
-def list_conversations(workspace_id: WorkspaceId) -> ConversationList:
-    return ConversationList(conversations=conversations.list_conversations(workspace_id))
+def list_conversations(workspace_id: WorkspaceId, user: CurrentUser) -> ConversationList:
+    """The signed-in person's conversations: each one is private to whoever started it."""
+    return ConversationList(conversations=conversations.list_conversations(workspace_id, user["id"]))
 
 
 @router.post(
@@ -37,8 +35,10 @@ def list_conversations(workspace_id: WorkspaceId) -> ConversationList:
     response_model=ConversationOut,
     status_code=status.HTTP_201_CREATED,
 )
-def create_conversation(workspace_id: WorkspaceId, body: ConversationIn) -> ConversationOut:
-    return ConversationOut(**conversations.create_conversation(workspace_id, body.title))
+def create_conversation(
+    workspace_id: WorkspaceId, body: ConversationIn, user: CurrentUser
+) -> ConversationOut:
+    return ConversationOut(**conversations.create_conversation(workspace_id, body.title, user["id"]))
 
 
 @router.patch("/conversations/{conversation_id}", response_model=ConversationOut)

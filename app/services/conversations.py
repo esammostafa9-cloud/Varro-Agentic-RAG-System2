@@ -18,12 +18,15 @@ FROM conversations c
 """
 
 
-def list_conversations(workspace_id: str) -> list[dict]:
+def list_conversations(workspace_id: str, user_id: str | None = None) -> list[dict]:
+    """The workspace's conversations; only `user_id`'s when given."""
     workspaces.get_workspace(workspace_id)
+    where, params = " WHERE c.workspace_id = ?", [workspace_id]
+    if user_id is not None:
+        where += " AND c.user_id = ?"
+        params.append(user_id)
     with db.connect() as conn:
-        rows = conn.execute(
-            _SELECT + " WHERE c.workspace_id = ? ORDER BY c.updated_at DESC", (workspace_id,)
-        ).fetchall()
+        rows = conn.execute(_SELECT + where + " ORDER BY c.updated_at DESC", params).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -35,15 +38,16 @@ def get_conversation(conversation_id: str) -> dict:
     return dict(row)
 
 
-def create_conversation(workspace_id: str, title: str | None = None) -> dict:
+def create_conversation(workspace_id: str, title: str | None = None, user_id: str | None = None) -> dict:
     workspaces.get_workspace(workspace_id)
     conversation_id = db.new_id()
     stamp = db.now()
     with db.connect() as conn:
         conn.execute(
-            """INSERT INTO conversations (id, workspace_id, title, title_locked, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (conversation_id, workspace_id, title or DEFAULT_TITLE, 1 if title else 0, stamp, stamp),
+            """INSERT INTO conversations
+                   (id, workspace_id, title, title_locked, created_at, updated_at, user_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (conversation_id, workspace_id, title or DEFAULT_TITLE, 1 if title else 0, stamp, stamp, user_id),
         )
     return get_conversation(conversation_id)
 

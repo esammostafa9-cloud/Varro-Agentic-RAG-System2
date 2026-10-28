@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     # Password for every page and API call (HTTP Basic; any user name). Required in production,
     # because there are no accounts: without it anyone who finds the URL could read everything.
     app_password: SecretStr | None = None
+    # Accounts and sign-in, for several people sharing this server. Off: one person uses the app
+    # (on their own computer, or everyone who knows APP_PASSWORD) and is its admin, with no sign-in.
+    team_mode: bool = False
     # Encrypts API keys saved from Settings. Without it a key file is created in DATA_DIR.
     secret_key: SecretStr | None = None
     # In production, model addresses typed in Settings may not point at the server's own network

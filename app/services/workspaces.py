@@ -12,9 +12,17 @@ FROM workspaces w
 """
 
 
-def list_workspaces() -> list[dict]:
+def list_workspaces(user: dict | None = None) -> list[dict]:
+    """Every workspace, or only those `user` may open (admins open them all)."""
     with db.connect() as conn:
-        rows = conn.execute(_SELECT + " ORDER BY w.created_at").fetchall()
+        if user is None or user.get("role") == "admin":
+            rows = conn.execute(_SELECT + " ORDER BY w.created_at").fetchall()
+        else:
+            rows = conn.execute(
+                _SELECT + " JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ? "
+                "ORDER BY w.created_at",
+                (user["id"],),
+            ).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -26,13 +34,20 @@ def get_workspace(workspace_id: str) -> dict:
     return dict(row)
 
 
-def create_workspace(name: str) -> dict:
+def create_workspace(name: str, creator_id: str | None = None) -> dict:
+    """A new workspace; whoever creates it becomes a member."""
     workspace_id = db.new_id()
+    stamp = db.now()
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)",
-            (workspace_id, name, db.now()),
+            (workspace_id, name, stamp),
         )
+        if creator_id is not None:
+            conn.execute(
+                "INSERT INTO workspace_members (workspace_id, user_id, added_at) VALUES (?, ?, ?)",
+                (workspace_id, creator_id, stamp),
+            )
     return get_workspace(workspace_id)
 
 

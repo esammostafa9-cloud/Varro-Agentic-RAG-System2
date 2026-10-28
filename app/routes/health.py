@@ -20,7 +20,8 @@ from app.models.schemas import (
     SettingsOut,
 )
 from app.rag import llm, ocr
-from app.services import preferences
+from app.routes.deps import AdminUser
+from app.services import audit, preferences
 
 router = APIRouter()
 
@@ -68,16 +69,20 @@ def get_settings() -> SettingsOut:
 
 @router.patch("/settings", response_model=SettingsOut)
 @limiter.limit("30/minute")
-def change_settings(request: Request, body: preferences.RuntimeSettings) -> SettingsOut:
-    """Change how answers are found. Only the fields sent change; they apply at once."""
+def change_settings(request: Request, body: preferences.RuntimeSettings, admin: AdminUser) -> SettingsOut:
+    """Change how answers are found, for everyone. Only the fields sent change; they apply at once."""
     preferences.update(body)
+    audit.record(
+        "settings.changed", user_id=admin["id"], detail={"fields": sorted(body.model_dump(exclude_none=True))}
+    )
     return _settings()
 
 
 @router.post("/settings/reset", response_model=SettingsOut)
 @limiter.limit("10/minute")
-def reset_settings(request: Request) -> SettingsOut:
+def reset_settings(request: Request, admin: AdminUser) -> SettingsOut:
     preferences.reset()
+    audit.record("settings.reset", user_id=admin["id"])
     return _settings()
 
 
@@ -107,17 +112,19 @@ def list_models() -> ModelsOut:
 
 
 @router.put("/models/active", response_model=ModelsOut)
-def set_model(body: SetProviderIn) -> ModelsOut:
+def set_model(body: SetProviderIn, admin: AdminUser) -> ModelsOut:
+    """Switch the model everyone's answers use."""
     ok, reason = llm.provider_status(body.provider)
     if not ok:
         raise ValidationError(reason)
     llm.set_active_provider(body.provider)
+    audit.record("provider.activated", user_id=admin["id"], detail={"provider": body.provider})
     return _models()
 
 
 @router.put("/providers/{provider}", response_model=ModelsOut)
 @limiter.limit("10/minute")
-def save_provider(request: Request, provider: ProviderId, body: ProviderIn) -> ModelsOut:
+def save_provider(request: Request, provider: ProviderId, body: ProviderIn, admin: AdminUser) -> ModelsOut:
     """Test a key, model or address with the provider, then save it. Nothing is saved on failure."""
     llm.save_provider(
         provider,
@@ -126,18 +133,22 @@ def save_provider(request: Request, provider: ProviderId, body: ProviderIn) -> M
         base_url=body.base_url,
         activate=body.activate,
     )
+    # Which fields changed, never their values: the key in particular stays out of the log.
+    fields = sorted(k for k in ("api_key", "model", "base_url") if getattr(body, k) is not None)
+    audit.record("provider.saved", user_id=admin["id"], detail={"provider": provider, "fields": fields})
     return _models()
 
 
 @router.delete("/providers/{provider}/key", response_model=ModelsOut)
 @limiter.limit("10/minute")
-def forget_provider_key(request: Request, provider: ProviderId) -> ModelsOut:
+def forget_provider_key(request: Request, provider: ProviderId, admin: AdminUser) -> ModelsOut:
     llm.forget_key(provider)
+    audit.record("provider.key_removed", user_id=admin["id"], detail={"provider": provider})
     return _models()
 
 
 @router.get("/providers/{provider}/models", response_model=ProviderModelsOut)
 @limiter.limit("20/minute")
-def provider_models(request: Request, provider: ProviderId) -> ProviderModelsOut:
+def provider_models(request: Request, provider: ProviderId, admin: AdminUser) -> ProviderModelsOut:
     """The models the provider offers with the saved settings (costs no tokens)."""
     return ProviderModelsOut(models=llm.remote_models(provider))

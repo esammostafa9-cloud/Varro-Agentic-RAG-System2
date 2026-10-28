@@ -1,4 +1,4 @@
-"""SQLite storage for workspaces, documents, conversations and app settings.
+"""SQLite storage for accounts, workspaces, documents, conversations, tasks and app settings.
 
 Uses the standard library driver with one short-lived connection per unit of work, which
 is safe across FastAPI's threadpool. Vectors live in Chroma; this database holds everything else.
@@ -94,6 +94,51 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL
 );
+
+-- People who can sign in. Admins manage people, models and settings and see every workspace;
+-- members see the workspaces they belong to. Accounts are deactivated, never deleted, so the
+-- audit log keeps naming who did what.
+CREATE TABLE IF NOT EXISTS users (
+    id             TEXT PRIMARY KEY,
+    email          TEXT NOT NULL UNIQUE,
+    name           TEXT NOT NULL,
+    role           TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+    password_hash  TEXT NOT NULL,
+    active         INTEGER NOT NULL DEFAULT 1,
+    created_at     TEXT NOT NULL,
+    last_login_at  TEXT
+);
+
+-- Signed-in browsers. Only a hash of the cookie's token is stored.
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash    TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TEXT NOT NULL,
+    last_seen_at  TEXT NOT NULL,
+    expires_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+    workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    added_at      TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_members_user ON workspace_members(user_id);
+
+-- Who did what, for admins. Ids, names and field names only: never document text, questions,
+-- passwords or keys.
+CREATE TABLE IF NOT EXISTS audit_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    at           TEXT NOT NULL,
+    user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    action       TEXT NOT NULL,
+    target_type  TEXT,
+    target_id    TEXT,
+    detail       TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
 """
 
 
@@ -146,6 +191,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
         _backfill_content_hashes(conn)
     if "ocr_pages" not in doc_columns:
         conn.execute("ALTER TABLE documents ADD COLUMN ocr_pages INTEGER NOT NULL DEFAULT 0")
+    user_columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
+    if "must_change_password" not in user_columns:
+        # A password an admin set (a first password, or a reset) is changed at the next sign-in.
+        conn.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
+    conv_columns = {row[1] for row in conn.execute("PRAGMA table_info(conversations)")}
+    if "user_id" not in conv_columns:
+        # Conversations are private to the person who started them. Older ones have no owner
+        # until the first admin is created, who then takes them over.
+        conn.execute(
+            "ALTER TABLE conversations ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE SET NULL"
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, workspace_id)")
     # Here rather than in SCHEMA: on an old database the column only exists after the ALTER above.
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_content "

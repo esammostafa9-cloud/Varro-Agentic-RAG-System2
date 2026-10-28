@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { describeEntry, generatePassword } from '../../static/js/admin.js';
 import {
   filterDocuments, formatBytes, librarySummary, safeHttpUrl, sortDocuments,
 } from '../../static/js/library.js';
@@ -126,4 +127,33 @@ test('the answer options match what the server accepts', () => {
   assert.deepEqual([...fields].sort(), [
     'auto_summaries', 'history_turns', 'llm_temperature', 'query_planning', 'rerank', 'research', 'retrieval_k', 'retrieval_mode',
   ]);
+});
+
+test('generated passwords are long, varied and avoid look-alike characters', () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const pw = generatePassword();
+    assert.equal(pw.length, 16);
+    assert.match(pw, /^[a-zA-Z2-9]+$/);
+    assert.doesNotMatch(pw, /[01lIoO]/);
+    seen.add(pw);
+  }
+  assert.equal(seen.size, 200);
+  // Values past the last full alphabet cycle are skipped, not folded (no modulo bias).
+  let calls = 0;
+  const fake = (n) => { calls += 1; return new Uint32Array(n).fill(calls === 1 ? 2 ** 32 - 1 : 0); };
+  assert.equal(generatePassword(4, fake), 'aaaa');
+  assert.equal(calls, 2);
+});
+
+test('activity entries read as plain sentences', () => {
+  assert.equal(describeEntry({ action: 'auth.login', detail: {} }), 'Signed in');
+  assert.equal(
+    describeEntry({ action: 'user.created', detail: { name: 'Max', role: 'member' } }),
+    'Added a person: Max · member',
+  );
+  assert.equal(describeEntry({ action: 'settings.changed', detail: { fields: ['rerank', 'retrieval_k'] } }), 'Changed search settings: rerank, retrieval_k');
+  assert.equal(describeEntry({ action: 'something.new', detail: null }), 'something.new');
+  // Only strings are shown, whatever else a detail holds.
+  assert.equal(describeEntry({ action: 'auth.login', detail: { name: { toString: () => 'x' } } }), 'Signed in');
 });

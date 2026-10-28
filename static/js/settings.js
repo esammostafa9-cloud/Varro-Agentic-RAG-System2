@@ -87,6 +87,7 @@ export function createSettings({
   getWorkspace,
   getCounts,
   workspaceAction,
+  isAdmin,
 }) {
   let server = null;
   let serverFailed = false;
@@ -250,7 +251,7 @@ export function createSettings({
       const formOpen = open.has(p.id);
       const radio = el('input', {
         type: 'radio', name: 'set-model', id: radioId, value: p.id, checked: p.id === m.active,
-        disabled: !p.available && p.id !== m.active,
+        disabled: !isAdmin() || (!p.available && p.id !== m.active),
         onchange: async () => {
           await switchModel(p);
           renderModels({ force: true });
@@ -277,10 +278,13 @@ export function createSettings({
             el('span', { class: 'set-choice-title', text: p.label }),
             el('span', { class: 'set-choice-sub', text: p.model || 'No model chosen' }),
             el('span', { class: `set-provider-status${p.available ? '' : ' warn'}`, text: providerStatus(p) })),
-          toggle),
+          isAdmin() ? toggle : null),
         formOpen ? providerForm(p) : null);
     });
-    box.replaceChildren(el('div', { class: 'set-provider-list', role: 'radiogroup', 'aria-labelledby': 'set-model-title' }, ...cards));
+    box.replaceChildren(
+      el('div', { class: 'set-provider-list', role: 'radiogroup', 'aria-labelledby': 'set-model-title' }, ...cards),
+      isAdmin() ? null : el('p', { class: 'set-note', text: 'Only an admin can change the model.' }),
+    );
     if (focused) $(focused)?.focus();
   }
 
@@ -306,6 +310,8 @@ export function createSettings({
   }
 
   function renderWorkspace() {
+    // Deleting a workspace removes everyone's documents and conversations in it: admins only.
+    document.querySelector('#settings-view .set-danger').hidden = !isAdmin();
     const ws = getWorkspace();
     $('set-ws-name').textContent = ws ? ws.name : '';
     const { documents, conversations, tasks } = getCounts();
@@ -378,6 +384,10 @@ export function createSettings({
     $('set-rerank').parentElement.querySelector('.set-row-note').textContent = `${server.rerank_model} re-orders the passages before answering`;
     const same = SEARCH_FIELDS.every(([field]) => server.runtime[field] === server.defaults[field]);
     $('set-search-reset').disabled = same;
+    const admin = isAdmin();
+    $('set-retrieval').querySelectorAll('input, select').forEach((c) => { c.disabled = !admin; });
+    $('set-search-reset').hidden = !admin;
+    if (!admin) status('Only an admin can change these.');
   }
 
   function buildSearch() {

@@ -7,6 +7,7 @@ import pytest
 
 from app import db
 from app.rag import llm
+from tests.conftest import setup_body
 
 OPENAI_KEY = "sk-test-0123456789abcdef"
 
@@ -208,6 +209,7 @@ class TestRuntimeSettings:
         db.init_db()
         db.set_setting("runtime_settings", json.dumps({"retrieval_k": 7, "history_turns": 99, "nope": 1}))
         with TestClient(create_app()) as c:
+            c.post("/api/auth/setup", json=setup_body())
             runtime = c.get("/api/settings").json()["runtime"]
         assert runtime["retrieval_k"] == 7
         assert runtime["history_turns"] == app_env.history_turns  # 99 is out of range: ignored

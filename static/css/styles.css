@@ -773,6 +773,41 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .set-range-value { min-width: 28px; text-align: right; font: 500 12.5px var(--font-mono); color: var(--text-muted); }
 .set-row-end { justify-content: flex-end; }
 
+/* ---------- Accounts ---------- */
+.user-menu { position: relative; min-width: 0; flex: 1; }
+.user-chip { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 4px 6px; border-radius: var(--r-md); text-align: left; transition-property: background-color; transition-duration: 120ms; }
+.user-chip:hover, .user-chip[aria-expanded="true"] { background: var(--bg-hover); }
+.user-avatar { width: 26px; height: 26px; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 600; }
+.user-text { display: flex; flex-direction: column; min-width: 0; }
+.user-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-role { font-size: 11.5px; color: var(--text-muted); }
+.user-menu .menu { left: 0; right: auto; min-width: 200px; }
+
+.auth-screen { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: var(--bg-sidebar); }
+.auth-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 28px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-md); }
+.auth-card .input { width: 100%; height: 38px; }
+.auth-card .btn-lg { width: 100%; margin-top: 4px; }
+.auth-brand { color: var(--text); }
+.auth-title { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.auth-sub { margin-top: -8px; font-size: 13px; color: var(--text-muted); text-wrap: pretty; }
+
+.adm-block { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.adm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.adm-table th, .adm-table td { padding: 9px 8px 9px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.adm-table thead th { padding-top: 0; padding-bottom: 6px; border-bottom-color: var(--border-strong); font: var(--label); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); }
+.adm-table tr.inactive .adm-name { color: var(--text-muted); text-decoration: line-through; }
+.adm-name { display: block; font-weight: 500; }
+.adm-email { display: block; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.adm-when { white-space: nowrap; color: var(--text-muted); }
+.adm-role { height: 30px; }
+.adm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 2px; }
+.adm-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-tint); }
+.adm-form .input { width: 100%; }
+.adm-members { list-style: none; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.adm-member { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--border); }
+.adm-member label { min-width: 0; cursor: pointer; }
+.adm-member .doc-check:disabled + label { cursor: default; }
+
 /* A switch built on a checkbox, so it keeps the native keyboard and screen-reader behaviour. */
 .set-switch {
   appearance: none; -webkit-appearance: none; position: relative; flex-shrink: 0; width: 36px; height: 20px; margin: 0;
@@ -864,6 +899,8 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
   .set-list { grid-template-columns: minmax(0, 1fr); }
   .set-list dt { padding-bottom: 0; border-bottom: 0; }
   .set-list dd { padding-top: 2px; }
+  .adm-table .col-wide { display: none; }
+  .adm-actions .btn { padding: 0 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -408,3 +408,89 @@ class DraftOut(BaseModel):
     skipped: int = 0  # tasks left out because they repeat ones already drafted or on the board
     waiting: int = 0  # this document's drafts now waiting for review
     instructions_found: bool = False  # a passage read speaks to an AI (see TaskOut.flagged)
+
+
+# Accounts
+
+Email = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+Password = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+Role = Literal["admin", "member"]
+
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: Role
+    active: bool
+    created_at: str
+    last_login_at: str | None = None
+    must_change_password: bool = False  # set by an admin: to be changed before anything else
+
+
+class MeOut(BaseModel):
+    team_mode: bool  # off: one person, no sign-in, no sign-out
+    setup_required: bool
+    user: UserOut | None = None
+
+
+class SetupIn(RequestModel):
+    name: Name
+    email: Email
+    password: Password
+    setup_code: Annotated[str, StringConstraints(max_length=40)]  # shown in the server's console
+
+
+class LoginIn(RequestModel):
+    email: Email
+    password: Password
+
+
+class PasswordChangeIn(RequestModel):
+    current_password: Password
+    new_password: Password
+
+
+class UserCreateIn(RequestModel):
+    name: Name
+    email: Email
+    role: Role = "member"
+    password: Password  # a first password the person changes after signing in
+
+
+class UserUpdateIn(RequestModel):
+    name: Name | None = None
+    role: Role | None = None
+    active: bool | None = None
+    password: Password | None = None
+
+
+class UserList(BaseModel):
+    users: list[UserOut]
+
+
+class MemberOut(BaseModel):
+    id: str
+    name: str
+    email: str
+    role: Role
+    member: bool  # False for admins, who can open every workspace without being added
+
+
+class MemberList(BaseModel):
+    members: list[MemberOut]
+
+
+class AuditEntryOut(BaseModel):
+    id: int
+    at: str
+    action: str
+    target_type: str | None = None
+    target_id: str | None = None
+    detail: dict
+    user_id: str | None = None
+    user_name: str | None = None
+
+
+class AuditList(BaseModel):
+    entries: list[AuditEntryOut]

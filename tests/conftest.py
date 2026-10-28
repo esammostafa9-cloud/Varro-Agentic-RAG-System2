@@ -191,10 +191,16 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
         llm, "ollama_status", lambda: (False, "Ollama isn't running at http://localhost:11434")
     )
     from app import crypto
-    from app.services import preferences
+    from app.services import accounts, preferences
 
     crypto.reset()  # a new data folder gets its own key file
     llm.forget_models()
+    accounts.reset_failures()
+    accounts.reset_setup_code()
+    # Real cost (32 MiB a hash) makes every sign-in slow; tests check behaviour, not the cost.
+    monkeypatch.setattr(accounts, "_N", 2**10)
+    # Most tests check accounts and access; single-person mode has its own tests.
+    monkeypatch.setattr(settings, "team_mode", True)
     limiter_mod.limiter.enabled = False
     yield settings
     limiter_mod.limiter.enabled = True
@@ -204,12 +210,50 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
     crypto.reset()
 
 
+ADMIN = {"name": "Ada Admin", "email": "ada@example.com", "password": "admin-password-123"}
+MEMBER = {"name": "Max Member", "email": "max@example.com", "password": "member-password-123"}
+MEMBER_FIRST_PASSWORD = "first-password-from-admin"
+
+
+def setup_body(**overrides) -> dict:
+    """The setup screen's form, with the code the server printed."""
+    from app.services import accounts
+
+    return {**ADMIN, "setup_code": accounts.setup_code(), **overrides}
+
+
 @pytest.fixture
-def client(app_env) -> Iterator[TestClient]:
+def anon_client(app_env) -> Iterator[TestClient]:
+    """The app with nobody signed in (and no accounts yet)."""
     from app.main import create_app
 
     with TestClient(create_app()) as c:
         yield c
+
+
+@pytest.fixture
+def client(anon_client) -> TestClient:
+    """Signed in as the first admin, created on the setup screen."""
+    resp = anon_client.post("/api/auth/setup", json=setup_body())
+    assert resp.status_code == 200, resp.text
+    return anon_client
+
+
+@pytest.fixture
+def member_client(client) -> TestClient:
+    """A second browser, signed in as a member the admin created (in no workspace yet)."""
+    resp = client.post(
+        "/api/admin/users", json={**MEMBER, "password": MEMBER_FIRST_PASSWORD, "role": "member"}
+    )
+    assert resp.status_code == 201, resp.text
+    other = TestClient(client.app)
+    login = {"email": MEMBER["email"], "password": MEMBER_FIRST_PASSWORD}
+    assert other.post("/api/auth/login", json=login).status_code == 200
+    # The admin chose that password, so the member picks their own first.
+    change = {"current_password": MEMBER_FIRST_PASSWORD, "new_password": MEMBER["password"]}
+    assert other.post("/api/auth/password", json=change).status_code == 204
+    other.member_id = resp.json()["id"]  # type: ignore[attr-defined]
+    return other
 
 
 @pytest.fixture

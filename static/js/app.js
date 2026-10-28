@@ -1,4 +1,5 @@
 /* Sentinel RAG: application controller. */
+import { createAdmin } from './admin.js';
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
 import { createBackground } from './background.js';
 import { createLibrary } from './library.js';
@@ -32,6 +33,8 @@ const state = {
   pollTimer: null,
   pollCount: 0,
   taskCounts: { open: 0, drafts: 0 },
+  me: null, // who is signed in (in one-person mode: the local owner, an admin)
+  teamMode: false,
 };
 
 // Per-message sources, keyed by the message element.
@@ -163,6 +166,7 @@ function timeAgo(iso) {
 /* ---------- Dialogs ---------- */
 
 $('dialog-cancel').addEventListener('click', () => $('dialog').close('cancel'));
+$('dialog').addEventListener('close', () => { $('dialog-body').textContent = ''; });
 
 function openDialog({ title, body = '', input = null, okLabel = 'OK', danger = false }) {
   const dialog = $('dialog');
@@ -1464,6 +1468,16 @@ const settings = createSettings({
     tasks: state.taskCounts.open,
   }),
   workspaceAction,
+  isAdmin,
+});
+
+const admin = createAdmin({
+  el,
+  toast,
+  confirmDialog,
+  timeAgo,
+  getMe: () => state.me,
+  getWorkspaces: () => state.workspaces,
 });
 
 /** Below 1100px the viewer covers the chat, so keyboard focus has to move into it. */
@@ -1522,6 +1536,7 @@ const VIEWS = {
   tasks: { section: 'tasks-view', nav: 'tasks-nav', title: 'tasks-title' },
   documents: { section: 'documents-view', nav: 'documents-nav', title: 'documents-title' },
   settings: { section: 'settings-view', nav: 'settings-btn', title: 'settings-title' },
+  admin: { section: 'admin-view', nav: 'admin-nav', title: 'admin-title' },
 };
 
 function currentView() {
@@ -1542,6 +1557,7 @@ function showView(view) {
   history.replaceState(null, '', target === 'chat' ? `${location.pathname}${location.search}` : `#${target}`);
   if (target === 'documents' && before !== 'documents') library.refresh();
   if (target === 'settings' && before !== 'settings') settings.open();
+  if (target === 'admin' && before !== 'admin') admin.open();
   // A hidden conversation keeps no scroll position: put it back at the latest message.
   if (target === 'chat' && $('messages').children.length) scrollToBottom(false);
 }
@@ -1632,6 +1648,7 @@ function bindEvents() {
   $('new-chat-btn').addEventListener('click', () => { showView('chat'); showNewChat(); closeSidebar(); });
   $('tasks-nav').addEventListener('click', () => openPage('tasks'));
   $('documents-nav').addEventListener('click', () => openPage('documents'));
+  $('admin-nav').addEventListener('click', () => openPage('admin'));
   $('settings-btn').addEventListener('click', () => openPage('settings'));
   $('conv-search').addEventListener('input', (e) => {
     state.convQuery = e.target.value;
@@ -1768,16 +1785,162 @@ function setAnswerPref(name, value) {
   document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
 }
 
+/* ---------- Accounts ---------- */
+
+function isAdmin() {
+  return Boolean(state.me && state.me.role === 'admin');
+}
+
+/** Show what the signed-in person may use: admins manage people, models and settings. */
+function applyRole() {
+  const me = state.me;
+  $('admin-nav').hidden = !(state.teamMode && isAdmin());
+  $('user-menu-wrap').hidden = !state.teamMode;
+  $('foot-local').hidden = state.teamMode;
+  if (state.teamMode && me) {
+    $('user-name').textContent = me.name;
+    $('user-role').textContent = me.role === 'admin' ? 'Admin' : 'Member';
+    $('user-avatar').textContent = me.name.trim().charAt(0).toUpperCase() || '?';
+  }
+  // Only admins delete workspaces (it removes everyone's documents and conversations in it).
+  document.querySelectorAll('#workspace-menu [data-action="delete-workspace"], #workspace-menu .menu-sep')
+    .forEach((node) => { node.hidden = !isAdmin(); });
+}
+
+/** The sign-in screen: the first admin's account, or signing in. Nothing else loads behind it. */
+function showAuth(setup) {
+  const screen = $('auth-screen');
+  screen.hidden = false;
+  $('shell').setAttribute('inert', '');
+  $('auth-title').textContent = setup ? 'Set up Sentinel' : 'Sign in to Sentinel';
+  $('auth-sub').textContent = setup
+    ? 'Create the first admin account. Admins add everyone else from People and access.'
+    : 'Use the email and password your admin gave you.';
+  $('auth-name-field').hidden = !setup;
+  $('auth-code-field').hidden = !setup;
+  $('auth-password').autocomplete = setup ? 'new-password' : 'current-password';
+  $('auth-submit').textContent = setup ? 'Create account' : 'Sign in';
+  $('auth-error').hidden = true;
+  ($(setup ? 'auth-name' : 'auth-email')).focus();
+  $('auth-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('auth-email').value.trim();
+    const password = $('auth-password').value;
+    const name = $('auth-name').value.trim();
+    const code = $('auth-code').value.trim();
+    const problem = setup && !name ? 'Enter your name.'
+      : !email ? 'Enter your email address.'
+        : !password ? 'Enter your password.'
+          : setup && !code ? 'Enter the setup code from the server\'s console.' : '';
+    if (problem) {
+      $('auth-error').hidden = false;
+      $('auth-error').textContent = problem;
+      return;
+    }
+    $('auth-submit').disabled = true;
+    try {
+      if (setup) await api.setup({ name, email, password, setup_code: code });
+      else await api.login(email, password);
+      location.reload(); // start clean, as the signed-in person
+    } catch (err) {
+      $('auth-error').hidden = false;
+      $('auth-error').textContent = err.message;
+      $('auth-password').value = '';
+      $('auth-submit').disabled = false;
+      $('auth-password').focus();
+    }
+  };
+}
+
+/** Change your password; `forced` when an admin set it and nothing else works until then. */
+function openPasswordDialog(forced) {
+  $('password-form').reset();
+  $('pw-error').hidden = true;
+  $('pw-forced').hidden = !forced;
+  $('pw-cancel').hidden = forced;
+  $('password-dialog').showModal();
+  $('pw-current').focus();
+}
+
+function setupAccount() {
+  setupMenu($('user-btn'), $('user-menu'));
+  $('user-menu').addEventListener('click', async (e) => {
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (action === 'logout') {
+      try { await api.logout(); } catch { /* signed out either way */ }
+      location.reload();
+    } else if (action === 'password') {
+      openPasswordDialog(false);
+    }
+  });
+  $('pw-cancel').addEventListener('click', () => $('password-dialog').close());
+  // A forced change can't be dismissed: Esc would leave an app where nothing works.
+  $('password-dialog').addEventListener('cancel', (e) => {
+    if (!$('pw-cancel').hidden) return;
+    e.preventDefault();
+  });
+  window.addEventListener('sentinel:password-change', () => {
+    if (!$('password-dialog').open) openPasswordDialog(true);
+  });
+  $('password-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const current = $('pw-current').value;
+    const next = $('pw-new').value;
+    const problem = !current ? 'Enter your current password.' : next.length < 10 ? 'Use at least 10 characters.' : '';
+    if (problem) {
+      $('pw-error').hidden = false;
+      $('pw-error').textContent = problem;
+      return;
+    }
+    try {
+      await api.changePassword(current, next);
+      const forced = $('pw-cancel').hidden;
+      $('password-dialog').close();
+      if (forced) {
+        location.reload(); // everything that was refused can load now
+        return;
+      }
+      toast('Password changed', 'success');
+    } catch (err) {
+      $('pw-error').hidden = false;
+      $('pw-error').textContent = err.message;
+    }
+  });
+  // A session that ends while the page is open (signed out elsewhere, deactivated, expired).
+  window.addEventListener('sentinel:signed-out', () => {
+    if (state.teamMode && $('auth-screen').hidden) showAuth(false);
+  });
+}
+
 async function init() {
   document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
   setupTheme();
+  try {
+    const me = await api.me();
+    state.teamMode = me.team_mode;
+    state.me = me.user;
+    if (me.team_mode && !me.user) {
+      showAuth(me.setup_required);
+      return;
+    }
+  } catch {
+    /* the server is unreachable: loadModels below says so */
+  }
   setupBackground();
   setupSections();
   setupShortcuts();
+  setupAccount();
   bindEvents();
+  applyRole();
+  if (state.me && state.me.must_change_password) {
+    openPasswordDialog(true);
+    return; // the rest loads after the new password, with a fresh page
+  }
   // Before loading, so the chat never flashes on the way to another page.
   const page = location.hash.slice(1);
-  if (page !== 'chat' && Object.hasOwn(VIEWS, page)) showView(page);
+  if (page !== 'chat' && Object.hasOwn(VIEWS, page) && (page !== 'admin' || (state.teamMode && isAdmin()))) {
+    showView(page);
+  }
   await loadModels();
   setInterval(loadModels, 30000);
   try {

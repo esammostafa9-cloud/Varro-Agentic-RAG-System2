@@ -18,13 +18,14 @@ from slowapi.errors import RateLimitExceeded
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import cookie_parser
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import __version__, db
 from app.config import settings
 from app.errors import AppError
 from app.limiter import limiter
-from app.routes import conversations, documents, health, tasks, workspaces
+from app.routes import admin, auth, conversations, documents, health, tasks, workspaces
 
 logging.basicConfig(
     level=logging.INFO,
@@ -178,6 +179,52 @@ class PasswordMiddleware:
         await self.app(scope, receive, send)
 
 
+class SessionMiddleware:
+    """Find who is signed in (from the session cookie) and refuse the API to everyone else.
+
+    The page, its scripts and styles load without a session, so the sign-in screen can show;
+    every /api route needs one except health, and the sign-in endpoints themselves. Routes read
+    the person from request.state.user, and admin-only routes check its role.
+    """
+
+    OPEN_PATHS = frozenset(
+        {"/api/health", "/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+    )
+    # While an admin-set password is still in use, only these work: choosing a new one first.
+    PASSWORD_PATHS = OPEN_PATHS | {"/api/auth/password"}
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        from app.routes.auth import session_token, uses_secure_cookie
+        from app.services import accounts
+
+        if settings.team_mode:
+            cookies = cookie_parser(Headers(scope=scope).get("cookie", ""))
+            token = session_token(cookies, uses_secure_cookie(scope.get("scheme", "http")))
+            found = await anyio.to_thread.run_sync(accounts.session_user, token) if token else None
+        else:
+            # One person uses this app: they are its owner and admin, with no sign-in.
+            found = (await anyio.to_thread.run_sync(accounts.local_owner), None)
+        state = scope.setdefault("state", {})
+        state["user"], state["session_hash"] = found if found else (None, None)
+        path = scope["path"]
+        api = path.startswith("/api/") and scope["method"] != "OPTIONS"
+        if found is None and api and path not in self.OPEN_PATHS:
+            body = {"detail": "Sign in to continue.", "code": "auth_required"}
+            await JSONResponse(body, status_code=401)(scope, receive, send)
+            return
+        if found and found[0].get("must_change_password") and api and path not in self.PASSWORD_PATHS:
+            body = {"detail": "Choose a new password to continue.", "code": "password_change_required"}
+            await JSONResponse(body, status_code=403)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
 class RequestSizeLimitMiddleware:
     """Rejects bodies larger than the upload limit before they are parsed or spooled.
 
@@ -269,6 +316,12 @@ async def lifespan(app: FastAPI):
     db.init_db()
     workspace_service.ensure_default_workspace()
     preferences.apply_saved()
+    if settings.team_mode:
+        from app.services import accounts
+
+        if accounts.setup_required():
+            # Printed for whoever runs the server: the setup screen asks for it.
+            logger.warning("Team mode needs a first admin. Setup code: %s", accounts.setup_code())
     logger.info("Loading embeddings model (first run downloads it)...")
     try:
         await anyio.to_thread.run_sync(embeddings.get_embeddings)
@@ -285,7 +338,11 @@ async def lifespan(app: FastAPI):
 
 
 async def _app_error(request: Request, exc: AppError) -> JSONResponse:
-    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    body = {"detail": exc.detail}
+    code = getattr(exc, "code", None)
+    if code:
+        body["code"] = code
+    return JSONResponse(body, status_code=exc.status_code)
 
 
 async def _rate_limited(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -318,6 +375,7 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+    app.add_middleware(SessionMiddleware)
     app.add_middleware(SameOriginWriteMiddleware)
     app.add_middleware(RequestSizeLimitMiddleware)
     if settings.app_password is not None:
@@ -327,7 +385,15 @@ def create_app() -> FastAPI:
     app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
-    for router in (health.router, workspaces.router, documents.router, conversations.router, tasks.router):
+    routers = (
+        auth.router,
+        admin.router,
+        health.router,
+        workspaces.router,
+        documents.router,
+        conversations.router,
+    )
+    for router in (*routers, tasks.router):
         app.include_router(router, prefix="/api")
 
     static_dir = settings.static_dir
