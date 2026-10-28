@@ -67,10 +67,7 @@ def delete_workspace(workspace_id: str) -> None:
         count = conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0]
     if count <= 1:
         raise ConflictError("You can't delete your only workspace")
-    for doc in documents.list_documents(workspace_id):
-        documents.delete_document(doc["id"])
-    with db.connect() as conn:
-        conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+    documents.remove_workspace(workspace_id)
 
 
 def ensure_default_workspace() -> None:

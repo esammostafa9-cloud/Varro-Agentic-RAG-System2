@@ -334,7 +334,14 @@ async def lifespan(app: FastAPI):
 
         if await anyio.to_thread.run_sync(reranker.get_model) is not None:
             logger.info("Reranking model ready")
+    # After the models load, so the worker doesn't load them a second time alongside.
+    from app.services import documents as document_service
+
+    resumed = document_service.resume_unfinished()
+    if resumed:
+        logger.info("Reading %d documents a restart interrupted", resumed)
     yield
+    document_service.stop_workers()
 
 
 async def _app_error(request: Request, exc: AppError) -> JSONResponse:

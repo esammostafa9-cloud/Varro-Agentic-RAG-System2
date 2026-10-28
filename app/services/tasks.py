@@ -120,24 +120,32 @@ def get_task(task_id: str) -> dict:
     return found[0]
 
 
-def create_task(workspace_id: str, fields: dict) -> dict:
+def create_task(workspace_id: str, fields: dict, source: dict | None = None) -> dict:
+    """A task on the board. `source` links it to the passage it came from (the assistant's
+    proposals), with that passage's excerpt and whether it spoke to an AI."""
     workspaces.get_workspace(workspace_id)
     task_id, now = db.new_id(), db.now()
+    src = source or {}
     try:
         with db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")  # count and insert under one write lock
             _check_room(conn, workspace_id, 1)
             conn.execute(
-                """INSERT INTO tasks (id, workspace_id, title, details, assignee, due_date, status,
-                                      created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO tasks (id, workspace_id, document_id, chunk_index, page, title, details,
+                                      assignee, due_date, excerpt, flagged, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task_id,
                     workspace_id,
+                    src.get("document_id"),
+                    src.get("chunk_index"),
+                    src.get("page"),
                     fields["title"],
                     fields.get("details", ""),
                     fields.get("assignee", ""),
                     fields.get("due_date"),
+                    src.get("excerpt", ""),
+                    1 if src.get("flagged") else 0,
                     fields.get("status", "todo"),
                     now,
                     now,
@@ -353,6 +361,7 @@ def draft_tasks(document_id: str, focus: str | None = None, start: int = 0) -> d
     replaces the document's earlier drafts; other reads add to them. A task that repeats one
     already drafted or on the board is left out, and a run that finds nothing changes nothing.
     """
+    documents.ensure_ready(document_id)
     if focus and start:
         raise ValidationError("Draft either with a focus or from a starting point, not both")
     doc = documents.get_document(document_id)

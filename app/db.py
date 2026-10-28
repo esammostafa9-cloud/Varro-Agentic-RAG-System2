@@ -127,6 +127,30 @@ CREATE TABLE IF NOT EXISTS workspace_members (
 );
 CREATE INDEX IF NOT EXISTS idx_members_user ON workspace_members(user_id);
 
+-- Changes the assistant proposed in a conversation. Nothing happens until the person who asked
+-- applies one; it is checked again then.
+CREATE TABLE IF NOT EXISTS agent_proposals (
+    id                  TEXT PRIMARY KEY,
+    workspace_id        TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    conversation_id     TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id          INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+    user_id             TEXT REFERENCES users(id) ON DELETE SET NULL,
+    kind                TEXT NOT NULL CHECK (kind IN ('create_task', 'update_task')),
+    task_id             TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    payload             TEXT NOT NULL,
+    document_id         TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    chunk_index         INTEGER,
+    page                INTEGER,
+    excerpt             TEXT NOT NULL DEFAULT '',
+    flagged             INTEGER NOT NULL DEFAULT 0,
+    status              TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'applied', 'dismissed', 'failed')),
+    result_task_id      TEXT,
+    created_at          TEXT NOT NULL,
+    decided_at          TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_message ON agent_proposals(message_id);
+
 -- Who did what, for admins. Ids, names and field names only: never document text, questions,
 -- passwords or keys.
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -191,6 +215,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
         _backfill_content_hashes(conn)
     if "ocr_pages" not in doc_columns:
         conn.execute("ALTER TABLE documents ADD COLUMN ocr_pages INTEGER NOT NULL DEFAULT 0")
+    if "status" not in doc_columns:
+        # Documents are read in the background: queued, processing, then ready or failed.
+        # Those added by earlier versions were read before they were saved, so they are ready.
+        conn.execute("ALTER TABLE documents ADD COLUMN status TEXT NOT NULL DEFAULT 'ready'")
+        conn.execute("ALTER TABLE documents ADD COLUMN progress TEXT NOT NULL DEFAULT ''")
+        conn.execute("ALTER TABLE documents ADD COLUMN error TEXT")
     user_columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
     if "must_change_password" not in user_columns:
         # A password an admin set (a first password, or a reset) is changed at the next sign-in.

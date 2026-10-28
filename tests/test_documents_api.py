@@ -102,12 +102,18 @@ class TestUpload:
         assert "not a valid PDF" in resp.json()["detail"]
         assert [p for p in app_env.upload_dir.iterdir() if p.name != ".gitkeep"] == []
 
-    def test_rejects_scanned_pdf_and_cleans_up(self, client, workspace_id, upload, app_env):
+    def test_scanned_pdf_without_ocr_fails_with_a_reason(self, client, workspace_id, upload, app_env):
         from tests.builders import make_blank_pdf
 
         resp = upload(workspace_id, "scan.pdf", make_blank_pdf(2))  # OCR is not installed here
-        assert resp.status_code == 400
-        assert "no selectable text" in resp.json()["detail"]
+        assert resp.status_code == 201  # accepted, then read in the background
+        listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
+        doc = next(d for d in listed if d["id"] == resp.json()["id"])
+        assert doc["status"] == "failed" and "no selectable text" in doc["error"]
+        assert doc["chunk_count"] == 0
+        # The file is kept so it can be tried again; deleting the document removes it.
+        assert [p for p in app_env.upload_dir.iterdir() if p.name != ".gitkeep"] != []
+        assert client.delete(f"/api/documents/{doc['id']}").status_code == 204
         assert [p for p in app_env.upload_dir.iterdir() if p.name != ".gitkeep"] == []
 
     def test_scanned_pdf_is_read_with_ocr(self, client, workspace_id, upload, fake_ocr):
@@ -286,7 +292,7 @@ class TestDuplicates:
         upload(workspace_id, "a.txt", b"Race condition notes.")
         stored = len(list(app_env.upload_dir.iterdir()))
         # As if both requests checked for duplicates before either had saved.
-        monkeypatch.setattr(documents, "_existing_name", lambda *args, **kwargs: None)
+        monkeypatch.setattr(documents, "_existing", lambda *args, **kwargs: None)
         resp = upload(workspace_id, "b.txt", b"Race condition notes.")
         assert resp.status_code == 409
         assert len(list(app_env.upload_dir.iterdir())) == stored
@@ -442,3 +448,185 @@ class TestDocumentUsage:
 
     def test_unknown_workspace_is_404(self, client):
         assert client.get(f"/api/workspaces/{'0' * 32}/document-usage").status_code == 404
+
+
+class TestBackgroundReading:
+    """Documents are read by a worker; here jobs are held back and run by hand."""
+
+    @staticmethod
+    def _hold(monkeypatch) -> list:
+        from app.services import documents
+
+        jobs: list = []
+        monkeypatch.setattr(documents, "_submit", lambda fn, *args: jobs.append((fn, args)))
+        return jobs
+
+    @staticmethod
+    def _doc(client, workspace_id, doc_id) -> dict:
+        listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
+        return next(d for d in listed if d["id"] == doc_id)
+
+    def test_a_queued_document_is_not_searchable_until_read(self, client, workspace_id, upload, monkeypatch):
+        from app.rag import keyword
+        from app.services import documents
+
+        jobs = self._hold(monkeypatch)
+        doc = upload(workspace_id, "a.txt", b"The zephyr model is quieter.").json()
+        assert doc["status"] == "queued" and doc["chunk_count"] == 0
+        assert documents.count_documents(workspace_id) == 0
+        assert keyword.search("zephyr", workspace_id, None, k=3) == []
+        # Drafting and summaries wait for it.
+        assert client.post(f"/api/documents/{doc['id']}/task-drafts", json={}).status_code == 409
+        assert client.post(f"/api/documents/{doc['id']}/summary").status_code == 409
+        graph = client.get(f"/api/workspaces/{workspace_id}/graph").json()
+        assert all(n["ref"] != doc["id"] for n in graph["nodes"])
+
+        fn, args = jobs.pop()
+        fn(*args)
+        ready = self._doc(client, workspace_id, doc["id"])
+        assert ready["status"] == "ready" and ready["chunk_count"] == 1 and ready["error"] is None
+        assert documents.count_documents(workspace_id) == 1
+        hits = keyword.search("zephyr", workspace_id, None, k=3)
+        assert [d.metadata["document_id"] for d, _ in hits] == [doc["id"]]
+
+    def test_a_failure_shows_a_safe_reason_and_can_be_retried(
+        self, client, workspace_id, upload, monkeypatch
+    ):
+        from app.rag import ingestion
+
+        real_parse = ingestion.parse
+
+        def broken(*args, **kwargs):
+            raise RuntimeError(r"C:\private\path secret detail")
+
+        monkeypatch.setattr(ingestion, "parse", broken)
+        doc = upload(workspace_id, "a.txt", b"Alpha notes about stations.").json()
+        failed = self._doc(client, workspace_id, doc["id"])
+        assert failed["status"] == "failed"
+        assert failed["error"] == "This file could not be read."  # never the exception's text
+
+        monkeypatch.setattr(ingestion, "parse", real_parse)
+        retried = client.post(f"/api/documents/{doc['id']}/retry")
+        assert retried.status_code == 200
+        assert self._doc(client, workspace_id, doc["id"])["status"] == "ready"
+        # Only a failed document can be tried again.
+        assert client.post(f"/api/documents/{doc['id']}/retry").status_code == 409
+
+    def test_deleting_while_queued_or_reading_leaves_no_passages(
+        self, client, workspace_id, upload, monkeypatch
+    ):
+        from app.rag import ingestion
+
+        jobs = self._hold(monkeypatch)
+        doc = upload(workspace_id, "a.txt", b"Alpha notes about stations.").json()
+        assert client.delete(f"/api/documents/{doc['id']}").status_code == 204
+        fn, args = jobs.pop()
+        fn(*args)  # its turn comes after it was removed: nothing happens
+        assert vectorstore.document_chunks(doc["id"]) == []
+
+        # Removed while the worker was reading it, before the passages were written.
+        doc = upload(workspace_id, "b.txt", b"Beta notes about batteries.").json()
+        real_chunk = ingestion.chunk
+
+        def chunk_then_delete(parsed):
+            chunks = real_chunk(parsed)
+            assert client.delete(f"/api/documents/{doc['id']}").status_code == 204
+            return chunks
+
+        monkeypatch.setattr(ingestion, "chunk", chunk_then_delete)
+        fn, args = jobs.pop()
+        fn(*args)
+        assert vectorstore.document_chunks(doc["id"]) == []
+        with db.connect() as conn:
+            assert (
+                conn.execute("SELECT COUNT(*) FROM documents WHERE id = ?", (doc["id"],)).fetchone()[0] == 0
+            )
+
+    def test_unfinished_documents_resume_after_a_restart(self, client, workspace_id, upload, monkeypatch):
+        from app.services import documents
+
+        jobs = self._hold(monkeypatch)
+        doc = upload(workspace_id, "a.txt", b"Alpha notes about stations.").json()
+        jobs.clear()  # the server stopped before reading it
+        with db.connect() as conn:
+            conn.execute("UPDATE documents SET status = 'processing' WHERE id = ?", (doc["id"],))
+        assert documents.resume_unfinished() == 1
+        assert self._doc(client, workspace_id, doc["id"])["status"] == "queued"
+        fn, args = jobs.pop()
+        fn(*args)
+        assert self._doc(client, workspace_id, doc["id"])["status"] == "ready"
+        assert documents.resume_unfinished() == 0
+
+    def test_retry_is_one_step_and_a_second_click_is_refused(self, client, workspace_id, upload, monkeypatch):
+        import pytest
+
+        from app.errors import ConflictError
+        from app.rag import ingestion
+        from app.services import documents
+
+        monkeypatch.setattr(ingestion, "parse", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+        doc = upload(workspace_id, "a.txt", b"Alpha notes about stations.").json()
+        jobs = self._hold(monkeypatch)
+        documents.retry(doc["id"])
+        with pytest.raises(ConflictError):
+            documents.retry(doc["id"])  # already queued again
+        assert len(jobs) == 1
+
+    def test_a_workspace_has_room_for_only_so_many_unfinished_documents(
+        self, client, workspace_id, upload, monkeypatch
+    ):
+        from app.services import documents
+
+        self._hold(monkeypatch)
+        monkeypatch.setattr(documents, "MAX_UNFINISHED", 2)
+        assert upload(workspace_id, "a.txt", b"Alpha.").status_code == 201
+        assert upload(workspace_id, "b.txt", b"Beta.").status_code == 201
+        refused = upload(workspace_id, "c.txt", b"Gamma.")
+        assert refused.status_code == 409 and "waiting to be read" in refused.json()["detail"]
+
+    def test_adding_a_failed_document_again_points_to_retry(self, client, workspace_id, upload, monkeypatch):
+        from app.rag import ingestion
+
+        real_parse = ingestion.parse
+        monkeypatch.setattr(ingestion, "parse", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+        upload(workspace_id, "a.txt", b"Alpha notes about stations.")
+        monkeypatch.setattr(ingestion, "parse", real_parse)
+        again = upload(workspace_id, "a.txt", b"Alpha notes about stations.")
+        assert again.status_code == 409 and "try it again from the library" in again.json()["detail"]
+
+    def test_a_summary_that_cannot_be_queued_leaves_the_document_ready(
+        self, client, workspace_id, upload, monkeypatch
+    ):
+        from app.services import documents
+
+        def shut_down(document_id):
+            raise RuntimeError("cannot schedule new futures after shutdown")
+
+        monkeypatch.setattr(documents, "_submit_summary", shut_down)
+        doc = upload(workspace_id, "a.txt", b"Alpha notes about stations.").json()
+        after = self._doc(client, workspace_id, doc["id"])
+        assert after["status"] == "ready" and after["chunk_count"] == 1
+        assert after["summary_status"] in ("failed", "skipped")
+
+    def test_deleting_a_workspace_while_a_document_waits_leaves_nothing(
+        self, client, upload, monkeypatch, app_env
+    ):
+        jobs = self._hold(monkeypatch)
+        ws = client.post("/api/workspaces", json={"name": "Scratch"}).json()["id"]
+        doc = upload(ws, "a.txt", b"Alpha notes about stations.").json()
+        assert client.delete(f"/api/workspaces/{ws}").status_code == 204
+        fn, args = jobs.pop()
+        fn(*args)
+        assert vectorstore.document_chunks(doc["id"]) == []
+        assert not any(p.name.startswith(doc["id"]) for p in app_env.upload_dir.iterdir())
+
+    def test_stray_stored_files_are_removed_at_startup(self, client, app_env):
+        from app.services import documents
+
+        stray = app_env.upload_dir / ("ab" * 16 + ".pdf")
+        other = app_env.upload_dir / "notes-by-hand.pdf"
+        stray.write_bytes(b"%PDF-1.4")
+        other.write_bytes(b"%PDF-1.4")
+        documents.resume_unfinished()
+        assert not stray.exists()
+        assert other.exists()  # only names the app gives its files are touched

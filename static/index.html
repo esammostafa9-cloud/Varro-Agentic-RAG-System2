@@ -226,6 +226,10 @@
         <label class="sr-only" for="query-input">Your question</label>
         <textarea id="query-input" placeholder="Ask a question about your documents" rows="1" maxlength="2000"></textarea>
         <div class="composer-bar">
+          <button class="chip mode-chip" type="button" id="mode-chip" aria-pressed="false" aria-label="Assistant mode" title="The assistant can also look at the task board and propose task changes for you to apply">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5"/></svg>
+            <span>Assistant</span>
+          </button>
           <div class="scope-picker">
             <button class="chip" type="button" id="scope-chip" aria-haspopup="menu" aria-expanded="false" title="Choose which documents to search">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
@@ -317,6 +321,10 @@
     <div class="page-scroll">
       <div class="page-body">
         <div class="lib-toolbar" id="lib-toolbar" hidden>
+          <div class="view-switch" role="group" aria-label="Show documents as">
+            <button type="button" id="lib-show-table" aria-pressed="true">Table</button>
+            <button type="button" id="lib-show-graph" aria-pressed="false">Graph</button>
+          </div>
           <p class="lib-overview" id="lib-summary"></p>
           <div class="lib-search">
             <label class="sr-only" for="lib-search">Filter documents by name</label>
@@ -355,6 +363,20 @@
           <tbody id="lib-rows"></tbody>
         </table>
         <p class="lib-none" id="lib-none" role="status" hidden></p>
+        <section class="graph-panel" id="lib-graph" aria-label="Workspace graph" hidden>
+          <div class="graph-bar">
+            <span class="graph-legend">
+              <span class="graph-key document">Documents</span>
+              <label><input type="checkbox" id="lib-graph-conversations" checked> <span class="graph-key conversation">Your conversations</span></label>
+              <label><input type="checkbox" id="lib-graph-tasks" checked> <span class="graph-key task">Tasks</span></label>
+              <label><input type="checkbox" id="lib-graph-related" checked> <span class="graph-key related">Related content</span></label>
+            </span>
+            <button class="btn btn-quiet" type="button" id="lib-graph-reset">Rearrange</button>
+          </div>
+          <div class="graph-canvas" id="lib-graph-canvas"></div>
+          <p class="graph-empty" id="lib-graph-empty" hidden>Nothing is linked yet. Links appear as answers cite documents and tasks are drafted from them.</p>
+          <p class="graph-info" id="lib-graph-info" role="status"></p>
+        </section>
       </div>
     </div>
   </section>

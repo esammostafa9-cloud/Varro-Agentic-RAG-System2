@@ -49,6 +49,11 @@ def chunk_id(document_id: str, index: int) -> str:
     return f"{document_id}-{index}"
 
 
+def embed_chunks(chunks: Sequence) -> list[list[float]]:
+    """The slow part of storing chunks, done on its own so no lock is held meanwhile."""
+    return get_store().embeddings.embed_documents([c.text for c in chunks])
+
+
 def add_chunks(
     *,
     workspace_id: str,
@@ -56,12 +61,18 @@ def add_chunks(
     filename: str,
     kind: str,
     chunks: Sequence,
+    vectors: Sequence[Sequence[float]] | None = None,
 ) -> None:
-    """Embed and store chunks. `chunks` are ingestion.Chunk objects."""
+    """Store chunks (ingestion.Chunk objects), embedding them unless `vectors` are given."""
     if not chunks:
         return
-    get_store().add_texts(
-        texts=[c.text for c in chunks],
+    if vectors is None:
+        vectors = embed_chunks(chunks)
+    # What `add_texts` does after embedding; called directly so the vectors can come first.
+    get_store()._collection.upsert(
+        ids=[chunk_id(document_id, c.index) for c in chunks],
+        embeddings=[list(v) for v in vectors],
+        documents=[c.text for c in chunks],
         metadatas=[
             {
                 "workspace_id": workspace_id,
@@ -74,7 +85,6 @@ def add_chunks(
             }
             for c in chunks
         ],
-        ids=[chunk_id(document_id, c.index) for c in chunks],
     )
 
 
@@ -118,6 +128,26 @@ def workspace_chunks(workspace_id: str) -> list[Document]:
         Document(page_content=text, metadata=meta)
         for text, meta in zip(result["documents"], result["metadatas"], strict=True)
     ]
+
+
+def document_centroids(workspace_id: str) -> dict[str, list[float]]:
+    """Each document's average passage embedding, normalised: a fingerprint of what it is about.
+
+    Read from the stored embeddings, so it needs no model call.
+    """
+    import numpy as np
+
+    result = get_store().get(where={"workspace_id": workspace_id}, include=["embeddings", "metadatas"])
+    groups: dict[str, list] = {}
+    for vector, meta in zip(result["embeddings"], result["metadatas"], strict=True):
+        groups.setdefault(meta["document_id"], []).append(vector)
+    centroids = {}
+    for doc_id, vectors in groups.items():
+        mean = np.asarray(vectors, dtype=np.float32).mean(axis=0)
+        norm = float(np.linalg.norm(mean))
+        if norm > 0:
+            centroids[doc_id] = (mean / norm).tolist()
+    return centroids
 
 
 def document_chunks(document_id: str, limit: int | None = None) -> list[Document]:

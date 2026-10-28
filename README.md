@@ -13,15 +13,18 @@ Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come f
 
 - **Answers you can check.** The model must cite numbered passages (`[1]`, `[2]`). Citations are clickable and open a source viewer that renders the PDF page and highlights the exact passage.
 - **Tasks drafted from your documents.** Pick a document (and, optionally, a focus such as "steps before the launch") and the model proposes the actions in it, each with its owner and deadline when the document gives them, and each linked to the sentence it came from. Nothing is added until you review the drafts; then they go on a To do / In progress / Done board, where you can also add tasks yourself. Long documents are read part by part.
+- **An assistant that proposes, never acts.** Switch the composer to Assistant and it can search the documents, read the task board and see who works in the workspace, then answer with citations or propose new tasks and changes ("give the depot lease to me, due when the plan says"). Each proposal waits as a card with Apply and Dismiss; it is checked again when applied, and only the person who asked can apply it. A proposal whose source passage speaks to an AI is flagged, and so is any cited passage that does.
 - **Hybrid search with reranking.** Every question runs a keyword search (BM25) and a semantic search (BGE embeddings) and merges the two rankings, so exact names and figures are found as reliably as paraphrases. A small cross-encoder then reads each candidate together with the question and picks the final passages. Questions with several parts are split first, so each part gets its own search. Each step is measured, not assumed: see [Evaluation](#evaluation).
 - **Streaming responses.** Answers appear word by word over Server-Sent Events, with a Stop button and a Try again button if anything fails.
 - **Many formats.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link. Scanned PDFs are read with OCR on your own computer once the optional OCR package is installed.
 - **No duplicates.** Adding a file or web page that is already in the workspace is refused with its existing name, before any work is done.
+- **Reading in the background.** A file is checked at once (type, size, already here) and then read, OCR'd, split and indexed by a background worker, one document at a time, so adding a long scan doesn't hold up the page. The library shows each document's progress; a document that can't be read says why and can be tried again. Documents a restart interrupted are picked up again when the server starts.
 - **One person, or a team.** On your own computer there is nothing to sign in to. With `TEAM_MODE=true` everyone signs in: admins add people, decide who can open each workspace, manage models and settings, and see an activity log; members use the workspaces they are added to. Conversations stay private to whoever started them.
 - **Workspaces.** Keep separate document collections (for example "Thesis" and "Networks course"). Questions only search the current workspace, and you can untick documents to narrow the search further.
 - **Saved conversations.** Every chat is stored in SQLite with its sources, survives restarts, and can be searched, renamed, deleted or exported to Markdown. Follow-up questions use the last five exchanges.
 - **Summaries and suggested questions.** Each new document gets a short summary and three questions specific to it. Any document can be previewed without asking a question.
 - **A documents page.** Every document in the workspace in one sortable, filterable table: pages, passages, how many answers cite it, and its open tasks. Opening a row shows its summary, its suggested questions (one click asks them), the passages answers cite most (one click shows them highlighted on the page) and its tasks. The counts come from the saved answers, so they cost no model calls.
+- **A graph of the workspace.** Switch the documents page to Graph to see documents, your conversations and the tasks as linked nodes, Obsidian-style: a conversation links to the documents its answers cited, a task to the document it came from, and documents to related documents (compared by their stored embeddings, relative to how alike the workspace's documents are, so no model call). It settles once and stays still; drag, zoom, hover to see a node's links, click to open it.
 - **A settings page.** Choose the answering model, the theme and the background animation, rename or delete the workspace, and see how the server is configured (search mode, reranker, passage size, OCR). Secrets are never shown: the API key and the password only appear as set or not set.
 - **Answer ratings.** Mark answers as good or poor; ratings are saved with the conversation.
 - **Any model, set up in the app.** Groq, any OpenAI-compatible API (OpenAI, OpenRouter, Together, LM Studio, vLLM) or Ollama. Paste a key in Settings: it is tested with the provider (listing its models costs no tokens), stored encrypted on the server and never shown again. With Ollama, nothing leaves your computer: embeddings, the model and even the fonts are local.
@@ -163,19 +166,23 @@ Interactive docs (Swagger UI, served by the app itself) are at `/api/docs` when 
 | GET, PUT | `/api/models`, `/api/models/active` | List providers, switch provider |
 | GET, POST | `/api/workspaces` | List or create workspaces |
 | PATCH, DELETE | `/api/workspaces/{id}` | Rename or delete a workspace |
-| GET, POST | `/api/workspaces/{id}/documents` | List documents, upload a file (409 if it is already there) |
+| GET, POST | `/api/workspaces/{id}/documents` | List documents (with `status`: queued, processing, ready or failed), upload a file (409 if it is already there; read in the background) |
 | POST | `/api/workspaces/{id}/documents/url` | Add a web page |
+| GET | `/api/workspaces/{id}/graph` | Documents, your conversations and tasks, and their links |
 | GET | `/api/workspaces/{id}/document-usage` | Per document: answers citing it, its most cited passages, open and draft tasks |
 | DELETE | `/api/documents/{id}` | Remove a document |
 | GET | `/api/documents/{id}/file` | Download the original file |
 | GET | `/api/documents/{id}/pages/{n}/image` | A rendered PDF page |
 | GET | `/api/documents/{id}/chunks/{i}` | A passage and its highlight boxes |
-| POST | `/api/documents/{id}/summary` | Regenerate a summary |
+| POST | `/api/documents/{id}/retry` | Read a document that failed again |
+| POST | `/api/documents/{id}/summary` | Regenerate a summary (409 until the document has been read) |
 | GET, POST | `/api/workspaces/{id}/conversations` | List or start conversations |
 | PATCH, DELETE | `/api/conversations/{id}` | Rename or delete |
 | GET | `/api/conversations/{id}/messages` | Saved messages with sources |
 | POST | `/api/conversations/{id}/messages` | Ask a question (Server-Sent Events) |
 | GET | `/api/conversations/{id}/export` | Download as Markdown |
+| POST | `/api/conversations/{id}/agent` | Ask the assistant (Server-Sent Events: step, sources, token, proposals, done) |
+| POST | `/api/proposals/{id}/apply`, `/api/proposals/{id}/dismiss` | Decide on a proposal (only the person who asked) |
 | PUT | `/api/messages/{id}/feedback` | Rate an answer: `{"rating": "up"}`, `"down"` or `null` |
 | GET, POST | `/api/workspaces/{id}/tasks` | List tasks (drafts included), add a task |
 | PATCH, DELETE | `/api/tasks/{id}` | Change only the fields sent, or delete |

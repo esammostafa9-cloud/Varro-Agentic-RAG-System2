@@ -150,6 +150,10 @@ class DocumentOut(BaseModel):
     summary: str | None = None
     questions: list[str] = []
     summary_status: Literal["pending", "ready", "failed", "skipped"]
+    # Read in the background: queued, processing, then ready (searchable) or failed (with why).
+    status: Literal["queued", "processing", "ready", "failed"] = "ready"
+    progress: str = ""
+    error: str | None = None
 
 
 class DocumentList(BaseModel):
@@ -171,6 +175,27 @@ class DocumentUsageOut(BaseModel):
     open_tasks: int
     drafts: int
     top_passages: list[CitedPassageOut]
+
+
+class GraphNodeOut(BaseModel):
+    id: str  # "d:", "c:" or "t:" and the item's id
+    kind: Literal["document", "conversation", "task"]
+    ref: str
+    label: str
+    doc_kind: str | None = None
+    status: str | None = None
+
+
+class GraphEdgeOut(BaseModel):
+    source: str
+    target: str
+    kind: Literal["cited", "task", "related"]
+    weight: float
+
+
+class GraphOut(BaseModel):
+    nodes: list[GraphNodeOut]
+    edges: list[GraphEdgeOut]
 
 
 class DocumentUsageList(BaseModel):
@@ -229,6 +254,30 @@ class SourceOut(BaseModel):
     chunk_index: int
     snippet: str
     cited: bool = False
+    flagged: bool = False  # the passage speaks to an AI: a possible prompt injection
+
+
+class ProposalSourceOut(BaseModel):
+    document_id: str
+    chunk_index: int | None = None
+    page: int | None = None
+
+
+class ProposalOut(BaseModel):
+    """A change the assistant proposed. Nothing happened until the person applied it."""
+
+    id: str
+    message_id: int | None = None
+    kind: Literal["create_task", "update_task"]
+    task_id: str | None = None
+    current_title: str | None = None  # for an update: the task's title when it was proposed
+    changes: dict  # the task's fields (title, details, assignee, due_date, status)
+    assignee_known: bool = True  # the assignee is someone who works in the workspace
+    source: ProposalSourceOut | None = None
+    excerpt: str = ""
+    flagged: bool = False  # its passage speaks to an AI: a possible prompt injection
+    status: Literal["pending", "applied", "dismissed", "failed"]
+    result_task_id: str | None = None
 
 
 class MessageOut(BaseModel):
@@ -238,6 +287,7 @@ class MessageOut(BaseModel):
     sources: list[SourceOut]
     feedback: Literal["up", "down"] | None = None
     created_at: str
+    proposals: list[ProposalOut] = []
 
 
 class MessageList(BaseModel):

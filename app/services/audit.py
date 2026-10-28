@@ -29,6 +29,7 @@ _DETAIL_KEYS = frozenset(
         "status",
         "tool",
         "reason",
+        "kind",
     }
 )
 _DETAIL_VALUE_MAX = 300

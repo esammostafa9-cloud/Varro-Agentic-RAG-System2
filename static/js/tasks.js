@@ -482,9 +482,11 @@ export function createTasks({
   }
 
   function openDraftDialog(documentId = null) {
-    const docs = getDocuments();
+    const docs = getDocuments().filter((d) => (d.status || 'ready') === 'ready');
     if (!docs.length) {
-      toast('Add a document to this workspace first, then draft tasks from it.', 'error');
+      toast(getDocuments().length
+        ? 'Wait until a document has been read, then draft tasks from it.'
+        : 'Add a document to this workspace first, then draft tasks from it.', 'error');
       return;
     }
     if (state.drafting) {

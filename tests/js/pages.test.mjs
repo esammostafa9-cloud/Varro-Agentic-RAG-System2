@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { describeEntry, generatePassword } from '../../static/js/admin.js';
+import { degrees, layout, visible } from '../../static/js/graph.js';
 import {
-  filterDocuments, formatBytes, librarySummary, safeHttpUrl, sortDocuments,
+  filterDocuments, formatBytes, isReading, isReady, librarySummary, readingText, safeHttpUrl, sortDocuments,
 } from '../../static/js/library.js';
 import {
   describeServer, LANGUAGES, parseBoundedInt, providerStatus, SEARCH_FIELDS, STYLES,
@@ -72,6 +73,23 @@ test('the overview line counts pages and passages and says what is searched', ()
   assert.equal(librarySummary(docs, 1, plural), '2 documents · 5 pages · 7 passages · 1 searched');
   assert.equal(librarySummary([doc('c', 'c.txt')], 1, plural), '1 document · 1 passage · all searched');
   assert.equal(librarySummary([], 0, plural), '');
+});
+
+test('documents being read say so, and only ready ones count as ready', () => {
+  assert.ok(isReady(doc('a', 'a.pdf')));  // older servers send no status: ready
+  assert.ok(isReady(doc('a', 'a.pdf', { status: 'ready' })));
+  const queued = doc('q', 'q.pdf', { status: 'queued', progress: '' });
+  const reading = doc('r', 'r.pdf', { status: 'processing', progress: 'Indexing 12 passages' });
+  const failed = doc('f', 'f.pdf', { status: 'failed', error: 'No readable text was found in this file' });
+  assert.ok(isReading(queued) && isReading(reading) && !isReading(failed) && !isReady(failed));
+  assert.equal(readingText(queued), 'Waiting to be read');
+  assert.equal(readingText(reading), 'Indexing 12 passages');
+  assert.equal(readingText(failed), 'Could not be read');
+  assert.equal(readingText(doc('a', 'a.pdf')), '');
+  assert.equal(
+    librarySummary([doc('a', 'a.pdf', { chunk_count: 3 }), { ...reading, chunk_count: 0 }], 2, plural),
+    '2 documents · 3 passages · all searched · 1 being read',
+  );
 });
 
 test('only http and https addresses become links', () => {
@@ -156,4 +174,49 @@ test('activity entries read as plain sentences', () => {
   assert.equal(describeEntry({ action: 'something.new', detail: null }), 'something.new');
   // Only strings are shown, whatever else a detail holds.
   assert.equal(describeEntry({ action: 'auth.login', detail: { name: { toString: () => 'x' } } }), 'Signed in');
+});
+
+const sampleGraph = {
+  nodes: [
+    { id: 'd:a', kind: 'document', label: 'a.pdf' },
+    { id: 'd:b', kind: 'document', label: 'b.pdf' },
+    { id: 'd:c', kind: 'document', label: 'c.pdf' },
+    { id: 'c:1', kind: 'conversation', label: 'Lease question' },
+    { id: 't:1', kind: 'task', label: 'Sign lease' },
+  ],
+  edges: [
+    { source: 'c:1', target: 'd:a', kind: 'cited', weight: 2 },
+    { source: 't:1', target: 'd:a', kind: 'task', weight: 1 },
+    { source: 'd:a', target: 'd:b', kind: 'related', weight: 0.9 },
+  ],
+};
+
+test('the graph lays out the same way every time, inside the canvas', () => {
+  const first = layout(sampleGraph.nodes, sampleGraph.edges, { width: 400, height: 300 });
+  const again = layout(sampleGraph.nodes, sampleGraph.edges, { width: 400, height: 300 });
+  assert.deepEqual([...first], [...again]);
+  for (const { x, y } of first.values()) {
+    assert.ok(x >= 24 && x <= 376 && y >= 24 && y <= 276);
+    assert.ok(Number.isFinite(x) && Number.isFinite(y));
+  }
+  // Linked nodes end up closer than an unlinked one.
+  const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  assert.ok(dist(first.get('t:1'), first.get('d:a')) < dist(first.get('d:c'), first.get('d:a')));
+});
+
+test('filters drop nodes and the links that end at them, never documents', () => {
+  const noTasks = visible(sampleGraph, { tasks: false });
+  assert.ok(!noTasks.nodes.some((n) => n.kind === 'task'));
+  assert.ok(!noTasks.edges.some((e) => e.source === 't:1'));
+  const noRelated = visible(sampleGraph, { related: false });
+  assert.equal(noRelated.nodes.length, 5);
+  assert.ok(!noRelated.edges.some((e) => e.kind === 'related'));
+  const onlyDocs = visible(sampleGraph, { conversations: false, tasks: false });
+  assert.deepEqual(onlyDocs.nodes.map((n) => n.id), ['d:a', 'd:b', 'd:c']);
+});
+
+test('degrees count each end of each link', () => {
+  const deg = degrees(sampleGraph.edges);
+  assert.equal(deg.get('d:a'), 3);
+  assert.equal(deg.get('d:c'), undefined);
 });

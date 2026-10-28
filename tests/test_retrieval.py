@@ -140,8 +140,6 @@ class TestIndexCache:
         assert len(builds) == 2  # the first index was already stale, so it was not cached
 
     def test_failed_upload_leaves_no_ghost_passages(self, client, workspace_id, upload, monkeypatch):
-        import pytest
-
         from app.rag import vectorstore
         from app.services import documents
 
@@ -154,8 +152,8 @@ class TestIndexCache:
             raise RuntimeError("disk full")
 
         monkeypatch.setattr(vectorstore, "add_chunks", add_then_fail)
-        with pytest.raises(RuntimeError):
-            documents.add_upload(workspace_id, "b.txt", b"The zephyr model is quieter.")
+        doc = documents.add_upload(workspace_id, "b.txt", b"The zephyr model is quieter.")
+        assert documents.get_document(doc["id"])["status"] == "failed"
         assert keyword.search("zephyr", workspace_id, None, k=3) == []
 
 

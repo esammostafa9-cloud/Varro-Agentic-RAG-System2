@@ -74,3 +74,5 @@ ConversationId = Annotated[str, Depends(_conversation)]
 TaskId = Annotated[str, Depends(_task)]
 MessageId = Annotated[int, Depends(_message)]
 UserIdPath = Annotated[str, Path(pattern=ID_PATTERN, description="Person id")]
+# Checked by the service: a proposal belongs to the person who asked for it.
+ProposalIdPath = Annotated[str, Path(pattern=ID_PATTERN, description="Proposal id")]

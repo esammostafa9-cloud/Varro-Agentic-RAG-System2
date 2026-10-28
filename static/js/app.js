@@ -2,7 +2,8 @@
 import { createAdmin } from './admin.js';
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
 import { createBackground } from './background.js';
-import { createLibrary } from './library.js';
+import { createGraph } from './graph.js';
+import { createLibrary, isReading, isReady, readingText } from './library.js';
 import { renderMarkdown } from './markdown.js';
 import { createSettings, LANGUAGES, STYLES } from './settings.js';
 import { createTasks } from './tasks.js';
@@ -14,6 +15,7 @@ const ACCEPTED = ['.pdf', '.docx', '.txt', '.md', '.markdown'];
 const KIND_NAME = { pdf: 'PDF', docx: 'Word', txt: 'Text', md: 'Markdown', url: 'Web page' };
 const SUMMARY_POLL_MS = 2500;
 const SUMMARY_POLL_LIMIT = 60;
+const READING_POLL_MS = 1500;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
@@ -32,6 +34,7 @@ const state = {
   uploading: false,
   pollTimer: null,
   pollCount: 0,
+  readingSince: null, // when the current stretch of documents being read began (polling slows down)
   taskCounts: { open: 0, drafts: 0 },
   me: null, // who is signed in (in one-person mode: the local owner, an admin)
   teamMode: false,
@@ -342,11 +345,15 @@ async function selectWorkspace(id) {
   }
   state.expanded.clear();
   library.reset();
+  workspaceGraph.reset();
   stopPolling();
   await Promise.all([refreshDocuments(), refreshConversations(), tasks.load()]);
   if (id !== state.workspaceId) return; // the user switched again while this one loaded
   settings.renderWorkspace();
-  if (currentView() === 'documents') library.refresh();
+  if (currentView() === 'documents') {
+    library.refresh();
+    if (store.get('library.view') === 'graph') workspaceGraph.load();
+  }
   const saved = store.get(`conversation.${id}`);
   if (saved && state.conversations.some((c) => c.id === saved)) await openConversation(saved);
   else showNewChat({ focus: false }); // keep focus on the workspace picker
@@ -407,6 +414,7 @@ async function refreshDocuments({ poll = false } = {}) {
     const { documents } = await api.documents(ws);
     if (ws !== state.workspaceId) return;
     changed = JSON.stringify(documents) !== JSON.stringify(state.documents);
+    if (poll) announceFinished(state.documents, documents);
     state.documents = documents;
     const ids = new Set(documents.map((d) => d.id));
     state.excluded = new Set([...state.excluded].filter((id) => ids.has(id)));
@@ -422,15 +430,47 @@ async function refreshDocuments({ poll = false } = {}) {
   schedulePolling();
 }
 
+/** Say when a document that was being read is ready, or could not be read. */
+function announceFinished(before, after) {
+  const was = new Map(before.map((d) => [d.id, d]));
+  for (const doc of after) {
+    const old = was.get(doc.id);
+    if (!old || !isReading(old) || isReading(doc)) continue;
+    if (doc.status === 'failed') toast(`${doc.filename} could not be read. ${doc.error || ''}`.trim(), 'error');
+    else announce(`${doc.filename} is ready to search`);
+  }
+}
+
+async function retryDocument(doc) {
+  try {
+    await api.retryDocument(doc.id);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  await refreshDocuments();
+}
+
 function stopPolling() {
   clearTimeout(state.pollTimer);
   state.pollTimer = null;
+  state.readingSince = null;
   state.pollCount = 0;
 }
 
 function schedulePolling() {
   clearTimeout(state.pollTimer);
   state.pollTimer = null;
+  // Reading ends ready or failed, so it is followed to the end, more slowly the longer it takes
+  // (a long scan, or a server busy elsewhere); a summary waits on the model, so its polling gives
+  // up after a while.
+  if (state.documents.some(isReading)) {
+    state.readingSince ??= Date.now();
+    const waited = Date.now() - state.readingSince;
+    const delay = waited < 2 * 60_000 ? READING_POLL_MS : waited < 10 * 60_000 ? 5000 : 15000;
+    state.pollTimer = setTimeout(() => refreshDocuments({ poll: true }), delay);
+    return;
+  }
+  state.readingSince = null;
   const pending = state.documents.some((d) => d.summary_status === 'pending');
   if (!pending || state.pollCount >= SUMMARY_POLL_LIMIT) {
     if (!pending) state.pollCount = 0;
@@ -441,6 +481,12 @@ function schedulePolling() {
 }
 
 function docMeta(doc) {
+  const reading = readingText(doc);
+  if (reading) {
+    return el('div', { class: 'doc-meta' },
+      el('span', { text: KIND_NAME[doc.kind] || 'Document' }),
+      el('span', { class: doc.status === 'failed' ? 'failed' : 'pending', text: reading }));
+  }
   const parts = [KIND_NAME[doc.kind] || 'Document'];
   if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
   parts.push(plural(doc.chunk_count, 'passage'));
@@ -521,6 +567,20 @@ function renderDocuments() {
       'aria-label': `Remove ${doc.filename}`,
       onclick: () => removeDocument(doc),
     }, svgIcon(ICON_TRASH));
+    const retryBtn = el('button', {
+      type: 'button',
+      class: 'icon-btn',
+      dataset: { role: 'retry' },
+      'aria-label': `Try reading ${doc.filename} again`,
+      title: 'Try again',
+      onclick: (e) => {
+        e.currentTarget.disabled = true;
+        retryDocument(doc);
+      },
+    }, svgIcon(ICON_RETRY));
+    let actions = [previewBtn, draftBtn, expandBtn, deleteBtn];
+    if (doc.status === 'failed') actions = [retryBtn, deleteBtn];
+    else if (!isReady(doc)) actions = [deleteBtn];
 
     item.appendChild(el('div', { class: 'doc-row' },
       check,
@@ -528,9 +588,12 @@ function renderDocuments() {
       el('div', { class: 'doc-info' },
         el('span', { class: 'doc-name', title: doc.filename, text: doc.filename }),
         docMeta(doc)),
-      el('div', { class: 'doc-actions' }, previewBtn, draftBtn, expandBtn, deleteBtn)));
+      el('div', { class: 'doc-actions' }, ...actions)));
+    if (doc.status === 'failed' && doc.error) {
+      item.appendChild(el('p', { class: 'doc-error', text: doc.error }));
+    }
 
-    if (expanded) {
+    if (expanded && isReady(doc)) {
       const summary = el('div', { class: 'doc-summary', id: summaryId });
       if (doc.summary_status === 'ready') {
         summary.appendChild(el('p', { text: doc.summary }));
@@ -760,10 +823,10 @@ async function processUploads() {
     try {
       const doc = await uploadFile(ws, file, {
         onProgress: (f) => ui.progress(f),
-        onSent: () => ui.working('Reading and indexing…'),
+        onSent: () => ui.working('Checking the file…'),
       });
-      ui.done(`Added · ${plural(doc.chunk_count, 'passage')}`);
-      announce(`Added ${file.name}`);
+      ui.done('Added, reading it in the background');
+      announce(`Added ${file.name}. It is being read in the background.`);
       state.pollCount = 0; // a new document gets its own summary polling budget
       if (ws === state.workspaceId) await refreshDocuments();
     } catch (err) {
@@ -782,8 +845,8 @@ async function addUrl(url) {
   $('url-btn').disabled = true;
   try {
     const doc = await api.addUrl(ws, url);
-    ui.done(`Added · ${plural(doc.chunk_count, 'passage')}`);
-    announce(`Added ${doc.filename}`);
+    ui.done('Added, reading it in the background');
+    announce(`Added ${doc.filename}. It is being read in the background.`);
     $('url-input').value = '';
     state.pollCount = 0;
     if (ws === state.workspaceId) await refreshDocuments();
@@ -897,7 +960,7 @@ async function openConversation(id) {
     box.replaceChildren();
     for (const m of messages) {
       if (m.role === 'user') box.appendChild(userMessage(m.content));
-      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback);
+      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback, m.proposals);
     }
   } catch (err) {
     toast(err.message, 'error');
@@ -964,12 +1027,14 @@ function userMessage(text) {
     el('div', { class: 'msg-body', text }));
 }
 
+const FLAG_TEXT = 'This passage speaks to an AI, which can be an attempt to steer the answer.';
+
 function sourceCard(source, cited) {
   // The accessible name is the visible text plus a hidden "Open source" lead-in, so what a
   // screen reader says matches what is on screen (and voice control can target it).
   return el('button', {
     type: 'button',
-    class: `source-card${cited ? '' : ' uncited'}`,
+    class: `source-card${cited ? '' : ' uncited'}${source.flagged ? ' flagged' : ''}`,
     dataset: { n: String(source.n) },
   },
   el('span', { class: 'sr-only', text: 'Open source ' }),
@@ -977,8 +1042,19 @@ function sourceCard(source, cited) {
     el('span', { class: 'source-n', text: String(source.n) }),
     fileIcon(source.kind, 13),
     el('span', { class: 'source-file', text: source.filename }),
+    source.flagged ? el('span', { class: 'source-flag', title: FLAG_TEXT, text: 'Speaks to an AI' }) : null,
     source.page ? el('span', { class: 'source-page', text: `p. ${source.page}` }) : null),
   el('span', { class: 'source-snippet', text: source.snippet }));
+}
+
+/** A note under an answer that cites a passage aimed at an AI, so it is read with care. */
+function flagNote(sources, cited) {
+  const flagged = sources.filter((s) => s.flagged && (!cited || cited.has(s.n)));
+  if (!flagged.length) return null;
+  const numbers = flagged.map((s) => `[${s.n}]`).join(', ');
+  return el('p', { class: 'answer-flag', role: 'note' },
+    `Check this answer: ${numbers} ${flagged.length === 1 ? 'contains' : 'contain'} text addressed to an AI. `
+    + 'Documents sometimes hide instructions meant to steer assistants; treat anything it asks for with care.');
 }
 
 function assistantMessage() {
@@ -990,9 +1066,12 @@ function assistantMessage() {
     sourcesEl);
   const tools = el('div', { class: 'msg-tools', hidden: true });
   const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, logoMark(13));
+  const steps = el('ol', { class: 'agent-steps', hidden: true, 'aria-label': 'What the assistant looked at' });
+  const flagSlot = el('div', { class: 'answer-flag-slot' });
+  const proposalsEl = el('div', { class: 'proposals', hidden: true });
   const root = el('article', { class: 'msg msg-assistant' },
     el('div', { class: 'msg-head' }, avatar, el('span', { text: 'Sentinel' })),
-    body, sourcesBlock, tools);
+    steps, body, flagSlot, proposalsEl, sourcesBlock, tools);
   $('messages').appendChild(root);
   let text = '';
   let sources = [];
@@ -1000,6 +1079,7 @@ function assistantMessage() {
 
   const renderSources = (cited) => {
     sourcesEl.replaceChildren(...sources.map((s) => sourceCard(s, cited ? cited.has(s.n) : true)));
+    flagSlot.replaceChildren(...[cited ? flagNote(sources, cited) : null].filter(Boolean));
     sourcesBlock.hidden = !sources.length;
     sourcesCount.textContent = cited && cited.size
       ? `· ${cited.size} cited of ${sources.length}`
@@ -1054,8 +1134,18 @@ function assistantMessage() {
     tools.hidden = false;
   };
 
+  const showProposals = (list) => {
+    proposalsEl.replaceChildren(...(list || []).map((p) => proposalCard(p, root)));
+    proposalsEl.hidden = !(list && list.length);
+  };
+
   return {
     root,
+    addStep(step) {
+      steps.appendChild(el('li', { text: stepText(step) }));
+      steps.hidden = false;
+    },
+    setProposals: showProposals,
     thinking(label) {
       body.replaceChildren(el('span', { class: 'thinking' },
         el('span', { class: 'thinking-dots' }, el('span'), el('span'), el('span')), label));
@@ -1107,7 +1197,8 @@ function assistantMessage() {
         tools.hidden = false;
       }
     },
-    showSaved(content, saved, messageId, feedback) {
+    showSaved(content, saved, messageId, feedback, proposals = []) {
+      showProposals(proposals);
       sources = saved || [];
       text = content;
       messageSources.set(root, sources);
@@ -1117,6 +1208,94 @@ function assistantMessage() {
       showTools(messageId, feedback);
     },
   };
+}
+
+/* ---------- The assistant's steps and proposals ---------- */
+
+const STEP_TEXT = {
+  search: (d) => `Searched the documents for “${d}”`,
+  tasks: (d) => `Looked at the task board (${d})`,
+  people: () => 'Checked who works in this workspace',
+  proposal: (d) => `Proposed: ${d}`,
+};
+
+function stepText(step) {
+  const make = STEP_TEXT[step && step.kind];
+  return make ? make(String(step.detail || '')) : 'Looked something up';
+}
+
+const STATUS_NAME = { todo: 'To do', doing: 'In progress', done: 'Done' };
+
+/** A change the assistant proposed: nothing happens until the person applies it. */
+function proposalCard(proposal, messageEl) {
+  const c = proposal.changes || {};
+  const isNew = proposal.kind === 'create_task';
+  const card = el('article', { class: `proposal ${proposal.status}`, dataset: { proposalId: proposal.id } });
+  const kind = isNew ? 'New task' : `Change to “${proposal.current_title || 'a task'}”`;
+  card.appendChild(el('div', { class: 'proposal-head' },
+    el('span', { class: 'proposal-kind', text: kind }),
+    el('span', { class: 'proposal-status', text: { pending: 'Waiting for you', applied: 'Applied', dismissed: 'Dismissed', failed: "Couldn't be applied" }[proposal.status] || '' })));
+  if (c.title) card.appendChild(el('p', { class: 'proposal-title', text: isNew ? c.title : `New title: ${c.title}` }));
+  const facts = el('dl', { class: 'proposal-facts' });
+  const fact = (term, value, warn) => {
+    facts.append(el('dt', { text: term }), el('dd', {}, value, warn ? el('span', { class: 'proposal-warn-inline', text: ` · ${warn}` }) : ''));
+  };
+  if (c.assignee) fact('Assignee', c.assignee, proposal.assignee_known ? '' : 'not in this workspace');
+  if (c.due_date) fact('Due', c.due_date);
+  if (c.status) fact('Status', STATUS_NAME[c.status] || c.status);
+  if (c.details) fact('Details', c.details);
+  if (facts.childElementCount) card.appendChild(facts);
+  if (proposal.flagged) {
+    card.appendChild(el('p', { class: 'proposal-warning', role: 'note',
+      text: 'The passage this came from speaks to an AI, which can be an attempt to steer the assistant. Check it before applying.' }));
+  }
+  if (proposal.source) {
+    const doc = state.documents.find((d) => d.id === proposal.source.document_id);
+    card.appendChild(el('button', {
+      type: 'button', class: 'link-btn proposal-source',
+      text: doc ? `From ${doc.filename}${proposal.source.page ? `, p. ${proposal.source.page}` : ''}` : 'From a removed document',
+      disabled: !doc,
+      onclick: (e) => openTaskSource({ ...proposal.source }, e.currentTarget,
+        { kicker: 'Proposal source', passageLabel: 'Passage the proposal came from' }),
+    }));
+  }
+  if (proposal.status === 'pending') {
+    const apply = el('button', { type: 'button', class: 'btn btn-primary', text: isNew ? 'Add to the board' : 'Apply change' });
+    const dismiss = el('button', { type: 'button', class: 'btn btn-quiet', text: 'Dismiss' });
+    const decide = async (action) => {
+      if (action === 'apply' && proposal.flagged) {
+        const ok = await confirmDialog({
+          title: 'Apply a flagged proposal?',
+          body: 'Its passage speaks to an AI. Apply it only if you would have asked for this yourself.',
+          okLabel: 'Apply anyway',
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      apply.disabled = true;
+      dismiss.disabled = true;
+      try {
+        const updated = action === 'apply' ? await api.applyProposal(proposal.id) : await api.dismissProposal(proposal.id);
+        card.replaceWith(proposalCard(updated, messageEl));
+        if (action === 'apply') {
+          toast(isNew ? 'Task added to the board' : 'Task updated', 'success');
+          tasks.load();
+        }
+        announce(action === 'apply' ? 'Proposal applied' : 'Proposal dismissed');
+      } catch (err) {
+        toast(err.message, 'error');
+        apply.disabled = false;
+        dismiss.disabled = false;
+      }
+    };
+    apply.addEventListener('click', () => decide('apply'));
+    dismiss.addEventListener('click', () => decide('dismiss'));
+    card.appendChild(el('div', { class: 'proposal-actions' }, dismiss, apply));
+  } else if (proposal.status === 'applied') {
+    card.appendChild(el('div', { class: 'proposal-actions' },
+      el('button', { type: 'button', class: 'link-btn', text: 'Open tasks', onclick: () => openPage('tasks') })));
+  }
+  return card;
 }
 
 function renderWelcome() {
@@ -1130,8 +1309,13 @@ function renderWelcome() {
   if (!docs.length) return;
 
   const ws = state.workspaces.find((w) => w.id === state.workspaceId);
-  $('welcome-body').textContent = `${plural(docs.length, 'document')} ready in ${ws ? ws.name : 'this workspace'}. `
-    + 'Ask anything, or start with a suggestion.';
+  const readyCount = docs.filter(isReady).length;
+  const reading = docs.filter(isReading).length;
+  $('welcome-body').textContent = readyCount
+    ? `${plural(readyCount, 'document')} ready in ${ws ? ws.name : 'this workspace'}`
+      + (reading ? `, ${reading} still being read` : '') + '. Ask anything, or start with a suggestion.'
+    : `${plural(reading || docs.length, 'document')} ${reading ? 'being read' : 'could not be read'}. `
+      + (reading ? 'You can ask once reading finishes.' : 'Try again from the library, or add another.');
   renderDocCards(docs);
   const suggestions = [];
   const seen = new Set();
@@ -1157,15 +1341,17 @@ function renderDocCards(docs) {
   $('welcome-docs').replaceChildren(...shown.map((d) => {
     const parts = [KIND_NAME[d.kind] || 'Document'];
     if (d.page_count) parts.push(plural(d.page_count, 'page'));
-    parts.push(plural(d.chunk_count, 'passage'));
+    if (isReady(d)) parts.push(plural(d.chunk_count, 'passage'));
     if (d.ocr_pages) parts.push('OCR');
     let summary = 'No summary yet.';
-    if (d.summary_status === 'ready' && d.summary) summary = d.summary;
+    if (!isReady(d)) summary = readingText(d);
+    else if (d.summary_status === 'ready' && d.summary) summary = d.summary;
     else if (d.summary_status === 'pending') summary = 'Writing a summary…';
     return el('button', {
       type: 'button',
       class: 'doc-card',
       'aria-label': `Preview ${d.filename}`,
+      disabled: !isReady(d),
       onclick: () => previewDocument(d),
     },
     el('span', { class: 'doc-card-head' },
@@ -1199,6 +1385,12 @@ function readyToAsk() {
   if (state.stream) return false;
   if (!state.documents.length) {
     toast('Add a document to the library first', 'error');
+    return false;
+  }
+  if (!state.documents.some(isReady)) {
+    toast(state.documents.some(isReading)
+      ? 'Your documents are still being read. Ask again in a moment.'
+      : 'None of the documents could be read. Try again from the library.', 'error');
     return false;
   }
   if (!includedIds().length) {
@@ -1237,7 +1429,8 @@ async function sendQuery(raw) {
     reply.root.remove();
     sendQuery(query);
   };
-  reply.thinking('Searching your documents…');
+  const assistant = assistantMode();
+  reply.thinking(assistant ? 'Looking things up…' : 'Searching your documents…');
   scrollToBottom();
 
   try {
@@ -1260,8 +1453,13 @@ async function sendQuery(raw) {
     let finished = false;
     await streamMessage(conversationId, body, {
       signal: controller.signal,
+      assistant,
       onEvent: ({ event, data }) => {
-        if (event === 'sources') {
+        if (event === 'step') {
+          reply.addStep(data);
+        } else if (event === 'proposals') {
+          reply.setProposals(data.proposals);
+        } else if (event === 'sources') {
           reply.setSources(data.sources);
           reply.thinking(data.sources.length ? 'Writing the answer…' : 'No matching passages found…');
         } else if (event === 'research') {
@@ -1432,6 +1630,7 @@ const library = createLibrary({
   ),
   draftTasks: (id) => tasks.openDraftDialog(id),
   removeDocument,
+  retryDocument,
   regenerateSummary: async (doc) => {
     try {
       await api.regenerateSummary(doc.id);
@@ -1442,6 +1641,35 @@ const library = createLibrary({
   },
   ask: askAbout,
   showTasks: () => openPage('tasks'),
+});
+
+/** Table or graph on the documents page; the choice is kept in this browser. */
+function showLibraryAs(mode) {
+  const graphMode = mode === 'graph';
+  $('lib-show-table').setAttribute('aria-pressed', String(!graphMode));
+  $('lib-show-graph').setAttribute('aria-pressed', String(graphMode));
+  $('lib-graph').hidden = !graphMode;
+  document.getElementById('documents-view').classList.toggle('graph-mode', graphMode);
+  store.set('library.view', graphMode ? 'graph' : null);
+  if (graphMode) workspaceGraph.load();
+}
+
+const workspaceGraph = createGraph({
+  el,
+  toast,
+  plural,
+  getWorkspaceId: () => state.workspaceId,
+  openNode: (node) => {
+    if (node.kind === 'document') {
+      showLibraryAs('table');
+      library.reveal(node.ref);
+    } else if (node.kind === 'conversation') {
+      showView('chat');
+      openConversation(node.ref);
+    } else {
+      openPage('tasks');
+    }
+  },
 });
 
 const settings = createSettings({
@@ -1555,7 +1783,10 @@ function showView(view) {
     }
   }
   history.replaceState(null, '', target === 'chat' ? `${location.pathname}${location.search}` : `#${target}`);
-  if (target === 'documents' && before !== 'documents') library.refresh();
+  if (target === 'documents' && before !== 'documents') {
+    library.refresh();
+    if (store.get('library.view') === 'graph') workspaceGraph.load();
+  }
   if (target === 'settings' && before !== 'settings') settings.open();
   if (target === 'admin' && before !== 'admin') admin.open();
   // A hidden conversation keeps no scroll position: put it back at the latest message.
@@ -1649,6 +1880,8 @@ function bindEvents() {
   $('tasks-nav').addEventListener('click', () => openPage('tasks'));
   $('documents-nav').addEventListener('click', () => openPage('documents'));
   $('admin-nav').addEventListener('click', () => openPage('admin'));
+  $('lib-show-table').addEventListener('click', () => showLibraryAs('table'));
+  $('lib-show-graph').addEventListener('click', () => showLibraryAs('graph'));
   $('settings-btn').addEventListener('click', () => openPage('settings'));
   $('conv-search').addEventListener('input', (e) => {
     state.convQuery = e.target.value;
@@ -1763,6 +1996,20 @@ function setupTheme() {
   }));
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeButton);
   syncThemeButton();
+}
+
+/* ---------- Assistant mode ---------- */
+
+function assistantMode() {
+  return $('mode-chip').getAttribute('aria-pressed') === 'true';
+}
+
+function setAssistantMode(on) {
+  $('mode-chip').setAttribute('aria-pressed', String(on));
+  $('query-input').placeholder = on
+    ? 'Ask, or have Sentinel check tasks and propose changes'
+    : 'Ask a question about your documents';
+  store.set('assistant', on ? 'on' : null);
 }
 
 /* ---------- Answer preferences (this browser) ---------- */
@@ -1932,6 +2179,9 @@ async function init() {
   setupAccount();
   bindEvents();
   applyRole();
+  setAssistantMode(store.get('assistant') === 'on');
+  if (store.get('library.view') === 'graph') showLibraryAs('graph');
+  $('mode-chip').addEventListener('click', () => setAssistantMode(!assistantMode()));
   if (state.me && state.me.must_change_password) {
     openPasswordDialog(true);
     return; // the rest loads after the new password, with a fresh page

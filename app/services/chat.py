@@ -19,7 +19,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from app.config import settings
 from app.errors import ValidationError
 from app.rag import llm, prompts, retrieval
-from app.security import clean_query
+from app.security import addresses_ai, clean_query
 from app.services import conversations, documents
 
 logger = logging.getLogger(__name__)
@@ -50,6 +50,8 @@ class Passage:
             "page": self.page,
             "chunk_index": self.chunk_index,
             "snippet": snippet,
+            # Text aimed at an AI inside a document is how prompt injections arrive: say so.
+            "flagged": addresses_ai(self.text),
         }
 
 

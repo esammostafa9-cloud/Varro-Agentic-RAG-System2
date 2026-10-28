@@ -102,9 +102,11 @@ export const api = {
 
   documents: (ws) => request(`/api/workspaces/${enc(ws)}/documents`),
   documentUsage: (ws) => request(`/api/workspaces/${enc(ws)}/document-usage`),
+  graph: (ws) => request(`/api/workspaces/${enc(ws)}/graph`),
   addUrl: (ws, url) => request(`/api/workspaces/${enc(ws)}/documents/url`, { method: 'POST', body: { url } }),
   deleteDocument: (id) => request(`/api/documents/${enc(id)}`, { method: 'DELETE' }),
   regenerateSummary: (id) => request(`/api/documents/${enc(id)}/summary`, { method: 'POST' }),
+  retryDocument: (id) => request(`/api/documents/${enc(id)}/retry`, { method: 'POST' }),
   chunk: (id, index) => request(`/api/documents/${enc(id)}/chunks/${enc(index)}`),
   downloadUrl: (id) => `/api/documents/${enc(id)}/file`,
   pageImageUrl: (id, page) => `/api/documents/${enc(id)}/pages/${enc(page)}/image`,
@@ -116,6 +118,8 @@ export const api = {
   messages: (id) => request(`/api/conversations/${enc(id)}/messages`),
   exportUrl: (id) => `/api/conversations/${enc(id)}/export`,
   rateAnswer: (id, rating) => request(`/api/messages/${enc(id)}/feedback`, { method: 'PUT', body: { rating } }),
+  applyProposal: (id) => request(`/api/proposals/${enc(id)}/apply`, { method: 'POST' }),
+  dismissProposal: (id) => request(`/api/proposals/${enc(id)}/dismiss`, { method: 'POST' }),
 
   tasks: (ws) => request(`/api/workspaces/${enc(ws)}/tasks`),
   createTask: (ws, task) => request(`/api/workspaces/${enc(ws)}/tasks`, { method: 'POST', body: task }),
@@ -174,11 +178,14 @@ function parseEvent(block) {
   }
 }
 
-/** Ask a question and receive Server-Sent Events (sources, token, done, error) via onEvent. */
-export async function streamMessage(conversationId, body, { signal, onEvent }) {
+/**
+ * Ask a question and receive Server-Sent Events via onEvent: sources, token, done or error.
+ * With `assistant`, the assistant answers: it can also send step and proposals events.
+ */
+export async function streamMessage(conversationId, body, { signal, onEvent, assistant = false }) {
   let res;
   try {
-    res = await fetch(`/api/conversations/${enc(conversationId)}/messages`, {
+    res = await fetch(`/api/conversations/${enc(conversationId)}/${assistant ? 'agent' : 'messages'}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

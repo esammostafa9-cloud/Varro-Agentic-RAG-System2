@@ -1,8 +1,17 @@
-"""Add, list, read and remove documents. Originals stay on disk so sources can be shown."""
+"""Add, list, read and remove documents. Originals stay on disk so sources can be shown.
+
+Adding a document checks it at once (its type, size and whether it is already here), stores it
+and queues it. One background worker then reads it (OCR included), splits and embeds it, and
+marks it ready, or failed with a reason; a failed document can be tried again. Unfinished work
+is picked up again when the server restarts.
+"""
 
 import json
 import logging
+import re
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from app import db
@@ -22,6 +31,10 @@ MEDIA_TYPES = {
     "url": "text/plain; charset=utf-8",
 }
 STORAGE_EXT = {"pdf": ".pdf", "docx": ".docx", "txt": ".txt", "md": ".md", "url": ".txt"}
+# Documents a workspace may have waiting, being read or failed at once: each keeps its file on
+# disk and queued ones hold the single reader, so this bounds both.
+MAX_UNFINISHED = 20
+STORED_NAME = re.compile(r"^[0-9a-f]{32}\.(pdf|docx|txt|md)$")
 
 
 def _row_to_dict(row) -> dict:
@@ -55,10 +68,18 @@ def list_documents(workspace_id: str) -> list[dict]:
 
 
 def count_documents(workspace_id: str) -> int:
+    """Documents that can be searched: read and indexed."""
     with db.connect() as conn:
         return conn.execute(
-            "SELECT COUNT(*) FROM documents WHERE workspace_id = ?", (workspace_id,)
+            "SELECT COUNT(*) FROM documents WHERE workspace_id = ? AND status = 'ready'", (workspace_id,)
         ).fetchone()[0]
+
+
+def ensure_ready(document_id: str) -> dict:
+    doc = get_document(document_id)
+    if doc["status"] != "ready":
+        raise ConflictError("This document is still being read. Try again when it is ready.")
+    return doc
 
 
 def ids_in_workspace(workspace_id: str, document_ids: list[str]) -> bool:
@@ -78,25 +99,43 @@ def _store_path(storage_name: str) -> Path:
     return settings.upload_dir / storage_name
 
 
-def _existing_name(
-    workspace_id: str, *, digest: str | None = None, source_url: str | None = None
-) -> str | None:
-    """Name of a document in the workspace with the same bytes or the same web address."""
+def _existing(workspace_id: str, *, digest: str | None = None, source_url: str | None = None):
+    """A document in the workspace with the same bytes or the same web address."""
     with db.connect() as conn:
-        row = conn.execute(
-            "SELECT filename FROM documents WHERE workspace_id = ? AND (content_hash = ? OR source_url = ?)",
+        return conn.execute(
+            "SELECT filename, status FROM documents "
+            "WHERE workspace_id = ? AND (content_hash = ? OR source_url = ?)",
             (workspace_id, digest, source_url),
         ).fetchone()
-    return row["filename"] if row else None
+
+
+def _already_here(row, message: str) -> ConflictError:
+    # One that could not be read is tried again or removed, not added a second time.
+    if row["status"] == "failed":
+        message += " It could not be read: try it again from the library, or remove it."
+    return ConflictError(message)
+
+
+def _check_room(workspace_id: str) -> None:
+    with db.connect() as conn:
+        unfinished = conn.execute(
+            "SELECT COUNT(*) FROM documents WHERE workspace_id = ? AND status != 'ready'", (workspace_id,)
+        ).fetchone()[0]
+    if unfinished >= MAX_UNFINISHED:
+        raise ConflictError(
+            f"{unfinished} documents in this workspace are waiting to be read or could not be read. "
+            "Add more once they finish, or remove the ones that failed."
+        )
 
 
 def add_upload(workspace_id: str, filename: str, data: bytes) -> dict:
     workspaces.get_workspace(workspace_id)
+    _check_room(workspace_id)
     kind = detect_kind(filename, data)
     digest = db.content_hash(data)
-    existing = _existing_name(workspace_id, digest=digest)
+    existing = _existing(workspace_id, digest=digest)
     if existing:
-        raise ConflictError(f"“{existing}” is already in this workspace.")
+        raise _already_here(existing, f"“{existing['filename']}” is already in this workspace.")
     return _ingest(
         workspace_id=workspace_id,
         kind=kind,
@@ -109,19 +148,20 @@ def add_upload(workspace_id: str, filename: str, data: bytes) -> dict:
 
 def add_url(workspace_id: str, url: str) -> dict:
     workspaces.get_workspace(workspace_id)
+    _check_room(workspace_id)
     # The same address as before: say so without fetching the page again.
-    existing = _existing_name(workspace_id, source_url=url)
+    existing = _existing(workspace_id, source_url=url)
     if existing:
-        raise ConflictError(f"That page is already in this workspace as “{existing}”.")
+        raise _already_here(existing, f"That page is already in this workspace as “{existing['filename']}”.")
     page = web.fetch_page(url)
     display = sanitize_filename(page.title) if page.title else url
     text = (f"{page.title}\n\n" if page.title else "") + page.text
     data = text.encode("utf-8")
     digest = db.content_hash(data)
     # A redirect can land on a page that is already here under another address.
-    existing = _existing_name(workspace_id, digest=digest, source_url=page.url)
+    existing = _existing(workspace_id, digest=digest, source_url=page.url)
     if existing:
-        raise ConflictError(f"That page is already in this workspace as “{existing}”.")
+        raise _already_here(existing, f"That page is already in this workspace as “{existing['filename']}”.")
     return _ingest(
         workspace_id=workspace_id,
         kind="url",
@@ -135,12 +175,111 @@ def add_url(workspace_id: str, url: str) -> dict:
 def _ingest(
     *, workspace_id: str, kind: str, display_name: str, data: bytes, source_url: str | None, digest: str
 ) -> dict:
+    """Store the file, record the document as queued, and hand it to the background worker."""
     document_id = db.new_id()
     storage_name = f"{document_id}{STORAGE_EXT[kind]}"
-    path = _store_path(storage_name)
-    path.write_bytes(data)
+    _store_path(storage_name).write_bytes(data)
     try:
-        parsed = ingestion.parse(kind, path)
+        with db.connect() as conn:
+            conn.execute(
+                """INSERT INTO documents (id, workspace_id, filename, kind, source_url, storage_name,
+                       page_count, chunk_count, size_bytes, content_hash, ocr_pages, summary_status,
+                       status, progress, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, 0, 'skipped', 'queued',
+                           'Waiting to be read', ?)""",
+                (
+                    document_id,
+                    workspace_id,
+                    display_name,
+                    kind,
+                    source_url,
+                    storage_name,
+                    len(data),
+                    digest,
+                    db.now(),
+                ),
+            )
+    except BaseException as exc:
+        _store_path(storage_name).unlink(missing_ok=True)
+        if isinstance(exc, sqlite3.IntegrityError) and "content_hash" in str(exc):
+            # The same file was added a moment ago in a parallel request.
+            raise ConflictError("This file is already in this workspace.") from exc
+        raise
+    try:
+        _submit(process, document_id)
+    except RuntimeError:  # the server is shutting down: it stays queued and resumes at the next start
+        logger.warning("Document %s queued while the server was stopping", document_id)
+    return get_document(document_id)
+
+
+# ---------- The background worker ----------
+
+
+# One document at a time: reading, OCR and embedding are CPU-heavy, and the rest of the app
+# needs the machine too. Summaries (a model call each) run on their own worker.
+def _new_workers() -> tuple[ThreadPoolExecutor, ThreadPoolExecutor]:
+    return (
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentinel-reader"),
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentinel-summary"),
+    )
+
+
+_reader, _summarizer = _new_workers()
+# Held while a document's chunks and row are written, and while one is deleted, so a document
+# removed mid-way never leaves chunks behind.
+_commit_lock = threading.Lock()
+
+
+def _submit(fn, *args) -> None:
+    """Run in the background (tests replace this to run at once)."""
+    _reader.submit(_guarded, fn, *args)
+
+
+def _submit_summary(document_id: str) -> None:
+    from app.services import summaries
+
+    _summarizer.submit(_guarded, summaries.summarize_document, document_id)
+
+
+def stop_workers() -> None:
+    """At shutdown: drop queued jobs (they resume at the next start) without waiting for
+    them. Fresh workers take their place, for an app started again in the same process."""
+    global _reader, _summarizer
+    _reader.shutdown(wait=False, cancel_futures=True)
+    _summarizer.shutdown(wait=False, cancel_futures=True)
+    _reader, _summarizer = _new_workers()
+
+
+def _guarded(fn, *args) -> None:
+    try:
+        fn(*args)
+    except Exception as exc:  # a worker must never die quietly with a document stuck
+        logger.error("Background job %s failed (%s)", getattr(fn, "__name__", "job"), type(exc).__name__)
+
+
+def _set_status(document_id: str, status: str, progress: str = "", error: str | None = None) -> bool:
+    """Update a document's state; False when it was deleted meanwhile."""
+    with db.connect() as conn:
+        cur = conn.execute(
+            "UPDATE documents SET status = ?, progress = ?, error = ? WHERE id = ?",
+            (status, progress, error, document_id),
+        )
+    return cur.rowcount == 1
+
+
+def process(document_id: str) -> None:
+    """Read, split and index one queued document. Never raises: failures are recorded on it."""
+    try:
+        row = _get_row(document_id)
+    except NotFoundError:
+        return  # removed before its turn came
+    if row["status"] not in ("queued", "processing"):
+        return
+    workspace_id, kind = row["workspace_id"], row["kind"]
+    if not _set_status(document_id, "processing", "Reading the file"):
+        return
+    try:
+        parsed = ingestion.parse(kind, _store_path(row["storage_name"]))
         chunks = ingestion.chunk(parsed)
         if not chunks:
             raise ValidationError("No readable text was found in this file")
@@ -149,59 +288,115 @@ def _ingest(
                 "This document is too long to index "
                 f"(over {settings.max_chunks_per_document} chunks). Try splitting it."
             )
-        vectorstore.add_chunks(
-            workspace_id=workspace_id,
-            document_id=document_id,
-            filename=display_name,
-            kind=kind,
-            chunks=chunks,
-        )
-        ready = settings.auto_summaries and llm.provider_status(llm.active_provider())[0]
-        summary_status = "pending" if ready else "skipped"
-        with db.connect() as conn:
-            conn.execute(
-                """INSERT INTO documents (id, workspace_id, filename, kind, source_url, storage_name,
-                       page_count, chunk_count, size_bytes, content_hash, ocr_pages, summary_status,
-                       created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    document_id,
-                    workspace_id,
-                    display_name,
-                    kind,
-                    source_url,
-                    storage_name,
-                    parsed.page_count,
-                    len(chunks),
-                    len(data),
-                    digest,
-                    len(parsed.ocr_pages),
-                    summary_status,
-                    db.now(),
-                ),
+        if not _set_status(document_id, "processing", f"Indexing {len(chunks)} passages"):
+            return
+        vectors = vectorstore.embed_chunks(chunks)  # the slow part, before the lock is taken
+        summarize = settings.auto_summaries and llm.provider_status(llm.active_provider())[0]
+        with _commit_lock:
+            try:
+                _get_row(document_id)
+            except NotFoundError:
+                return  # deleted while it was being read
+            vectorstore.delete_document(document_id)  # a retry starts clean
+            vectorstore.add_chunks(
+                workspace_id=workspace_id,
+                document_id=document_id,
+                filename=row["filename"],
+                kind=kind,
+                chunks=chunks,
+                vectors=vectors,
             )
-            conn.executemany(
-                "INSERT INTO ocr_layouts (document_id, page, lines) VALUES (?, ?, ?)",
-                [(document_id, page, ocr.dump_lines(lines)) for page, lines in parsed.ocr_lines.items()],
-            )
-    except BaseException as exc:
-        _cleanup(document_id, storage_name)
-        # A search during the upload may have cached an index holding the removed chunks.
+            with db.connect() as conn:
+                conn.execute("DELETE FROM ocr_layouts WHERE document_id = ?", (document_id,))
+                conn.executemany(
+                    "INSERT INTO ocr_layouts (document_id, page, lines) VALUES (?, ?, ?)",
+                    [(document_id, page, ocr.dump_lines(lines)) for page, lines in parsed.ocr_lines.items()],
+                )
+                conn.execute(
+                    "UPDATE documents SET page_count = ?, chunk_count = ?, ocr_pages = ?, "
+                    "summary_status = ?, status = 'ready', progress = '', error = NULL WHERE id = ?",
+                    (
+                        parsed.page_count,
+                        len(chunks),
+                        len(parsed.ocr_pages),
+                        "pending" if summarize else "skipped",
+                        document_id,
+                    ),
+                )
+    except Exception as exc:
+        # The reason is shown to the person: only our own messages, never an exception's text.
+        reason = exc.detail if isinstance(exc, ValidationError) else "This file could not be read."
+        logger.warning("Could not index document %s (%s)", document_id, type(exc).__name__)
+        try:
+            vectorstore.delete_document(document_id)
+        except Exception as cleanup:
+            logger.warning("Could not remove chunks for %s (%s)", document_id, type(cleanup).__name__)
         keyword.invalidate(workspace_id)
-        if isinstance(exc, sqlite3.IntegrityError) and "content_hash" in str(exc):
-            # The same file finished uploading first in a parallel request.
-            raise ConflictError("This file is already in this workspace.") from exc
-        raise
+        _set_status(document_id, "failed", "", reason)
+        return
+    # The document is ready from here on: nothing below may undo that.
     keyword.invalidate(workspace_id)
     logger.info("Indexed document %s (%s, %d chunks)", document_id, kind, len(chunks))
+    if summarize:
+        try:
+            _submit_summary(document_id)
+        except RuntimeError:  # shutting down
+            with db.connect() as conn:
+                conn.execute("UPDATE documents SET summary_status = 'failed' WHERE id = ?", (document_id,))
+
+
+def retry(document_id: str) -> dict:
+    """Read a failed document again (its file was kept)."""
+    get_document(document_id)
+    with db.connect() as conn:
+        # One step, so two clicks can't both queue it, nor one turn a document read meanwhile
+        # back into a queued one.
+        cur = conn.execute(
+            "UPDATE documents SET status = 'queued', progress = 'Waiting to be read', error = NULL "
+            "WHERE id = ? AND status = 'failed'",
+            (document_id,),
+        )
+    if cur.rowcount != 1:
+        raise ConflictError("Only a document that failed can be tried again.")
+    _submit(process, document_id)
     return get_document(document_id)
+
+
+def resume_unfinished() -> int:
+    """At startup: queue again the documents a stopped server didn't finish reading."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id FROM documents WHERE status IN ('queued', 'processing') ORDER BY created_at"
+        ).fetchall()
+    for row in rows:
+        _set_status(row["id"], "queued", "Waiting to be read")
+        _submit(process, row["id"])
+    _remove_stray_files()
+    return len(rows)
+
+
+def _remove_stray_files() -> None:
+    """Stored files no document refers to: left when a file was still open as its document was
+    deleted (Windows refuses to remove it then), or by a crash between storing and recording."""
+    with db.connect() as conn:
+        known = {r["storage_name"] for r in conn.execute("SELECT storage_name FROM documents")}
+    removed = 0
+    for path in settings.upload_dir.iterdir():
+        if STORED_NAME.match(path.name) and path.name not in known:
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+    if removed:
+        logger.info("Removed %d stored files no document refers to", removed)
 
 
 def _cleanup(document_id: str, storage_name: str) -> None:
     try:
         vectorstore.delete_document(document_id)
-    except Exception:
-        logger.exception("Could not remove chunks for %s", document_id)
+    except Exception as exc:
+        logger.warning("Could not remove chunks for %s (%s)", document_id, type(exc).__name__)
     try:
         _store_path(storage_name).unlink(missing_ok=True)
     except OSError:
@@ -210,16 +405,38 @@ def _cleanup(document_id: str, storage_name: str) -> None:
 
 def delete_document(document_id: str) -> None:
     row = _get_row(document_id)
-    vectorstore.delete_document(document_id)
-    keyword.invalidate(row["workspace_id"])
-    with db.connect() as conn:
-        # Unreviewed drafts go with their document; approved tasks stay, without a source.
-        conn.execute("DELETE FROM tasks WHERE document_id = ? AND status = 'draft'", (document_id,))
-        conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+    with _commit_lock:  # not while the worker is writing this document's chunks
+        vectorstore.delete_document(document_id)
+        keyword.invalidate(row["workspace_id"])
+        with db.connect() as conn:
+            # Unreviewed drafts go with their document; approved tasks stay, without a source.
+            conn.execute("DELETE FROM tasks WHERE document_id = ? AND status = 'draft'", (document_id,))
+            conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
     try:
         _store_path(row["storage_name"]).unlink(missing_ok=True)
     except OSError:
         logger.warning("Could not remove stored file for %s", document_id)
+
+
+def remove_workspace(workspace_id: str) -> None:
+    """Delete a workspace and everything its documents stored. In one step under the lock, so a
+    document added or being read meanwhile can't leave chunks behind (a file added meanwhile is
+    removed at the next start)."""
+    with _commit_lock:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, storage_name FROM documents WHERE workspace_id = ?", (workspace_id,)
+            ).fetchall()
+        for row in rows:
+            vectorstore.delete_document(row["id"])
+        keyword.invalidate(workspace_id)
+        with db.connect() as conn:
+            conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+    for row in rows:
+        try:
+            _store_path(row["storage_name"]).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove stored file for %s", row["id"])
 
 
 def file_for_download(document_id: str) -> tuple[Path, str, str]:

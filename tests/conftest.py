@@ -33,6 +33,9 @@ class ScriptedChatModel(BaseChatModel):
     answers: list[str] = Field(default_factory=list)
     plans: list[str] = Field(default_factory=list)  # raw planner replies, used in order
     tasks: list[str] = Field(default_factory=list)  # raw task-drafting replies, used in order
+    # The assistant's turns, in order: a list of tool calls ({"name", "args"}) or the final text.
+    agent: list[Any] = Field(default_factory=list)
+    tools: list[Any] = Field(default_factory=list)  # what bind_tools was given
     summary: str = (
         '{"summary": "A short test summary.", '
         '"questions": ["What is it?", "Who wrote it?", "Why does it matter?"]}'
@@ -54,6 +57,8 @@ class ScriptedChatModel(BaseChatModel):
             return "summary"
         if system.startswith(prompts.TASK_SYSTEM[:40]):
             return "tasks"
+        if system.startswith(prompts.AGENT_SYSTEM[:40]):
+            return "agent"
         return "answer"
 
     def _reply(self, messages: list[BaseMessage]) -> str:
@@ -72,6 +77,8 @@ class ScriptedChatModel(BaseChatModel):
             return self.summary
         if kind == "tasks":
             return self.tasks.pop(0) if self.tasks else '{"tasks": []}'
+        if kind == "agent":
+            return self.agent.pop(0) if self.agent else "Default assistant answer."
         return self.answers.pop(0) if self.answers else "Default answer [1]."
 
     def _generate(
@@ -81,8 +88,17 @@ class ScriptedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
-        text = self._reply(messages)
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text))])
+        reply = self._reply(messages)
+        if isinstance(reply, list):  # the assistant calls tools
+            calls = [
+                {"name": c["name"], "args": c.get("args", {}), "id": f"call-{i}"} for i, c in enumerate(reply)
+            ]
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="", tool_calls=calls))])
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=reply))])
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedChatModel":
+        self.tools = list(tools)
+        return self
 
     def _stream(
         self,
@@ -197,6 +213,11 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
     llm.forget_models()
     accounts.reset_failures()
     accounts.reset_setup_code()
+    # Documents are read in the background; in tests the work runs at once, in order.
+    from app.services import documents, summaries
+
+    monkeypatch.setattr(documents, "_submit", lambda fn, *args: fn(*args))
+    monkeypatch.setattr(documents, "_submit_summary", lambda doc_id: summaries.summarize_document(doc_id))
     # Real cost (32 MiB a hash) makes every sign-in slow; tests check behaviour, not the cost.
     monkeypatch.setattr(accounts, "_N", 2**10)
     # Most tests check accounts and access; single-person mode has its own tests.
