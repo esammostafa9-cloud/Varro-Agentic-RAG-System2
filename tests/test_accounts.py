@@ -218,7 +218,126 @@ class TestMembersSeeOnlyTheirWorkspaces:
     def test_people_in_a_workspace(self, client, member_client, workspace_id):
         client.put(f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}")
         people = member_client.get(f"/api/workspaces/{workspace_id}/people").json()["members"]
-        assert {p["email"]: p["member"] for p in people} == {ADMIN["email"]: False, MEMBER["email"]: True}
+        assert {p["name"]: p["member"] for p in people} == {ADMIN["name"]: False, MEMBER["name"]: True}
+        # Emails are for managers: a member sees names and roles.
+        assert {p["email"] for p in people} == {""}
+        managed = client.get(f"/api/workspaces/{workspace_id}/people").json()["members"]
+        assert {p["email"] for p in managed} == {ADMIN["email"], MEMBER["email"]}
+
+
+class TestWorkspaceRoles:
+    """Viewers read and ask; members keep their own work; managers run the workspace."""
+
+    def _join(self, client, workspace_id, member_id, role):
+        resp = client.put(f"/api/admin/workspaces/{workspace_id}/members/{member_id}", json={"role": role})
+        assert resp.status_code == 200, resp.text
+        return resp.json()["members"]
+
+    def test_roles_are_set_changed_and_shown(self, client, member_client, workspace_id):
+        people = self._join(client, workspace_id, member_client.member_id, "viewer")
+        assert {p["email"]: p["workspace_role"] for p in people} == {
+            ADMIN["email"]: "admin",
+            MEMBER["email"]: "viewer",
+        }
+        assert member_client.get("/api/workspaces").json()["workspaces"][0]["role"] == "viewer"
+        self._join(client, workspace_id, member_client.member_id, "manager")
+        assert member_client.get("/api/workspaces").json()["workspaces"][0]["role"] == "manager"
+        log = client.get("/api/admin/audit", params={"action": "workspace.member_added"}).json()["entries"]
+        assert log[0]["detail"]["role"] == "manager"
+        bad = client.put(
+            f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}", json={"role": "owner"}
+        )
+        assert bad.status_code == 422
+
+    def test_admins_are_not_added_as_members(self, client, workspace_id):
+        me = client.get("/api/auth/me").json()["user"]["id"]
+        assert client.put(f"/api/admin/workspaces/{workspace_id}/members/{me}").status_code == 400
+
+    def test_a_viewer_reads_and_asks_but_changes_nothing(
+        self, client, member_client, workspace_id, upload, fake_llm
+    ):
+        doc = upload(workspace_id, "notes.txt", b"The depot opens in May.").json()
+        task = client.post(f"/api/workspaces/{workspace_id}/tasks", json={"title": "Open depot"}).json()
+        self._join(client, workspace_id, member_client.member_id, "viewer")
+        assert member_client.get(f"/api/workspaces/{workspace_id}/documents").status_code == 200
+        conv = member_client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        assert (
+            member_client.post(f"/api/conversations/{conv}/messages", json={"query": "When?"}).status_code
+            == 200
+        )
+        refused = [
+            ("post", f"/api/workspaces/{workspace_id}/documents/url", {"url": "https://example.com"}),
+            ("delete", f"/api/documents/{doc['id']}", None),
+            ("post", f"/api/documents/{doc['id']}/summary", None),
+            ("post", f"/api/workspaces/{workspace_id}/tasks", {"title": "Mine"}),
+            ("patch", f"/api/tasks/{task['id']}", {"status": "done"}),
+            ("delete", f"/api/tasks/{task['id']}", None),
+            ("post", f"/api/documents/{doc['id']}/task-drafts", {}),
+            ("patch", f"/api/workspaces/{workspace_id}", {"name": "Renamed"}),
+        ]
+        for method, path, body in refused:
+            kwargs = {"json": body} if body is not None else {}
+            resp = getattr(member_client, method)(path, **kwargs)
+            assert resp.status_code == 403, (method, path, resp.status_code)
+        upload_resp = member_client.post(
+            f"/api/workspaces/{workspace_id}/documents",
+            files={"file": ("x.txt", b"Hello there.", "text/plain")},
+        )
+        assert upload_resp.status_code == 403
+        assert member_client.get(f"/api/workspaces/{workspace_id}/tasks").json()["tasks"][0]["can"] == "read"
+
+    def test_a_member_keeps_their_own_tasks(self, client, member_client, workspace_id):
+        self._join(client, workspace_id, member_client.member_id, "member")
+        tasks = f"/api/workspaces/{workspace_id}/tasks"
+        mine = member_client.post(tasks, json={"title": "My task", "assignee": "Max Member"}).json()
+        assert mine["assignee_id"] == member_client.member_id and mine["can"] == "all"
+        assert member_client.patch(f"/api/tasks/{mine['id']}", json={"title": "Renamed"}).status_code == 200
+        # Only managers give work to other people.
+        assert member_client.post(tasks, json={"title": "Yours", "assignee": "Ada Admin"}).status_code == 403
+        assert (
+            member_client.post(tasks, json={"title": "Theirs", "assignee": "The landlord"}).status_code == 403
+        )
+        assert (
+            member_client.patch(f"/api/tasks/{mine['id']}", json={"assignee": "Ada Admin"}).status_code == 403
+        )
+        # A task someone else made: read only. One assigned to them: its status only.
+        other = client.post(tasks, json={"title": "Admin's"}).json()
+        given = client.post(tasks, json={"title": "For Max", "assignee_id": member_client.member_id}).json()
+        listed = {t["title"]: t["can"] for t in member_client.get(tasks).json()["tasks"]}
+        assert listed == {"Renamed": "all", "Admin's": "read", "For Max": "progress"}
+        assert member_client.patch(f"/api/tasks/{other['id']}", json={"status": "done"}).status_code == 403
+        assert (
+            member_client.patch(f"/api/tasks/{given['id']}", json={"status": "blocked"}).json()["status"]
+            == "blocked"
+        )
+        assert member_client.patch(f"/api/tasks/{given['id']}", json={"title": "x"}).status_code == 403
+        assert member_client.delete(f"/api/tasks/{given['id']}").status_code == 403
+        assert member_client.delete(f"/api/tasks/{mine['id']}").status_code == 204
+
+    def test_a_manager_assigns_and_runs_the_workspace(self, client, member_client, workspace_id):
+        self._join(client, workspace_id, member_client.member_id, "manager")
+        tasks = f"/api/workspaces/{workspace_id}/tasks"
+        given = member_client.post(tasks, json={"title": "For Ada", "assignee": "ada admin"}).json()
+        assert given["assignee"] == "Ada Admin" and given["assignee_id"] is not None
+        other = client.post(tasks, json={"title": "Admin's"}).json()
+        assert member_client.patch(f"/api/tasks/{other['id']}", json={"title": "Edited"}).status_code == 200
+        assert member_client.patch(f"/api/workspaces/{workspace_id}", json={"name": "Ops"}).status_code == 200
+        # Deleting a workspace stays with admins.
+        assert member_client.delete(f"/api/workspaces/{workspace_id}").status_code == 403
+
+    def test_assigning_someone_who_cannot_open_the_workspace_is_refused(
+        self, client, member_client, workspace_id
+    ):
+        resp = client.post(
+            f"/api/workspaces/{workspace_id}/tasks",
+            json={"title": "X", "assignee_id": member_client.member_id},
+        )
+        assert resp.status_code == 400
+
+    def test_whoever_creates_a_workspace_manages_it(self, member_client):
+        ws = member_client.post("/api/workspaces", json={"name": "Max's projects"}).json()
+        assert ws["role"] == "manager"
+        assert member_client.patch(f"/api/workspaces/{ws['id']}", json={"name": "Renamed"}).status_code == 200
 
 
 class TestAuditLog:

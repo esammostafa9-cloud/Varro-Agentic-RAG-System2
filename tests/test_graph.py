@@ -133,3 +133,113 @@ class TestGraphEndpoint:
             client.post(f"/api/workspaces/{workspace_id}/tasks", json={"title": f"Task {n}"})
         nodes = client.get(f"/api/workspaces/{workspace_id}/graph").json()["nodes"]
         assert sum(n["kind"] == "task" for n in nodes) == 3
+
+
+class TestTheBrain:
+    """People, notes, drafted-in and similar-conversation links, and the agent following them."""
+
+    def _graph(self, client, workspace_id):
+        g = client.get(f"/api/workspaces/{workspace_id}/graph").json()
+        kinds = {(e["kind"], e["source"][:2], e["target"][:2]) for e in g["edges"]}
+        return g, kinds
+
+    def test_people_drafts_notes_and_similar_conversations(
+        self, client, member_client, workspace_id, upload, fake_llm
+    ):
+        from tests.conftest import parse_sse
+
+        client.put(
+            f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}", json={"role": "member"}
+        )
+        plan = upload(
+            workspace_id, "plan.txt", b"Max Member orders the helmets before the depot opens."
+        ).json()
+        conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        fake_llm.agent = [
+            [{"name": "search_documents", "args": {"query": "helmets"}}],
+            [
+                {
+                    "name": "draft_task",
+                    "args": {"title": "Order helmets", "assignee": "Max Member", "passage": 1},
+                },
+                {"name": "propose_note", "args": {"title": "Helmets", "content": "Max orders them [1]."}},
+            ],
+            "Done [1].",
+        ]
+        events = parse_sse(
+            client.post(f"/api/conversations/{conv}/agent", json={"query": "Who orders the helmets?"}).text
+        )
+        draft = next(e for e in events if e["event"] == "drafts")["data"]["drafts"][0]
+        note = next(e for e in events if e["event"] == "proposals")["data"]["proposals"][0]
+        edit = {k: draft[k] for k in ("id", "title", "details", "assignee", "assignee_id", "due_date")}
+        client.post(f"/api/workspaces/{workspace_id}/tasks/review", json={"approve": [edit]})
+        client.post(f"/api/proposals/{note['id']}/apply")
+        # A second conversation about the same thing.
+        conv2 = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        fake_llm.answers = ["They are ordered by Max [1]."]
+        client.post(
+            f"/api/conversations/{conv2}/messages", json={"query": "Who orders the helmets for the depot?"}
+        )
+        g, kinds = self._graph(client, workspace_id)
+        nodes = {n["id"]: n for n in g["nodes"]}
+        assert nodes[f"p:{member_client.member_id}"]["label"] == "Max Member"
+        assert any(n["kind"] == "note" for n in g["nodes"])
+        assert ("assigned", "t:", "p:") in kinds
+        assert ("drafted", "t:", "c:") in kinds
+        assert ("source", "d:", "d:") in kinds
+        assert ("similar", "c:", "c:") in kinds
+        # Someone else's view: no conversations of the admin, so no drafted-in or similar links.
+        _, theirs = self._graph(member_client, workspace_id)
+        assert not any(k[0] in ("drafted", "similar", "cited") for k in theirs)
+        assert plan  # the document stays a document node
+
+    def test_the_agent_follows_the_links_of_a_document(self, client, workspace_id, upload, fake_llm):
+        from langchain_core.messages import ToolMessage
+
+        from tests.conftest import parse_sse
+
+        upload(workspace_id, "plan.txt", b"The depot opens in May. Helmets are ordered in April.")
+        conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        fake_llm.answers = ["In May [1]."]
+        client.post(f"/api/conversations/{conv}/messages", json={"query": "When does the depot open?"})
+        client.post(
+            f"/api/workspaces/{workspace_id}/tasks",
+            json={"title": "Order helmets", "assignee": "Sentinel agent"},
+        )
+        conv2 = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        fake_llm.agent = [
+            [{"name": "list_documents", "args": {}}],
+            [{"name": "follow_graph", "args": {"document": "D1"}}],
+            "Linked.",
+        ]
+        parse_sse(
+            client.post(f"/api/conversations/{conv2}/agent", json={"query": "What relates to the plan?"}).text
+        )
+        links = [m.content for m in fake_llm.calls_of("agent")[-1]["messages"] if isinstance(m, ToolMessage)][
+            -1
+        ]
+        assert links.startswith("<links>") and "your conversation: When does the depot open?" in links
+        assert "follow_graph" in {t["function"]["name"] for t in fake_llm.tools}
+
+    def test_a_run_leaves_conversations_out(self, client, workspace_id, upload):
+        from app.services import graph as g
+        from app.services.agent import AgentTurn, run_tool
+
+        doc = upload(workspace_id, "plan.txt", b"The depot opens in May.").json()
+        conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        me = client.get("/api/auth/me").json()["user"]
+        turn = AgentTurn(conv, workspace_id, me, "admin", "q", [], None, run=True)
+        turn.doc_refs["D1"] = doc["id"]
+        original = g.neighbours
+        seen = {}
+
+        def spy(*args, **kwargs):
+            seen.update(kwargs)
+            return original(*args, **kwargs)
+
+        g.neighbours = spy
+        try:
+            run_tool(turn, "follow_graph", {"document": "D1"})
+        finally:
+            g.neighbours = original
+        assert seen["conversations"] is False and seen["graph"] is turn.graph

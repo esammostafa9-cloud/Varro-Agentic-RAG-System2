@@ -151,6 +151,59 @@ class TestSavingAKey:
         assert llm.provider_status("openai")[0] is False
 
 
+class TestEachPersonsModel:
+    """Anyone may choose which set-up provider answers them; setting providers up stays with admins."""
+
+    def test_the_default_until_someone_chooses(self, client):
+        models = client.get("/api/models").json()
+        assert models["mine"] is None and models["answering"] == models["active"] == "groq"
+
+    def test_choosing_one_that_is_set_up(self, client, member_client, provider_api, workspace_id):
+        assert _openai(client).status_code == 200  # the admin sets OpenAI up
+        client.put(f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}")
+        mine = member_client.put("/api/me/model", json={"provider": "openai"})
+        assert mine.status_code == 200
+        assert (mine.json()["mine"], mine.json()["answering"], mine.json()["active"]) == (
+            "openai",
+            "openai",
+            "groq",
+        )
+        # Only theirs: the admin is still answered by the default.
+        assert client.get("/api/models").json()["answering"] == "groq"
+        back = member_client.put("/api/me/model", json={"provider": None}).json()
+        assert back["mine"] is None and back["answering"] == "groq"
+
+    def test_one_that_is_not_set_up_is_refused(self, client):
+        resp = client.put("/api/me/model", json={"provider": "openai"})
+        assert resp.status_code == 400
+        assert client.put("/api/me/model", json={"provider": "claude"}).status_code == 422
+
+    def test_a_choice_that_stops_working_falls_back_to_the_default(self, client, provider_api):
+        _openai(client)
+        client.put("/api/me/model", json={"provider": "openai"})
+        client.delete("/api/providers/openai/key")
+        models = client.get("/api/models").json()
+        assert models["mine"] == "openai" and models["answering"] == "groq"
+
+    def test_the_choice_answers_their_questions(
+        self, client, provider_api, workspace_id, upload, fake_llm, monkeypatch
+    ):
+        _openai(client)
+        client.put("/api/me/model", json={"provider": "openai"})
+        upload(workspace_id, "a.txt", b"The depot opens in May.")
+        used = []
+        real = llm.get_chat_model
+
+        def recording(provider=None, **kwargs):
+            used.append(provider)
+            return real(provider, **kwargs)
+
+        monkeypatch.setattr(llm, "get_chat_model", recording)
+        conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        client.post(f"/api/conversations/{conv}/messages", json={"query": "When does it open?"})
+        assert used and set(used) == {"openai"}
+
+
 class TestOpenAIModel:
     def test_builds_an_openai_client_with_the_saved_settings(self, client, provider_api):
         from langchain_openai import ChatOpenAI

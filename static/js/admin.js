@@ -18,16 +18,30 @@ const ACTION_TEXT = {
   'workspace.created': 'Created a workspace',
   'workspace.renamed': 'Renamed a workspace',
   'workspace.deleted': 'Deleted a workspace',
-  'workspace.member_added': 'Gave access to a workspace',
+  'workspace.member_added': 'Gave access to a workspace, or changed a role',
   'workspace.member_removed': 'Removed access to a workspace',
   'document.added': 'Added a document',
   'document.removed': 'Removed a document',
+  'document.retried': 'Read a document again',
+  'task.assigned': 'Assigned a task',
+  'task.updated': 'Changed a task',
+  'task.deleted': 'Deleted a task',
+  'task.reviewed': 'Reviewed drafted tasks',
+  'agent.applied': 'Applied what the agent proposed',
+  'agent.dismissed': 'Dismissed what the agent proposed',
   'settings.changed': 'Changed search settings',
   'settings.reset': 'Reset search settings',
   'provider.saved': 'Saved a model provider',
   'provider.key_removed': 'Removed a saved API key',
   'provider.activated': 'Switched the answering model',
 };
+
+const WORKSPACE_ROLES = [
+  ['viewer', 'Viewer: reads and asks'],
+  ['member', 'Member: keeps their own tasks'],
+  ['manager', 'Manager: assigns and approves'],
+];
+const ROLE_TEXT = { viewer: 'a viewer', member: 'a member', manager: 'a manager' };
 
 /** A password to hand to someone once: 16 characters from an unambiguous alphabet. */
 export function generatePassword(length = 16, random = (n) => crypto.getRandomValues(new Uint32Array(n))) {
@@ -176,26 +190,43 @@ export function createAdmin({ el, toast, confirmDialog, timeAgo, getMe, getWorks
     list.replaceChildren(...active.map((person) => {
       const id = `adm-member-${person.id}`;
       const admin = person.role === 'admin';
+      const current = inWorkspace.get(person.id);
       const box = el('input', {
         type: 'checkbox', class: 'doc-check', id,
-        checked: admin || Boolean(inWorkspace.get(person.id)?.member),
+        checked: admin || Boolean(current?.member),
         disabled: admin,
       });
-      box.addEventListener('change', async () => {
+      // What they may do here: read and ask, keep their own work, or run the workspace.
+      const role = el('select', {
+        class: 'input adm-role', 'aria-label': `${person.name}'s role in this workspace`,
+        hidden: admin || !current?.member,
+      }, ...WORKSPACE_ROLES.map(([value, text]) => el('option', {
+        value, text, selected: value === (current?.workspace_role || 'member'),
+      })));
+      const save = async (change) => {
         box.disabled = true;
+        role.disabled = true;
         try {
-          if (box.checked) await api.addMember(ws, person.id);
+          if (box.checked) await api.addMember(ws, person.id, role.value);
           else await api.removeMember(ws, person.id);
+          if (change === 'role') toast(`${person.name} is now ${ROLE_TEXT[role.value]} here`, 'success');
         } catch (err) {
-          box.checked = !box.checked;
+          if (change === 'access') box.checked = !box.checked;
           toast(err.message, 'error');
+          await loadMembers();
+          return;
         }
+        role.hidden = !box.checked;
         box.disabled = false;
-      });
+        role.disabled = false;
+      };
+      box.addEventListener('change', () => save('access'));
+      role.addEventListener('change', () => save('role'));
       return el('li', { class: 'adm-member' }, box,
         el('label', { for: id },
           el('span', { class: 'adm-name', text: person.name }),
-          el('span', { class: 'adm-email', text: admin ? 'Admin: opens every workspace' : person.email })));
+          el('span', { class: 'adm-email', text: admin ? 'Admin: manages every workspace' : person.email })),
+        role);
     }));
   }
 

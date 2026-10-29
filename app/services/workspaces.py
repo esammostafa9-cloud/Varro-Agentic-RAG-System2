@@ -35,7 +35,7 @@ def get_workspace(workspace_id: str) -> dict:
 
 
 def create_workspace(name: str, creator_id: str | None = None) -> dict:
-    """A new workspace; whoever creates it becomes a member."""
+    """A new workspace; whoever creates it becomes its manager."""
     workspace_id = db.new_id()
     stamp = db.now()
     with db.connect() as conn:
@@ -45,7 +45,8 @@ def create_workspace(name: str, creator_id: str | None = None) -> dict:
         )
         if creator_id is not None:
             conn.execute(
-                "INSERT INTO workspace_members (workspace_id, user_id, added_at) VALUES (?, ?, ?)",
+                "INSERT INTO workspace_members (workspace_id, user_id, added_at, role) "
+                "VALUES (?, ?, ?, 'manager')",
                 (workspace_id, creator_id, stamp),
             )
     return get_workspace(workspace_id)

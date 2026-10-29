@@ -13,13 +13,42 @@ const RELOAD_AFTER_CANCEL_MS = 30000; // the server may still finish a draft the
 const COLUMNS = [
   { status: 'todo', label: 'To do' },
   { status: 'doing', label: 'In progress' },
+  { status: 'blocked', label: 'Waiting' },
+  // Work the agent finished for a person to check; shown only while something is there.
+  { status: 'review', label: 'Needs review', optional: true },
   { status: 'done', label: 'Done' },
 ];
+const OPEN = new Set(['todo', 'doing', 'blocked', 'review']);
 const STATUS_LABEL = Object.fromEntries(COLUMNS.map((c) => [c.status, c.label]));
 
 const ICON_PERSON = 'M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z';
 const ICON_CALENDAR = 'M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z';
 const ICON_SOURCE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5';
+
+const FIELD_NAME = { title: 'the title', details: 'the details', due_date: 'the due date' };
+export const AGENT_NAME = 'Sentinel agent'; // the assignee that gives a task to the agent (see app/services/tasks.py)
+
+/** Whether this person can have the agent do this task now. */
+export function runnable(task) {
+  return Boolean(task.agent_assigned) && task.can === 'all' && !['draft', 'done'].includes(task.status);
+}
+
+/** One line of a task's history, as people say it (a comment is shown with its text). */
+export function eventText(e) {
+  const who = e.user_name || 'Someone';
+  const d = e.detail || {};
+  switch (e.kind) {
+    case 'created': return `${who} created it${d.origin === 'agent' ? ' with the agent' : d.origin === 'document' ? ' from a document' : ''}`;
+    case 'approved': return `${who} approved it`;
+    case 'assigned': return d.assignee ? `${who} assigned it to ${d.assignee}` : `${who} unassigned it`;
+    case 'status': return `${who} moved it to ${STATUS_LABEL[d.status] || d.status}`;
+    case 'edited': return `${who} changed ${(d.fields || []).map((f) => FIELD_NAME[f] || f).join(', ')}`;
+    case 'steps': return `${who} added ${d.count === 1 ? 'a step' : `${d.count} steps`}`;
+    case 'comment': return `${who} commented`;
+    case 'source': return 'A new version of its document changed the passage it came from';
+    default: return `${who} changed it`;
+  }
+}
 
 /** Today as YYYY-MM-DD in local time, to compare with due dates. */
 function todayIso() {
@@ -76,11 +105,14 @@ export function reviewPayload(drafts, edits) {
     const edit = edits.get(draft.id) || {};
     const title = (edit.title ?? draft.title).trim();
     if (!title) return { error: 'Every task you add needs a title.', missing: draft.id };
+    const assignee = (edit.assignee ?? draft.assignee).trim();
     approve.push({
       id: draft.id,
       title,
       details: edit.details ?? draft.details,
-      assignee: (edit.assignee ?? draft.assignee).trim(),
+      assignee,
+      // The person the draft was linked to, unless the reviewer typed someone else.
+      ...(draft.assignee_id && assignee === draft.assignee ? { assignee_id: draft.assignee_id } : {}),
       due_date: (edit.due ?? draft.due_date ?? '') || null,
     });
   }
@@ -88,8 +120,8 @@ export function reviewPayload(drafts, edits) {
 }
 
 export function createTasks({
-  el, svgIcon, toast, announce, confirmDialog, plural,
-  getWorkspaceId, getDocuments, openSource, onChange, onShow,
+  el, svgIcon, toast, announce, confirmDialog, plural, timeAgo,
+  getWorkspaceId, getDocuments, getRole, getMe, openSource, askAbout, onChange, onShow,
 }) {
   const state = {
     workspaceId: null,
@@ -109,7 +141,7 @@ export function createTasks({
 
   const countWhere = (test) => state.tasks.filter(test).length;
   const counts = () => ({
-    open: countWhere((t) => t.status === 'todo' || t.status === 'doing'),
+    open: countWhere((t) => OPEN.has(t.status)),
     drafts: countWhere((t) => t.status === 'draft'),
   });
 
@@ -130,6 +162,7 @@ export function createTasks({
         workspaceId: ws, tasks: [], loaded: false, loadError: false, draftKey: '', lastDraft: null,
       });
       render();
+      loadPeople(ws);
     }
     const seq = ++state.loadSeq;
     try {
@@ -149,6 +182,9 @@ export function createTasks({
     return true;
   }
 
+  /** Drafts this person may review: theirs, or any for a manager. Others wait for a manager. */
+  const reviewable = () => state.tasks.filter((t) => t.status === 'draft' && t.can === 'all');
+
   function render() {
     const drafts = state.tasks.filter((t) => t.status === 'draft');
     const board = state.tasks.filter((t) => t.status !== 'draft');
@@ -158,6 +194,23 @@ export function createTasks({
     renderDrafts(drafts);
     renderBoard(board);
     onChange(counts());
+  }
+
+  /** Names to suggest for the assignee: everyone for a manager, only yourself for a member. */
+  async function loadPeople(ws) {
+    let names = [];
+    try {
+      const { members } = await api.people(ws);
+      const role = getRole();
+      const me = getMe();
+      const assignable = members.filter((m) => m.workspace_role !== 'viewer');
+      names = role === 'admin' || role === 'manager'
+        ? assignable.map((m) => m.name)
+        : assignable.filter((m) => me && m.id === me.id).map((m) => m.name);
+    } catch { /* suggestions only: typing a name still works */ }
+    if (ws !== getWorkspaceId()) return;
+    if (getRole() !== 'viewer') names.push(AGENT_NAME);
+    $('task-people').replaceChildren(...names.map((name) => el('option', { value: name })));
   }
 
   /* ---------- Board ---------- */
@@ -186,13 +239,19 @@ export function createTasks({
         svgIcon(ICON_PERSON, 13), el('span', { class: 'sr-only', text: 'Assignee: ' }), el('span', { text: task.assignee })));
     }
     if (task.due_date) meta.push(dueBadge(task, today));
+    if (task.source_changed) {
+      meta.push(el('span', { class: 'task-changed', text: 'Source changed', title: 'Its document has a new version: review the task' }));
+    }
     if (task.source) meta.push(sourceButton(task.source, (e) => openSource(task.source, e.currentTarget)));
-    const status = el('select', {
-      class: 'input task-status',
-      dataset: { role: 'status' },
-      'aria-label': `Status of ${task.title}`,
-      onchange: (e) => setStatus(task, e.target.value),
-    }, COLUMNS.map((c) => el('option', { value: c.status, text: c.label, selected: c.status === task.status })));
+    // Someone who may only read the task sees its status; anyone else may move it.
+    const status = task.can === 'read'
+      ? el('span', { class: 'task-status-text', text: STATUS_LABEL[task.status] || task.status })
+      : el('select', {
+        class: 'input task-status',
+        dataset: { role: 'status' },
+        'aria-label': `Status of ${task.title}`,
+        onchange: (e) => setStatus(task, e.target.value),
+      }, COLUMNS.map((c) => el('option', { value: c.status, text: c.label, selected: c.status === task.status })));
     const item = el('li', { class: `task-card status-${task.status}`, dataset: { taskId: task.id } });
     item.append(
       el('button', {
@@ -201,7 +260,11 @@ export function createTasks({
       }),
       ...(task.details ? [el('p', { class: 'task-details', text: task.details })] : []),
       ...(meta.length ? [el('div', { class: 'task-meta' }, meta)] : []),
-      el('div', { class: 'task-foot' }, status),
+      el('div', { class: 'task-foot' }, status, runnable(task) ? el('button', {
+        type: 'button', class: 'btn btn-quiet task-run', dataset: { role: 'run' }, text: 'Run',
+        title: 'Have the agent do this task now',
+        onclick: (e) => runTask(task, e.currentTarget),
+      }) : null),
     );
     return item;
   }
@@ -210,7 +273,9 @@ export function createTasks({
     const box = $('task-board');
     box.hidden = tasks.length === 0;
     const today = todayIso();
-    box.replaceChildren(...COLUMNS.map(({ status, label }) => {
+    const shown = COLUMNS.filter((c) => !c.optional || tasks.some((t) => t.status === c.status));
+    box.style.setProperty('--cols', String(shown.length));
+    box.replaceChildren(...shown.map(({ status, label }) => {
       const items = tasks.filter((t) => t.status === status).sort(byDue);
       const headingId = `tasks-col-${status}`;
       return el('section', { class: `board-col col-${status}`, 'aria-labelledby': headingId },
@@ -361,7 +426,7 @@ export function createTasks({
 
   function syncReviewControls() {
     if (!review) return;
-    const drafts = state.tasks.filter((t) => t.status === 'draft');
+    const drafts = reviewable();
     const kept = drafts.filter((d) => keeps(d, state.edits)).length;
     const dropped = drafts.length - kept;
     let label = 'Add tasks';
@@ -372,10 +437,12 @@ export function createTasks({
     review.discard.disabled = state.reviewing;
   }
 
-  function renderDrafts(drafts) {
+  function renderDrafts(all) {
+    const drafts = all.filter((d) => d.can === 'all');
+    const waiting = all.length - drafts.length;
     const box = $('drafts');
-    box.hidden = drafts.length === 0;
-    const key = drafts.map((d) => d.id).sort().join();
+    box.hidden = all.length === 0;
+    const key = `${drafts.map((d) => d.id).sort().join()}|${waiting}`;
     if (key !== state.draftKey) {
       state.draftKey = key;
       review = null;
@@ -395,7 +462,12 @@ export function createTasks({
             })),
           fieldset,
           el('div', { class: 'drafts-actions' }, discard, add),
+          waiting ? el('p', { class: 'drafts-sub', text: `${plural(waiting, 'other draft')} for other people wait for a manager to review.` }) : null,
         );
+      } else if (waiting) {
+        box.replaceChildren(el('div', { class: 'drafts-head' },
+          el('h2', { id: 'drafts-title', tabindex: '-1', text: plural(waiting, 'draft') + ' waiting for review' }),
+          el('p', { class: 'drafts-sub', text: 'A manager reviews drafts for other people. They join the board once approved.' })));
       } else {
         box.replaceChildren();
       }
@@ -425,7 +497,7 @@ export function createTasks({
   }
 
   async function submitReview() {
-    const drafts = state.tasks.filter((t) => t.status === 'draft');
+    const drafts = reviewable();
     const payload = reviewPayload(drafts, state.edits);
     if (payload.error) {
       toast(payload.error, 'error');
@@ -440,7 +512,7 @@ export function createTasks({
   }
 
   async function discardAll() {
-    const ids = state.tasks.filter((t) => t.status === 'draft').map((t) => t.id);
+    const ids = reviewable().map((t) => t.id);
     if (!ids.length) return;
     const ok = await confirmDialog({
       title: `Discard ${plural(ids.length, 'drafted task')}?`,
@@ -606,13 +678,27 @@ export function createTasks({
 
   function openTaskDialog(task = null) {
     state.editing = task;
-    $('task-dialog-title').textContent = task ? 'Edit task' : 'New task';
+    // What this person may change: everything, only the status (a task assigned to them), or nothing.
+    const can = task ? task.can : 'all';
+    for (const id of ['task-title', 'task-details', 'task-assignee', 'task-due']) $(id).disabled = can !== 'all';
+    $('task-status').disabled = can === 'read';
+    $('task-save').hidden = can === 'read';
+    $('task-dialog-title').textContent = { all: task ? 'Edit task' : 'New task', progress: 'Your task', read: 'Task' }[can];
     $('task-title').value = task ? task.title : '';
     $('task-details').value = task ? task.details : '';
     $('task-assignee').value = task ? task.assignee : '';
     $('task-due').value = task && task.due_date ? task.due_date : '';
     $('task-status').value = task && task.status !== 'draft' ? task.status : 'todo';
-    $('task-delete').hidden = !task;
+    $('task-delete').hidden = !task || can !== 'all';
+    $('task-ask').hidden = !task;
+    $('task-run').hidden = !task || !runnable(task);
+    $('task-extra').hidden = !task;
+    $('task-dialog').classList.toggle('wide', Boolean(task));
+    $('task-add-step').hidden = !task || can === 'read';
+    $('task-steps').replaceChildren();
+    $('task-events').replaceChildren();
+    $('task-steps-progress').textContent = '';
+    if (task) loadActivity(task);
     const source = $('task-dialog-source');
     source.hidden = !(task && task.source);
     source.replaceChildren(...(task && task.source ? [
@@ -623,10 +709,176 @@ export function createTasks({
       }),
       task.excerpt ? el('q', { class: 'task-dialog-excerpt', text: task.excerpt }) : null,
     ].filter(Boolean) : []));
+    // A new version of its document no longer says this: show both until someone reviews it.
+    const changed = $('task-dialog-changed');
+    changed.hidden = !(task && task.source_changed);
+    if (task && task.source_changed) {
+      changed.replaceChildren(
+        el('strong', { text: 'Its document has a new version that says something else here.' }),
+        el('span', { class: 'changed-label', text: 'Before' }),
+        el('q', { class: 'task-dialog-excerpt', text: task.excerpt || 'No excerpt was kept.' }),
+        el('span', { class: 'changed-label', text: 'Now' }),
+        task.new_excerpt
+          ? el('q', { class: 'task-dialog-excerpt', text: task.new_excerpt })
+          : el('span', { class: 'task-dialog-excerpt', text: 'The passage is no longer in the document.' }),
+        task.can !== 'read' ? el('button', {
+          type: 'button', class: 'btn', text: 'Mark reviewed',
+          onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              const updated = await api.sourceReviewed(task.id);
+              replaceTask(updated);
+              render();
+              changed.hidden = true;
+              toast('Marked reviewed', 'success');
+            } catch (err) {
+              showTaskError(err.message);
+            }
+          },
+        }) : '',
+      );
+    }
     showTaskError('');
     setTaskBusy(false);
     $('task-dialog').showModal();
-    $('task-title').focus();
+    ({ all: $('task-title'), progress: $('task-status'), read: $('task-cancel') })[can].focus();
+  }
+
+  async function loadActivity(task) {
+    try {
+      const { events, steps } = await api.taskActivity(task.id);
+      if (state.editing !== task) return; // the dialog moved on
+      renderSteps(task, steps);
+      renderEvents(events);
+    } catch (err) {
+      if (state.editing === task) showTaskError(err.message);
+    }
+  }
+
+  function renderSteps(task, steps) {
+    const canWork = task.can !== 'read';
+    const done = steps.filter((s) => s.done).length;
+    $('task-steps-progress').textContent = steps.length ? `${done} of ${steps.length} done` : '';
+    $('task-steps').replaceChildren(...(steps.length ? steps.map((step) => {
+      const id = `task-step-${step.id}`;
+      const box = el('input', {
+        type: 'checkbox', class: 'doc-check', id, checked: step.done, disabled: !canWork,
+        onchange: () => changeStep(task, step.id, { done: box.checked }),
+      });
+      return el('li', { class: `task-step${step.done ? ' done' : ''}` },
+        box,
+        el('label', { for: id, text: step.text, title: step.done && step.done_by_name ? `Done by ${step.done_by_name}` : '' }),
+        canWork ? el('button', {
+          type: 'button', class: 'icon-btn small delete', 'aria-label': `Remove the step “${step.text}”`,
+          onclick: () => changeStep(task, step.id, null),
+        }, svgIcon('M18 6 6 18M6 6l12 12', 14)) : null);
+    }) : [el('li', { class: 'task-event', text: canWork ? 'No steps yet. Add them below, or ask the agent to suggest some.' : 'No steps.' })]));
+  }
+
+  async function changeStep(task, stepId, changes) {
+    try {
+      const { steps } = changes ? await api.updateStep(stepId, changes) : await api.removeStep(stepId);
+      if (state.editing === task) renderSteps(task, steps);
+    } catch (err) {
+      showTaskError(err.message);
+      if (state.editing === task) loadActivity(task);
+    }
+  }
+
+  async function addStep() {
+    const task = state.editing;
+    const input = $('task-step-input');
+    const text = input.value.trim();
+    if (!task || !text) return;
+    $('task-step-add').disabled = true;
+    try {
+      const { steps } = await api.addSteps(task.id, [text]);
+      input.value = '';
+      if (state.editing === task) renderSteps(task, steps);
+      input.focus();
+    } catch (err) {
+      showTaskError(err.message);
+    } finally {
+      $('task-step-add').disabled = false;
+    }
+  }
+
+  function renderEvents(events) {
+    const list = $('task-events');
+    list.replaceChildren(...events.map((e) => {
+      const when = el('time', { datetime: e.at, title: new Date(e.at).toLocaleString(), text: timeAgo(e.at) });
+      if (e.kind === 'comment') {
+        const byAgent = e.detail && e.detail.origin === 'agent';
+        return el('li', { class: `task-event comment${byAgent ? ' agent' : ''}` },
+          el('span', { class: 'task-event-who', text: byAgent ? `Sentinel agent, run by ${e.user_name || 'someone'}` : e.user_name || 'Someone' }),
+          ' · ', when,
+          el('p', { class: 'task-event-body', text: e.body }),
+          // Every result is the agent's work, checked by a person; one that read text speaking to
+          // an AI says so plainly. (The check is a heuristic: unflagged is not proof of safe.)
+          byAgent ? el('p', {
+            class: e.detail.flagged ? 'task-event-flag' : 'task-event-note',
+            text: e.detail.flagged
+              ? 'Something the agent read speaks to an AI, which can be an attempt to steer it. Check this result.'
+              : 'Written by the agent from the documents. Check it before relying on it.',
+          }) : null);
+      }
+      return el('li', { class: 'task-event' }, el('span', { text: `${eventText(e)} · ` }), when);
+    }));
+    list.scrollTop = list.scrollHeight;
+  }
+
+  async function sendComment() {
+    const task = state.editing;
+    const input = $('task-comment-input');
+    const body = input.value.trim();
+    if (!task || !body) return;
+    $('task-comment-send').disabled = true;
+    try {
+      await api.comment(task.id, body);
+      input.value = '';
+      loadActivity(task);
+      announce('Comment posted');
+    } catch (err) {
+      showTaskError(err.message);
+    } finally {
+      $('task-comment-send').disabled = false;
+    }
+  }
+
+  /** Have the agent do a task given to it; its result is posted on the task. */
+  async function runTask(task, button) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'The agent is working…';
+    announce('The agent is working on the task');
+    try {
+      const done = await api.runTask(task.id);
+      replaceTask(done.task);
+      render();
+      toast(done.task.status === 'review'
+        ? 'The agent finished. Its result is on the task, waiting for review.'
+        : 'The agent couldn’t finish: the documents don’t have what it needs. It says why on the task.',
+      done.task.status === 'review' ? 'success' : 'error');
+      if (state.editing && state.editing.id === task.id) {
+        state.editing = state.tasks.find((t) => t.id === task.id) || state.editing;
+        $('task-status').value = done.task.status;
+        $('task-run').hidden = !runnable(done.task);
+        loadActivity(state.editing);
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
+  /** Open a task by its id (from the inbox), once this workspace's tasks are in. */
+  async function openTaskById(id) {
+    if (!state.tasks.some((t) => t.id === id)) await load();
+    const task = state.tasks.find((t) => t.id === id);
+    if (task) openTaskDialog(task);
+    else toast('That task is no longer on the board.', 'error');
   }
 
   async function saveTask(e) {
@@ -639,13 +891,19 @@ export function createTasks({
       $('task-title').focus();
       return;
     }
-    const fields = {
-      title,
-      details: $('task-details').value,
-      assignee: $('task-assignee').value.trim(),
-      due_date: $('task-due').value || null,
-      status: $('task-status').value,
-    };
+    const fields = editing && editing.can === 'progress'
+      ? { status: $('task-status').value }
+      : {
+        title,
+        details: $('task-details').value,
+        assignee: $('task-assignee').value.trim(),
+        due_date: $('task-due').value || null,
+        status: $('task-status').value,
+      };
+    // The person the task was linked to stays, unless someone else was typed.
+    if (editing && fields.assignee !== undefined && fields.assignee === editing.assignee && editing.assignee_id) {
+      fields.assignee_id = editing.assignee_id;
+    }
     setTaskBusy(true);
     let saved;
     try {
@@ -714,9 +972,25 @@ export function createTasks({
     if (state.saving) e.preventDefault(); // Escape waits for the save to finish
   });
   $('task-dialog').addEventListener('close', () => { state.editing = null; });
+  $('task-step-add').addEventListener('click', addStep);
+  $('task-step-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault(); // not the dialog's form
+      addStep();
+    }
+  });
+  $('task-comment-send').addEventListener('click', sendComment);
+  $('task-run').addEventListener('click', (e) => {
+    if (state.editing) runTask(state.editing, e.currentTarget);
+  });
+  $('task-ask').addEventListener('click', () => {
+    const task = state.editing;
+    $('task-dialog').close();
+    if (task) askAbout(task);
+  });
   $('tasks-retry').addEventListener('click', () => load());
   for (const id of ['draft-tasks-btn', 'empty-draft-btn']) $(id).addEventListener('click', () => openDraftDialog());
   for (const id of ['new-task-btn', 'empty-new-btn']) $(id).addEventListener('click', () => openTaskDialog());
 
-  return { load, render, counts, openDraftDialog, openTaskDialog };
+  return { load, render, counts, openDraftDialog, openTaskDialog, openTaskById };
 }

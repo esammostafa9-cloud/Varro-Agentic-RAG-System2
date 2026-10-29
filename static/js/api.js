@@ -41,7 +41,9 @@ async function readJson(res) {
 
 async function request(path, { method = 'GET', body, signal } = {}) {
   const opts = { method, headers: {}, signal };
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    opts.body = body; // a file: the browser sets the multipart type itself
+  } else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
@@ -80,7 +82,9 @@ export const api = {
   createUser: (body) => request('/api/admin/users', { method: 'POST', body }),
   updateUser: (id, changes) => request(`/api/admin/users/${enc(id)}`, { method: 'PATCH', body: changes }),
   people: (ws) => request(`/api/workspaces/${enc(ws)}/people`),
-  addMember: (ws, user) => request(`/api/admin/workspaces/${enc(ws)}/members/${enc(user)}`, { method: 'PUT' }),
+  addMember: (ws, user, role = 'member') => request(`/api/admin/workspaces/${enc(ws)}/members/${enc(user)}`, {
+    method: 'PUT', body: { role },
+  }),
   removeMember: (ws, user) => request(`/api/admin/workspaces/${enc(ws)}/members/${enc(user)}`, { method: 'DELETE' }),
   audit: ({ before, action } = {}) => request(`/api/admin/audit${query({ before, action })}`),
 
@@ -94,6 +98,8 @@ export const api = {
   saveProvider: (id, body) => request(`/api/providers/${enc(id)}`, { method: 'PUT', body }),
   forgetProviderKey: (id) => request(`/api/providers/${enc(id)}/key`, { method: 'DELETE' }),
   providerModels: (id) => request(`/api/providers/${enc(id)}/models`),
+  /** The provider that answers you (null: the workspace default). */
+  setMyModel: (provider) => request('/api/me/model', { method: 'PUT', body: { provider } }),
 
   workspaces: () => request('/api/workspaces'),
   createWorkspace: (name) => request('/api/workspaces', { method: 'POST', body: { name } }),
@@ -107,6 +113,13 @@ export const api = {
   deleteDocument: (id) => request(`/api/documents/${enc(id)}`, { method: 'DELETE' }),
   regenerateSummary: (id) => request(`/api/documents/${enc(id)}/summary`, { method: 'POST' }),
   retryDocument: (id) => request(`/api/documents/${enc(id)}/retry`, { method: 'POST' }),
+  /** A new version of a document; once read, it replaces the old one. */
+  addVersion: (id, file) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return request(`/api/documents/${enc(id)}/version`, { method: 'POST', body: form });
+  },
+  sourceReviewed: (id) => request(`/api/tasks/${enc(id)}/source-reviewed`, { method: 'POST' }),
   chunk: (id, index) => request(`/api/documents/${enc(id)}/chunks/${enc(index)}`),
   downloadUrl: (id) => `/api/documents/${enc(id)}/file`,
   pageImageUrl: (id, page) => `/api/documents/${enc(id)}/pages/${enc(page)}/image`,
@@ -132,6 +145,26 @@ export const api = {
   reviewDrafts: (ws, approve, discard) => request(`/api/workspaces/${enc(ws)}/tasks/review`, {
     method: 'POST', body: { approve, discard },
   }),
+  taskActivity: (id) => request(`/api/tasks/${enc(id)}/activity`),
+  comment: (id, body) => request(`/api/tasks/${enc(id)}/comments`, { method: 'POST', body: { body } }),
+  addSteps: (id, steps) => request(`/api/tasks/${enc(id)}/steps`, { method: 'POST', body: { steps } }),
+  updateStep: (id, changes) => request(`/api/steps/${enc(id)}`, { method: 'PATCH', body: changes }),
+  removeStep: (id) => request(`/api/steps/${enc(id)}`, { method: 'DELETE' }),
+
+  myTasks: () => request('/api/me/tasks'),
+  overview: (ws) => request(`/api/workspaces/${enc(ws)}/overview`),
+  infoRequests: (ws) => request(`/api/workspaces/${enc(ws)}/info-requests`),
+  askForInformation: (ws, question) => request(`/api/workspaces/${enc(ws)}/info-requests`, {
+    method: 'POST', body: { question },
+  }),
+  resolveRequest: (id) => request(`/api/info-requests/${enc(id)}/resolve`, { method: 'POST' }),
+  /** Have the agent do a task given to it (several model calls). */
+  runTask: (id) => request(`/api/tasks/${enc(id)}/run`, { method: 'POST' }),
+  brief: () => request('/api/me/brief'),
+  writeBrief: () => request('/api/me/brief', { method: 'POST' }),
+  notifications: () => request('/api/notifications'),
+  /** Mark these notifications read; no ids marks them all. */
+  readNotifications: (ids) => request('/api/notifications/read', { method: 'POST', body: ids ? { ids } : {} }),
 };
 
 /**

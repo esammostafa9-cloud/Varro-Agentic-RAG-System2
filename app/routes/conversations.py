@@ -18,10 +18,9 @@ from app.models.schemas import (
     MessageIn,
     MessageList,
     ProposalOut,
-    TaskOut,
 )
 from app.routes.deps import ConversationId, CurrentUser, MessageId, ProposalIdPath, WorkspaceId
-from app.services import agent, audit, chat, conversations
+from app.services import agent, audit, chat, conversations, preferences, tasks
 
 router = APIRouter()
 
@@ -55,22 +54,35 @@ def delete_conversation(conversation_id: ConversationId) -> Response:
 
 
 @router.get("/conversations/{conversation_id}/messages", response_model=MessageList)
-def get_messages(conversation_id: ConversationId) -> MessageList:
+def get_messages(conversation_id: ConversationId, user: CurrentUser) -> MessageList:
+    """Saved messages, each answer with the agent's proposals and drafts as they are now."""
     messages = conversations.get_messages(conversation_id)
-    by_message: dict[int, list[dict]] = {}
-    for proposal in agent.proposals_for([m["id"] for m in messages if m["role"] == "assistant"]):
-        by_message.setdefault(proposal["message_id"], []).append(proposal)
+    answers = [m["id"] for m in messages if m["role"] == "assistant"]
+    proposals: dict[int, list[dict]] = {}
+    for proposal in agent.proposals_for(answers):
+        proposals.setdefault(proposal["message_id"], []).append(proposal)
+    drafts: dict[int, list[dict]] = {}
+    for task in tasks.for_messages(answers, user):
+        drafts.setdefault(task["message_id"], []).append(task)
     for m in messages:
-        m["proposals"] = by_message.get(m["id"], [])
+        m["proposals"] = proposals.get(m["id"], [])
+        m["drafts"] = drafts.get(m["id"], [])
     return MessageList(messages=messages)
 
 
 @router.post("/conversations/{conversation_id}/messages")
 @limiter.limit(f"{settings.rate_limit_per_minute}/minute")
-def send_message(request: Request, conversation_id: ConversationId, body: MessageIn) -> StreamingResponse:
+def send_message(
+    request: Request, conversation_id: ConversationId, body: MessageIn, user: CurrentUser
+) -> StreamingResponse:
     """Ask a question. Responds with a text/event-stream of sources, tokens and a final event."""
     turn = chat.prepare(
-        conversation_id, body.query, body.document_ids, style=body.style, language=body.language
+        conversation_id,
+        body.query,
+        body.document_ids,
+        style=body.style,
+        language=body.language,
+        provider=preferences.provider_for(user),
     )
     return StreamingResponse(
         chat.stream(turn),
@@ -81,12 +93,13 @@ def send_message(request: Request, conversation_id: ConversationId, body: Messag
 
 @router.post("/conversations/{conversation_id}/agent")
 @limiter.limit("6/minute")  # each turn is several model calls
-def ask_assistant(
+def ask_agent(
     request: Request, conversation_id: ConversationId, body: MessageIn, user: CurrentUser
 ) -> StreamingResponse:
-    """Ask the assistant, which can also look at the task board and propose task changes.
-    Responds with a text/event-stream: step*, sources, token*, proposals, then done or error."""
-    turn = agent.prepare(conversation_id, body.query, body.document_ids, user)
+    """Ask the agent, which works with the documents, the task board, the people and the person's
+    earlier conversations, as far as their role allows. Responds with a text/event-stream:
+    step*, sources, token*, proposals, drafts, then done or error."""
+    turn = agent.prepare(conversation_id, body.query, body.document_ids, user, body.task_id)
     return StreamingResponse(
         agent.stream(turn),
         media_type="text/event-stream",
@@ -97,14 +110,17 @@ def ask_assistant(
 @router.post("/proposals/{proposal_id}/apply", response_model=ProposalOut)
 @limiter.limit("60/minute")
 def apply_proposal(request: Request, proposal_id: ProposalIdPath, user: CurrentUser) -> ProposalOut:
-    """Do what the assistant proposed, checked again now. Only the person who asked can."""
+    """Do what the agent proposed, checked again now. Only the person who asked can."""
     result = agent.apply_proposal(proposal_id, user)
-    proposal, task = result["proposal"], TaskOut(**result["task"])
+    proposal = result["proposal"]
+    target = (
+        ("document", result["document"]["id"]) if "document" in result else ("task", result["task"]["id"])
+    )
     audit.record(
         "agent.applied",
         user_id=user["id"],
-        target_type="task",
-        target_id=task.id,
+        target_type=target[0],
+        target_id=target[1],
         detail={"tool": proposal["kind"], "fields": sorted(proposal["changes"])},
     )
     return ProposalOut(**proposal)

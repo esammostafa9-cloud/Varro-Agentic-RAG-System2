@@ -54,8 +54,15 @@ class ProviderOut(BaseModel):
 
 
 class ModelsOut(BaseModel):
-    active: str
+    active: str  # the default an admin chose
     providers: list[ProviderOut]
+    mine: str | None = None  # the person asking's own choice, when they made one
+    choosable: bool = True  # people may choose their own (an admin can turn this off)
+    answering: str | None = None  # what answers them now: their choice while it works, else the default
+
+
+class MyModelIn(RequestModel):
+    provider: ProviderId | None = None  # null goes back to the default
 
 
 class SetProviderIn(RequestModel):
@@ -91,6 +98,7 @@ class RuntimeSettingsOut(BaseModel):
     history_turns: int
     llm_temperature: float
     auto_summaries: bool
+    people_choose_models: bool
 
 
 class IngestionSettingsOut(BaseModel):
@@ -127,6 +135,8 @@ class WorkspaceOut(BaseModel):
     name: str
     created_at: str
     document_count: int
+    # What the person asking may do here: admin, manager, member or viewer (see access).
+    role: Literal["admin", "manager", "member", "viewer"] | None = None
 
 
 class WorkspaceList(BaseModel):
@@ -151,6 +161,9 @@ class DocumentOut(BaseModel):
     questions: list[str] = []
     summary_status: Literal["pending", "ready", "failed", "skipped"]
     # Read in the background: queued, processing, then ready (searchable) or failed (with why).
+    origin: Literal["upload", "note"] = "upload"  # a note is one the agent wrote and a person saved
+    can_remove: bool = True  # the person asking may remove it (managers, or whoever added it)
+    replaces: str | None = None  # being read as the new version of this document
     status: Literal["queued", "processing", "ready", "failed"] = "ready"
     progress: str = ""
     error: str | None = None
@@ -178,8 +191,8 @@ class DocumentUsageOut(BaseModel):
 
 
 class GraphNodeOut(BaseModel):
-    id: str  # "d:", "c:" or "t:" and the item's id
-    kind: Literal["document", "conversation", "task"]
+    id: str  # "d:", "c:", "t:" or "p:" and the item's id ("p:agent" for the Sentinel agent)
+    kind: Literal["document", "note", "conversation", "task", "person"]
     ref: str
     label: str
     doc_kind: str | None = None
@@ -189,7 +202,7 @@ class GraphNodeOut(BaseModel):
 class GraphEdgeOut(BaseModel):
     source: str
     target: str
-    kind: Literal["cited", "task", "related"]
+    kind: Literal["cited", "task", "related", "drafted", "assigned", "similar", "source"]
     weight: float
 
 
@@ -268,7 +281,7 @@ class ProposalOut(BaseModel):
 
     id: str
     message_id: int | None = None
-    kind: Literal["create_task", "update_task"]
+    kind: Literal["create_task", "update_task", "save_note", "add_steps", "comment"]
     task_id: str | None = None
     current_title: str | None = None  # for an update: the task's title when it was proposed
     changes: dict  # the task's fields (title, details, assignee, due_date, status)
@@ -288,6 +301,7 @@ class MessageOut(BaseModel):
     feedback: Literal["up", "down"] | None = None
     created_at: str
     proposals: list[ProposalOut] = []
+    drafts: list["TaskOut"] = []  # tasks the agent put on the board in this answer
 
 
 class MessageList(BaseModel):
@@ -327,6 +341,8 @@ class MessageIn(RequestModel):
     # Chosen from fixed lists, never free text: both reach the model's instructions.
     style: AnswerStyle = "balanced"
     language: AnswerLanguage = "auto"
+    # Agent mode only: the task the question is about ("Ask about this task").
+    task_id: Annotated[str, StringConstraints(pattern=ID_PATTERN)] | None = None
 
 
 # Tasks
@@ -367,13 +383,33 @@ Assignee = _text(TASK_ASSIGNEE_MAX)
 DueDate = Annotated[str, StringConstraints(max_length=10), AfterValidator(_iso_date)]
 Focus = _text(TASK_FOCUS_MAX)
 TaskIdStr = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
-OpenStatus = Literal["todo", "doing", "done"]
+# blocked: waiting on someone or something; review: done by the agent, to be checked.
+OpenStatus = Literal["todo", "doing", "blocked", "review", "done"]
+TaskStatus = Literal["draft", "todo", "doing", "blocked", "review", "done"]
+WorkspaceRole = Literal["viewer", "member", "manager"]
+
+
+NOTE_TITLE_MAX = 120
+NOTE_CONTENT_MAX = 20_000
+NoteTitle = _text(NOTE_TITLE_MAX, required=True)
+NoteContent = _text(NOTE_CONTENT_MAX, multiline=True, required=True)
+
+
+class NoteIn(RequestModel):
+    """A note the agent wrote, to be saved as a document once a person agrees."""
+
+    title: NoteTitle
+    content: NoteContent
 
 
 class TaskCreate(RequestModel):
+    """`assignee_id` picks a person here; otherwise `assignee` is a name (matched to a person
+    here when it is one)."""
+
     title: TaskTitle
     details: TaskDetails = ""
     assignee: Assignee = ""
+    assignee_id: TaskIdStr | None = None
     due_date: DueDate | None = None
     status: OpenStatus = "todo"
 
@@ -384,6 +420,7 @@ class TaskUpdate(RequestModel):
     title: TaskTitle | None = None
     details: TaskDetails | None = None
     assignee: Assignee | None = None
+    assignee_id: TaskIdStr | None = None  # null leaves the name to say who (or nobody)
     due_date: DueDate | None = None
     status: OpenStatus | None = None
 
@@ -405,6 +442,7 @@ class TaskEdit(RequestModel):
     title: TaskTitle
     details: TaskDetails
     assignee: Assignee
+    assignee_id: TaskIdStr | None = None
     due_date: DueDate | None
 
 
@@ -434,17 +472,180 @@ class TaskOut(BaseModel):
     title: str
     details: str
     assignee: str
+    assignee_id: str | None = None  # the person it is assigned to, when they have an account here
     due_date: str | None = None
-    status: Literal["draft", "todo", "doing", "done"]
+    status: TaskStatus
     source: TaskSourceOut | None = None
     excerpt: str = ""  # the sentence of the cited passage the task came from
     flagged: bool = False  # that sentence speaks to an AI: a possible prompt injection
+    origin: Literal["manual", "document", "agent"] = "manual"
+    conversation_id: str | None = None  # the conversation the agent drafted it in
+    message_id: int | None = None  # the answer it was drafted in
+    created_by: str | None = None
+    created_by_name: str | None = None
+    approved_by_name: str | None = None
+    approved_at: str | None = None
+    can: Literal["all", "progress", "read"] = "read"  # what the person asking may change
+    agent_assigned: bool = False  # given to the Sentinel agent, which can run it
+    source_changed: bool = False  # a new version of its document says something else now
+    new_excerpt: str = ""  # what it says now (empty when the passage is gone)
     created_at: str
     updated_at: str
 
 
 class TaskList(BaseModel):
     tasks: list[TaskOut]
+
+
+MessageOut.model_rebuild()  # it lists the agent's drafts, which are tasks (defined above)
+
+COMMENT_MAX = 2000
+STEP_MAX = 200
+CommentText = _text(COMMENT_MAX, multiline=True, required=True)
+StepText = _text(STEP_MAX, required=True)
+
+
+class CommentIn(RequestModel):
+    body: CommentText
+
+
+class StepsIn(RequestModel):
+    steps: list[StepText] = Field(min_length=1, max_length=20)
+
+
+class StepUpdate(RequestModel):
+    """Tick or untick a step, or reword it."""
+
+    done: bool | None = None
+    text: StepText | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> "StepUpdate":
+        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set):
+            raise ValueError("send done or text")
+        return self
+
+
+class StepOut(BaseModel):
+    id: str
+    text: str
+    done: bool
+    done_at: str | None = None
+    done_by_name: str | None = None
+
+
+class StepList(BaseModel):
+    steps: list[StepOut]
+
+
+class TaskEventOut(BaseModel):
+    """Something that happened to a task. `body` is a comment's text; `detail` has fixed keys."""
+
+    id: int
+    kind: Literal["created", "approved", "assigned", "status", "edited", "comment", "steps", "source"]
+    body: str = ""
+    detail: dict
+    at: str
+    user_name: str | None = None
+
+
+class TaskActivityOut(BaseModel):
+    events: list[TaskEventOut]
+    steps: list[StepOut]
+
+
+class NotificationOut(BaseModel):
+    id: int
+    kind: Literal["assigned", "status", "comment", "source"]
+    created_at: str
+    read_at: str | None = None
+    workspace_id: str
+    workspace_name: str
+    task_id: str | None = None
+    task_title: str | None = None
+    task_status: str | None = None
+    actor_name: str | None = None
+
+
+class NotificationList(BaseModel):
+    notifications: list[NotificationOut]
+    unread: int
+
+
+class ReadIn(RequestModel):
+    """Mark these notifications read; leave `ids` out to mark them all."""
+
+    ids: list[Annotated[int, Field(ge=1, le=2**53)]] | None = Field(default=None, max_length=200)
+
+
+class MyTaskOut(BaseModel):
+    id: str
+    workspace_id: str
+    workspace_name: str
+    title: str
+    status: TaskStatus
+    due_date: str | None = None
+    updated_at: str
+    created_by_name: str | None = None
+    approved_by_name: str | None = None
+
+
+class MyTaskList(BaseModel):
+    tasks: list[MyTaskOut]
+
+
+class RunOut(BaseModel):
+    """What the agent did with a task it was given: the task as it is now, and its result."""
+
+    task: TaskOut
+    result: TaskEventOut
+
+
+class PersonLoadOut(BaseModel):
+    person: str
+    open: int
+    overdue: int
+    waiting: int
+    review: int
+    done_this_week: int
+
+
+class AttentionOut(BaseModel):
+    id: str
+    title: str
+    status: TaskStatus
+    due_date: str | None = None
+    assignee: str
+    updated_at: str
+
+
+class OverviewOut(BaseModel):
+    people: list[PersonLoadOut]
+    attention: list[AttentionOut]  # waiting, needing review, or overdue
+    open: int
+    done: int
+
+
+class InfoRequestIn(RequestModel):
+    question: Annotated[str, StringConstraints(max_length=4000)]
+
+
+class InfoRequestOut(BaseModel):
+    id: str
+    workspace_id: str
+    question: str
+    created_at: str
+    resolved_at: str | None = None
+    asked_by: str | None = None
+
+
+class InfoRequestList(BaseModel):
+    requests: list[InfoRequestOut]
+
+
+class BriefOut(BaseModel):
+    text: str | None = None  # None until written today
+    date: str | None = None
 
 
 class DraftOut(BaseModel):
@@ -525,6 +726,11 @@ class MemberOut(BaseModel):
     email: str
     role: Role
     member: bool  # False for admins, who can open every workspace without being added
+    workspace_role: Literal["admin", "manager", "member", "viewer"] | None = None
+
+
+class MemberRoleIn(RequestModel):
+    role: WorkspaceRole = "member"
 
 
 class MemberList(BaseModel):

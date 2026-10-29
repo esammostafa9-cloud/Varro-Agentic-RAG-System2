@@ -10,6 +10,7 @@ A password set by an admin (a first password, or a reset) must be changed at the
 import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import threading
@@ -193,6 +194,43 @@ def get_user(user_id: str) -> dict:
     return _user(row)
 
 
+# ---------- Each person's own choices ----------
+
+PREFERENCE_KEYS = frozenset({"provider"})  # the model provider that answers them
+
+
+def preferences(user_id: str) -> dict:
+    with db.connect() as conn:
+        row = conn.execute("SELECT preferences FROM users WHERE id = ?", (user_id,)).fetchone()
+    try:
+        prefs = json.loads(row["preferences"]) if row else {}
+    except ValueError:
+        prefs = {}
+    return {k: v for k, v in prefs.items() if k in PREFERENCE_KEYS} if isinstance(prefs, dict) else {}
+
+
+def set_preference(user_id: str, key: str, value: str | None) -> dict:
+    """Set (or with None, clear) one of PREFERENCE_KEYS; returns them all."""
+    if key not in PREFERENCE_KEYS:
+        raise ValueError(key)
+    with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT preferences FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            raise NotFoundError("Person not found")
+        try:
+            prefs = json.loads(row["preferences"])
+        except ValueError:
+            prefs = {}
+        prefs = {k: v for k, v in (prefs if isinstance(prefs, dict) else {}).items() if k in PREFERENCE_KEYS}
+        if value is None:
+            prefs.pop(key, None)
+        else:
+            prefs[key] = value
+        conn.execute("UPDATE users SET preferences = ? WHERE id = ?", (json.dumps(prefs), user_id))
+    return prefs
+
+
 def _real_person(user_id: str) -> dict:
     """A person an admin may manage: never the hidden local owner."""
     user = get_user(user_id)
@@ -201,12 +239,24 @@ def _real_person(user_id: str) -> dict:
     return user
 
 
+def _check_name_free(name: str, except_id: str | None = None) -> None:
+    """Names pick people (the agent assigns by name), so two people can't share one."""
+    wanted = " ".join(name.split()).casefold()
+    if wanted == "sentinel agent":
+        raise ConflictError("That name is the agent's. Choose another.")
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id, name FROM users WHERE id != ?", (except_id or "",)).fetchall()
+    if any(" ".join(r["name"].split()).casefold() == wanted for r in rows):
+        raise ConflictError("Someone already has that name. Add a surname or an initial.")
+
+
 def create_user(email: str, name: str, password: str, role: str) -> dict:
     """A new account with a first password chosen by an admin, to be changed at first sign-in."""
     email = normalize_email(email)
     check_password(password, email)
     if role not in ROLES:
         raise ValidationError("Unknown role")
+    _check_name_free(name)
     user_id = db.new_id()
     try:
         with db.connect() as conn:
@@ -271,6 +321,7 @@ def update_user(user_id: str, changes: dict, *, acting_user_id: str) -> dict:
     target = _real_person(user_id)
     fields: dict = {}
     if "name" in changes:
+        _check_name_free(changes["name"], except_id=user_id)
         fields["name"] = changes["name"]
     if "role" in changes:
         if changes["role"] not in ROLES:

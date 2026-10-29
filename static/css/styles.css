@@ -66,9 +66,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #141413; --bg-sidebar: #181817; --bg-hover: #222220; --bg-active: #2a2a27;
-    --bg-inset: #0e0e0d; --bg-raised: #1c1c1a; --bg-tint: #191918;
-    --border: #2c2c29; --border-strong: #3b3b37;
+    --bg: #08080a; --bg-sidebar: #0c0c0e; --bg-hover: #18181b; --bg-active: #212125;
+    --bg-inset: #040405; --bg-raised: #111114; --bg-tint: #0e0e11;
+    --border: #232328; --border-strong: #33333a;
     --text: #ececea; --text-muted: #a8a8a2; --text-faint: #91918b;
     --accent: #7ba2f6; --accent-hover: #98b6f8; --accent-soft: rgba(123, 162, 246, 0.13);
     --accent-text: #9dbaf9; --on-accent: #0d1424; --focus: rgba(123, 162, 246, 0.42);
@@ -87,9 +87,9 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #141413; --bg-sidebar: #181817; --bg-hover: #222220; --bg-active: #2a2a27;
-  --bg-inset: #0e0e0d; --bg-raised: #1c1c1a; --bg-tint: #191918;
-  --border: #2c2c29; --border-strong: #3b3b37;
+  --bg: #08080a; --bg-sidebar: #0c0c0e; --bg-hover: #18181b; --bg-active: #212125;
+  --bg-inset: #040405; --bg-raised: #111114; --bg-tint: #0e0e11;
+  --border: #232328; --border-strong: #33333a;
   --text: #ececea; --text-muted: #a8a8a2; --text-faint: #91918b;
   --accent: #7ba2f6; --accent-hover: #98b6f8; --accent-soft: rgba(123, 162, 246, 0.13);
   --accent-text: #9dbaf9; --on-accent: #0d1424; --focus: rgba(123, 162, 246, 0.42);
@@ -558,7 +558,8 @@ a:hover { text-decoration: underline; }
 .tasks-empty .welcome-body { margin-bottom: 16px; }
 .tasks-empty-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
-.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.board { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 14px; align-items: start; }
+.task-status-text { font-size: 12px; color: var(--text-muted); }
 .board-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-tint); }
 .col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px; }
 .col-head h2 { font-size: 13px; font-weight: 600; }
@@ -634,7 +635,10 @@ a:hover { text-decoration: underline; }
 .task-dialog-source .task-source { display: inline-flex; align-items: center; gap: 5px; }
 .task-dialog-excerpt { flex-basis: 100%; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
 
-@container (max-width: 760px) {
+@container (max-width: 1080px) {
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 640px) {
   .board { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -781,6 +785,74 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .answer-flag { padding: 8px 12px; border-left: 3px solid var(--danger); background: var(--danger-soft); font-size: 13px; color: var(--text); text-wrap: pretty; }
 .answer-flag-slot:empty { display: none; }
 
+/* ---------- What each role sees ----------
+   The current workspace's role is on <body> (app.js, applyWorkspaceRole). This only hides what
+   someone can't use; the server checks every change itself. */
+body[data-workspace-role="viewer"] .needs-member,
+body[data-workspace-role="viewer"] .needs-manager,
+body[data-workspace-role="member"] .needs-manager { display: none !important; }
+
+/* ---------- Inbox ---------- */
+.page-body.inbox { display: flex; flex-direction: column; gap: 28px; }
+.inbox-section { display: flex; flex-direction: column; gap: 8px; }
+.inbox-list { list-style: none; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.inbox-item { border-bottom: 1px solid var(--border); }
+.inbox-open { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 10px 6px; text-align: left; border-radius: var(--r-sm);
+  transition-property: background-color; transition-duration: 120ms; }
+.inbox-open:hover { background: var(--bg-hover); }
+.inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.inbox-title { font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.inbox-meta { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.inbox-side { flex-shrink: 0; font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.inbox-side.overdue { color: var(--danger); }
+.inbox-item.unread .inbox-title::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%;
+  background: var(--accent); vertical-align: 1px; }
+.inbox-empty { padding: 14px 6px; font-size: 13px; color: var(--text-muted); }
+.inbox-load td.num, .inbox-load th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.inbox-load td.late { color: var(--danger); font-weight: 600; }
+.inbox-request { display: flex; align-items: baseline; gap: 12px; padding: 10px 6px; }
+.inbox-request .inbox-main { flex: 1; }
+.gap-offer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-muted); }
+.inbox-brief { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-tint); }
+.inbox-brief-text { font-size: 13.5px; line-height: 1.6; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-brief-text.written { color: var(--text); }
+.task-event.comment.agent { border-color: var(--accent-soft); background: var(--accent-soft); }
+.task-event-flag { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--danger); }
+.task-event-note { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.task-run { margin-left: auto; }
+.task-changed { font-size: 11.5px; font-weight: 600; color: var(--warning); }
+.task-changed-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px;
+  border: 1px solid var(--warning-border); border-radius: var(--r-md); background: var(--warning-soft); font-size: 12.5px; }
+.changed-label { font: var(--label); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); margin-top: 4px; }
+
+/* ---------- Task dialog: checklist and activity ---------- */
+.dialog.task-dialog.wide { width: min(640px, calc(100vw - 32px)); }
+/* A long task (checklist, activity) scrolls; its buttons stay in reach at the bottom. */
+.dialog.task-dialog.wide .dialog-actions { position: sticky; bottom: -20px; margin: 4px -20px -20px; padding: 12px 20px 16px;
+  border-top: 1px solid var(--border); background: var(--bg-raised); }
+.task-extra { display: flex; flex-direction: column; gap: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.task-block { display: flex; flex-direction: column; gap: 8px; }
+.task-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.task-progress { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.task-steps { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.task-step { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.task-step label { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; cursor: pointer; }
+.task-step.done label { color: var(--text-muted); text-decoration: line-through; }
+.task-add-step, .task-comment { display: flex; gap: 8px; align-items: flex-start; }
+.task-add-step .input, .task-comment .input { flex: 1; min-width: 0; }
+.task-events { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.task-event { font-size: 12.5px; color: var(--text-muted); }
+.task-event time { color: var(--text-faint); }
+.task-event.comment { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-tint); color: var(--text); }
+.task-event-who { font-weight: 600; }
+.task-event-body { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The composer chip naming the task a question is about. */
+.focus-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 260px; }
+.focus-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-chip-clear { padding: 0 2px; font-size: 15px; line-height: 1; color: var(--text-muted); }
+.focus-chip-clear:hover { color: var(--text); }
+
 /* ---------- Graph ---------- */
 .view-switch { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
 .view-switch button { padding: 5px 12px; font-size: 12.5px; color: var(--text-muted); }
@@ -796,20 +868,27 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .graph-key::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--text-muted); }
 .graph-key.conversation::before { background: var(--accent); }
 .graph-key.task::before { background: #c99a2e; }
+.graph-key.note::before { background: var(--success); }
+.graph-key.person::before { background: #9b7bd9; }
 .graph-key.related::before { width: 14px; height: 0; border-radius: 0; border-top: 1.5px dashed var(--text-faint); background: none; }
 .graph-canvas { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-tint); overflow: hidden; touch-action: none; }
 .graph-svg { display: block; width: 100%; height: auto; cursor: grab; user-select: none; }
 .graph-edge { stroke: var(--border-strong); transition-property: opacity, stroke; transition-duration: 120ms; }
 .graph-edge.related { stroke-dasharray: 4 4; stroke: var(--text-faint); }
+.graph-edge.similar { stroke-dasharray: 1 4; stroke-linecap: round; stroke: var(--accent); opacity: 0.6; }
+.graph-edge.assigned { stroke: #9b7bd9; opacity: 0.55; }
 .graph-node { cursor: pointer; transition-property: opacity; transition-duration: 120ms; }
-.graph-node circle { fill: var(--text-muted); stroke: var(--bg); stroke-width: 1.5; }
-.graph-node.conversation circle { fill: var(--accent); }
-.graph-node.task circle { fill: #c99a2e; }
-.graph-node.alone circle { fill: var(--bg); stroke: var(--text-faint); stroke-dasharray: 2 2; }
+.graph-node .graph-grab { fill: transparent; stroke: none; } /* the wider area to grab */
+.graph-node .graph-dot { fill: var(--text-muted); stroke: var(--bg); stroke-width: 1.5; }
+.graph-node.conversation .graph-dot { fill: var(--accent); }
+.graph-node.task .graph-dot { fill: #c99a2e; }
+.graph-node.note .graph-dot { fill: var(--success); }
+.graph-node.person .graph-dot { fill: #9b7bd9; }
+.graph-node.alone .graph-dot { fill: var(--bg); stroke: var(--text-faint); stroke-dasharray: 2 2; }
 .graph-node text { font-size: 11px; fill: var(--text); pointer-events: none; }
-.graph-node:not(.document) text { opacity: 0; }
+.graph-node:not(.document, .note, .person) text { opacity: 0; }
 .graph-node:focus { outline: none; }
-.graph-node:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
+.graph-node:focus-visible .graph-dot { stroke: var(--accent); stroke-width: 3; }
 .focusing .graph-node:not(.near) { opacity: 0.18; }
 .focusing .graph-node.near text { opacity: 1; }
 .focusing .graph-edge:not(.near) { opacity: 0.12; }
@@ -835,6 +914,9 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .proposal-warn-inline { color: var(--warning); }
 .proposal-warning { font-size: 12.5px; font-weight: 500; color: var(--danger); text-wrap: pretty; }
 .proposal-source { align-self: flex-start; }
+.proposal-steps { padding-left: 20px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.proposal-note { font-size: 13px; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
 .proposal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---------- Accounts ---------- */
@@ -869,7 +951,8 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .adm-form .input { width: 100%; }
 .adm-members { list-style: none; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .adm-member { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--border); }
-.adm-member label { min-width: 0; cursor: pointer; }
+.adm-member label { min-width: 0; flex: 1; cursor: pointer; }
+.adm-role { width: auto; max-width: 260px; flex-shrink: 0; font-size: 12.5px; padding-block: 4px; }
 .adm-member .doc-check:disabled + label { cursor: default; }
 
 /* A switch built on a checkbox, so it keeps the native keyboard and screen-reader behaviour. */

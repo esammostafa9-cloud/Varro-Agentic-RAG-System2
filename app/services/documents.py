@@ -19,7 +19,7 @@ from app.config import settings
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.rag import ingestion, keyword, llm, ocr, pdf, vectorstore, web
 from app.security import detect_kind, sanitize_filename
-from app.services import workspaces
+from app.services import access, workspaces
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,14 @@ def _check_room(workspace_id: str) -> None:
         )
 
 
-def add_upload(workspace_id: str, filename: str, data: bytes) -> dict:
+def may_remove(user: dict, doc: dict) -> bool:
+    """Managers remove any document; anyone else only what they added themselves."""
+    return access.has_role(user, doc["workspace_id"], "manager") or (
+        doc.get("created_by") is not None and doc["created_by"] == user["id"]
+    )
+
+
+def add_upload(workspace_id: str, filename: str, data: bytes, created_by: str | None = None) -> dict:
     workspaces.get_workspace(workspace_id)
     _check_room(workspace_id)
     kind = detect_kind(filename, data)
@@ -143,10 +150,79 @@ def add_upload(workspace_id: str, filename: str, data: bytes) -> dict:
         data=data,
         source_url=None,
         digest=digest,
+        created_by=created_by,
     )
 
 
-def add_url(workspace_id: str, url: str) -> dict:
+NOTE_MAX_CHARS = 20_000
+NOTE_PREFIX = "Note - "
+
+
+def add_note(workspace_id: str, title: str, content: str, user: dict, *, flagged: bool = False) -> dict:
+    """A note the agent wrote and a person chose to keep: stored as a Markdown document and read
+    like any other. It can't pass for an upload: its name starts with "Note - ", it is marked as
+    a note wherever documents are listed, and a note from a flagged turn flags its passages."""
+    workspaces.get_workspace(workspace_id)
+    _check_room(workspace_id)
+    filename = sanitize_filename(f"{NOTE_PREFIX}{title}.md")
+    with db.connect() as conn:
+        taken = conn.execute(
+            "SELECT 1 FROM documents WHERE workspace_id = ? AND lower(filename) = lower(?)",
+            (workspace_id, filename),
+        ).fetchone()
+    if taken:
+        raise ConflictError(f"“{filename}” is already in this workspace. Give the note another title.")
+    data = f"# {title}\n\n{content.strip()}\n".encode()
+    digest = db.content_hash(data)
+    existing = _existing(workspace_id, digest=digest)
+    if existing:
+        raise _already_here(existing, f"“{existing['filename']}” already holds this note.")
+    return _ingest(
+        workspace_id=workspace_id,
+        kind="md",
+        display_name=filename,
+        data=data,
+        source_url=None,
+        digest=digest,
+        origin="note",
+        created_by=user["id"],
+        flagged=flagged,
+    )
+
+
+def add_version(document_id: str, filename: str, data: bytes, user: dict) -> dict:
+    """A new version of a document: read like any other, then it takes the old one's place
+    (versions.finish), and the tasks citing the old one are checked against it."""
+    old = ensure_ready(document_id)
+    if old["kind"] == "url" or old.get("origin") == "note":
+        raise ValidationError("Only uploaded files have versions. Add the page or note again instead.")
+    _check_room(old["workspace_id"])
+    with db.connect() as conn:
+        pending = conn.execute("SELECT status FROM documents WHERE replaces = ?", (document_id,)).fetchone()
+    if pending:
+        raise ConflictError(
+            "A new version of this document could not be read. Try it again or remove it first."
+            if pending["status"] == "failed"
+            else "A new version of this document is already being read."
+        )
+    kind = detect_kind(filename, data)
+    digest = db.content_hash(data)
+    existing = _existing(old["workspace_id"], digest=digest)
+    if existing:
+        raise _already_here(existing, f"“{existing['filename']}” already has exactly this content.")
+    return _ingest(
+        workspace_id=old["workspace_id"],
+        kind=kind,
+        display_name=sanitize_filename(filename),
+        data=data,
+        source_url=None,
+        digest=digest,
+        created_by=user["id"],
+        replaces=document_id,
+    )
+
+
+def add_url(workspace_id: str, url: str, created_by: str | None = None) -> dict:
     workspaces.get_workspace(workspace_id)
     _check_room(workspace_id)
     # The same address as before: say so without fetching the page again.
@@ -169,11 +245,22 @@ def add_url(workspace_id: str, url: str) -> dict:
         data=data,
         source_url=page.url,
         digest=digest,
+        created_by=created_by,
     )
 
 
 def _ingest(
-    *, workspace_id: str, kind: str, display_name: str, data: bytes, source_url: str | None, digest: str
+    *,
+    workspace_id: str,
+    kind: str,
+    display_name: str,
+    data: bytes,
+    source_url: str | None,
+    digest: str,
+    origin: str = "upload",
+    created_by: str | None = None,
+    flagged: bool = False,
+    replaces: str | None = None,
 ) -> dict:
     """Store the file, record the document as queued, and hand it to the background worker."""
     document_id = db.new_id()
@@ -184,9 +271,9 @@ def _ingest(
             conn.execute(
                 """INSERT INTO documents (id, workspace_id, filename, kind, source_url, storage_name,
                        page_count, chunk_count, size_bytes, content_hash, ocr_pages, summary_status,
-                       status, progress, created_at)
+                       status, progress, origin, created_by, flagged, replaces, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, 0, 'skipped', 'queued',
-                           'Waiting to be read', ?)""",
+                           'Waiting to be read', ?, ?, ?, ?, ?)""",
                 (
                     document_id,
                     workspace_id,
@@ -196,6 +283,10 @@ def _ingest(
                     storage_name,
                     len(data),
                     digest,
+                    origin,
+                    created_by,
+                    1 if flagged else 0,
+                    replaces,
                     db.now(),
                 ),
             )
@@ -305,6 +396,7 @@ def process(document_id: str) -> None:
                 kind=kind,
                 chunks=chunks,
                 vectors=vectors,
+                marked=bool(row["flagged"]),
             )
             with db.connect() as conn:
                 conn.execute("DELETE FROM ocr_layouts WHERE document_id = ?", (document_id,))
@@ -337,6 +429,15 @@ def process(document_id: str) -> None:
     # The document is ready from here on: nothing below may undo that.
     keyword.invalidate(workspace_id)
     logger.info("Indexed document %s (%s, %d chunks)", document_id, kind, len(chunks))
+    if row["replaces"]:
+        from app.services import versions  # local import: versions builds on this module
+
+        try:
+            versions.finish(row["replaces"], document_id)
+            with db.connect() as conn:
+                conn.execute("UPDATE documents SET replaces = NULL WHERE id = ?", (document_id,))
+        except Exception as exc:
+            logger.warning("Could not finish the new version %s (%s)", document_id, type(exc).__name__)
     if summarize:
         try:
             _submit_summary(document_id)

@@ -14,6 +14,7 @@ const ICON_TASKS = 'M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.
 const ICON_TRASH = 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6';
 const ICON_CHEVRON = 'm9 6 6 6-6 6';
 const ICON_RETRY = 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5';
+const ICON_VERSION = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 18v-6M9 15l3-3 3 3';
 
 /** Sortable columns, and whether each starts largest (or newest) first when chosen. */
 const DESC_FIRST = { name: false, passages: true, cited: true, tasks: true, added: true };
@@ -61,6 +62,11 @@ export function sortDocuments(docs, { key, dir }, usage = new Map()) {
     if (va !== vb) return sign * (va < vb ? -1 : 1);
     return byName(a, b) || (a.id < b.id ? -1 : 1);
   });
+}
+
+/** What kind of document this is, as people say it; a note the agent wrote says so. */
+export function kindName(doc) {
+  return doc.origin === 'note' ? 'Note' : KIND_NAME[doc.kind] || 'Document';
 }
 
 /** A document is read in the background: queued, processing, then ready or failed. */
@@ -119,6 +125,7 @@ export function createLibrary({
   draftTasks,
   removeDocument,
   retryDocument,
+  addVersion,
   regenerateSummary,
   ask,
   showTasks,
@@ -179,7 +186,7 @@ export function createLibrary({
   }
 
   function metaLine(doc) {
-    const parts = [KIND_NAME[doc.kind] || 'Document'];
+    const parts = [kindName(doc)];
     if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
     const size = formatBytes(doc.size_bytes);
     if (size) parts.push(size);
@@ -200,21 +207,29 @@ export function createLibrary({
   /** Preview and draft for a document that is ready; Retry for one that failed. */
   function rowActions(doc) {
     const remove = el('button', {
-      type: 'button', class: 'icon-btn small delete', dataset: { role: 'delete' },
+      type: 'button', class: 'icon-btn small delete needs-member', dataset: { role: 'delete' },
       'aria-label': `Remove ${doc.filename}`, title: 'Remove',
       onclick: () => removeDocument(doc),
     }, svgIcon(ICON_TRASH));
+    const removable = doc.can_remove !== false; // managers, or whoever added it
     if (doc.status === 'failed') {
       return [el('button', {
-        type: 'button', class: 'icon-btn small', dataset: { role: 'retry' },
+        type: 'button', class: 'icon-btn small needs-member', dataset: { role: 'retry' },
         'aria-label': `Try reading ${doc.filename} again`, title: 'Try again',
         onclick: (e) => {
           e.currentTarget.disabled = true;
           retryDocument(doc);
         },
-      }, svgIcon(ICON_RETRY)), remove];
+      }, svgIcon(ICON_RETRY)), removable ? remove : null];
     }
-    if (!isReady(doc)) return [remove];
+    if (!isReady(doc)) return removable ? [remove] : [];
+    // A file someone may replace gets a new version (a web page or a note is added again instead).
+    const versioned = removable && doc.kind !== 'url' && doc.origin !== 'note';
+    const version = versioned ? el('button', {
+      type: 'button', class: 'icon-btn small needs-member', dataset: { role: 'version' },
+      'aria-label': `Upload a new version of ${doc.filename}`, title: 'Upload a new version',
+      onclick: () => addVersion(doc),
+    }, svgIcon(ICON_VERSION)) : null;
     return [
       el('button', {
         type: 'button', class: 'icon-btn small', dataset: { role: 'preview' },
@@ -222,11 +237,12 @@ export function createLibrary({
         onclick: (e) => preview(doc, e.currentTarget),
       }, svgIcon(ICON_EYE)),
       el('button', {
-        type: 'button', class: 'icon-btn small', dataset: { role: 'draft' },
+        type: 'button', class: 'icon-btn small needs-member', dataset: { role: 'draft' },
         'aria-label': `Draft tasks from ${doc.filename}`, title: 'Draft tasks',
         onclick: () => draftTasks(doc.id),
       }, svgIcon(ICON_TASKS)),
-      remove,
+      version,
+      removable ? remove : null,
     ];
   }
 
@@ -295,7 +311,7 @@ export function createLibrary({
         text: doc.summary_status === 'failed' ? 'The summary could not be generated.' : 'No summary yet.',
       }));
       summary.appendChild(el('button', {
-        type: 'button', class: 'link-btn', text: 'Generate summary', dataset: { role: 'summarize' },
+        type: 'button', class: 'link-btn needs-member', text: 'Generate summary', dataset: { role: 'summarize' },
         onclick: async (e) => {
           e.currentTarget.disabled = true;
           e.currentTarget.textContent = 'Generating…';
@@ -352,18 +368,18 @@ export function createLibrary({
         onclick: (e) => preview(doc, e.currentTarget),
       }) : '',
       isReady(doc) ? el('button', {
-        type: 'button', class: 'btn', text: 'Draft tasks', dataset: { role: 'detail-draft' },
+        type: 'button', class: 'btn needs-member', text: 'Draft tasks', dataset: { role: 'detail-draft' },
         onclick: () => draftTasks(doc.id),
       }) : '',
       doc.status === 'failed' ? el('button', {
-        type: 'button', class: 'btn', text: 'Try again', dataset: { role: 'detail-retry' },
+        type: 'button', class: 'btn needs-member', text: 'Try again', dataset: { role: 'detail-retry' },
         onclick: (e) => {
           e.currentTarget.disabled = true;
           retryDocument(doc);
         },
       }) : '',
-      el('button', {
-        type: 'button', class: 'btn danger-text', text: 'Remove', dataset: { role: 'detail-remove' },
+      doc.can_remove === false ? '' : el('button', {
+        type: 'button', class: 'btn danger-text needs-member', text: 'Remove', dataset: { role: 'detail-remove' },
         onclick: () => removeDocument(doc),
       }));
     const side = el('div', { class: 'lib-block' }, el('h3', { class: 'lib-label', text: 'Details' }), facts, links, actions);

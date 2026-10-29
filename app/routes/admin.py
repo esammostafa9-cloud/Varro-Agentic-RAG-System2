@@ -7,7 +7,15 @@ from fastapi import APIRouter, Query, Request
 from app.config import settings
 from app.errors import ValidationError
 from app.limiter import limiter
-from app.models.schemas import AuditList, MemberList, UserCreateIn, UserList, UserOut, UserUpdateIn
+from app.models.schemas import (
+    AuditList,
+    MemberList,
+    MemberRoleIn,
+    UserCreateIn,
+    UserList,
+    UserOut,
+    UserUpdateIn,
+)
 from app.routes.deps import AdminUser, CurrentUser, UserIdPath, WorkspaceId
 from app.services import access, accounts, audit
 
@@ -51,20 +59,30 @@ def update_user(request: Request, user_id: UserIdPath, body: UserUpdateIn, admin
 
 @router.get("/workspaces/{workspace_id}/people", response_model=MemberList)
 def workspace_people(workspace_id: WorkspaceId, user: CurrentUser) -> MemberList:
-    """Everyone who can open this workspace: who tasks can be assigned to."""
-    return MemberList(members=access.members(workspace_id))
+    """Everyone who can open this workspace: who tasks can be assigned to. Emails are for
+    managers (and admins); everyone else sees names and roles."""
+    people = access.members(workspace_id)
+    if not access.has_role(user, workspace_id, "manager"):
+        people = [{**p, "email": ""} for p in people]
+    return MemberList(members=people)
 
 
 @router.put("/admin/workspaces/{workspace_id}/members/{user_id}", response_model=MemberList)
-def add_member(workspace_id: WorkspaceId, user_id: UserIdPath, admin: AdminUser) -> MemberList:
+def add_member(
+    workspace_id: WorkspaceId, user_id: UserIdPath, admin: AdminUser, body: MemberRoleIn | None = None
+) -> MemberList:
+    """Add someone to a workspace with a role (member by default), or change their role there."""
     person = accounts.get_user(user_id)
-    access.add_member(workspace_id, user_id)
+    if person["role"] == "admin":
+        raise ValidationError("Admins can already open every workspace, as managers.")
+    role = body.role if body else "member"
+    access.add_member(workspace_id, user_id, role)
     audit.record(
         "workspace.member_added",
         user_id=admin["id"],
         target_type="workspace",
         target_id=workspace_id,
-        detail={"user": person["name"]},
+        detail={"user": person["name"], "role": role},
     )
     return MemberList(members=access.members(workspace_id))
 

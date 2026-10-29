@@ -2,7 +2,8 @@
 
 Every id in a path is checked against the signed-in person here, so a route that takes a
 `WorkspaceId`, `DocumentIdPath`, `ConversationId`, `TaskId` or `MessageId` can only reach what
-that person may see. Ids they may not see are reported as not found.
+that person may see. Ids they may not see are reported as not found. The `Writable...` and
+`Managed...` kinds also need that role in the workspace (403 otherwise).
 """
 
 from typing import Annotated
@@ -73,6 +74,27 @@ DocumentIdPath = Annotated[str, Depends(_document)]
 ConversationId = Annotated[str, Depends(_conversation)]
 TaskId = Annotated[str, Depends(_task)]
 MessageId = Annotated[int, Depends(_message)]
+
+
+# Changing things needs a role in the workspace too (see access): 403 for a viewer.
+def _writable_workspace(workspace_id: WorkspaceId, user: CurrentUser) -> str:
+    access.require_role(user, workspace_id, "member")
+    return workspace_id
+
+
+def _managed_workspace(workspace_id: WorkspaceId, user: CurrentUser) -> str:
+    access.require_role(user, workspace_id, "manager")
+    return workspace_id
+
+
+def _writable_document(document_id: DocumentIdPath, user: CurrentUser) -> str:
+    access.require_role(user, access.workspace_of("documents", document_id) or "", "member")
+    return document_id
+
+
+WritableWorkspaceId = Annotated[str, Depends(_writable_workspace)]
+ManagedWorkspaceId = Annotated[str, Depends(_managed_workspace)]
+WritableDocumentId = Annotated[str, Depends(_writable_document)]
 UserIdPath = Annotated[str, Path(pattern=ID_PATTERN, description="Person id")]
 # Checked by the service: a proposal belongs to the person who asked for it.
 ProposalIdPath = Annotated[str, Path(pattern=ID_PATTERN, description="Proposal id")]

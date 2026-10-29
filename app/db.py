@@ -5,6 +5,7 @@ is safe across FastAPI's threadpool. Vectors live in Chroma; this database holds
 """
 
 import hashlib
+import logging
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -12,6 +13,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS workspaces (
@@ -48,26 +51,39 @@ CREATE TABLE IF NOT EXISTS ocr_layouts (
     PRIMARY KEY (document_id, page)
 );
 
--- Tasks for the board. Drafts come from a document and wait for review before they count.
--- A task outlives the document it came from (document_id becomes NULL).
+-- Tasks for the board. Drafts (from a document, or from the agent) wait for review before
+-- they count. A task outlives the document, conversation and people it refers to.
+-- `assignee` is the name shown; `assignee_id` is set when that name is a person with an account,
+-- who is then notified. `origin` says where the task came from.
 CREATE TABLE IF NOT EXISTS tasks (
-    id            TEXT PRIMARY KEY,
-    workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    document_id   TEXT REFERENCES documents(id) ON DELETE SET NULL,
-    chunk_index   INTEGER,
-    page          INTEGER,
-    title         TEXT NOT NULL,
-    details       TEXT NOT NULL DEFAULT '',
-    assignee      TEXT NOT NULL DEFAULT '',
-    due_date      TEXT,
-    status        TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('draft', 'todo', 'doing', 'done')),
-    excerpt       TEXT NOT NULL DEFAULT '',
-    flagged       INTEGER NOT NULL DEFAULT 0,
-    created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL
+    id               TEXT PRIMARY KEY,
+    workspace_id     TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    document_id      TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    chunk_index      INTEGER,
+    page             INTEGER,
+    title            TEXT NOT NULL,
+    details          TEXT NOT NULL DEFAULT '',
+    assignee         TEXT NOT NULL DEFAULT '',
+    due_date         TEXT,
+    status           TEXT NOT NULL DEFAULT 'todo'
+                     CHECK (status IN ('draft', 'todo', 'doing', 'blocked', 'review', 'done')),
+    excerpt          TEXT NOT NULL DEFAULT '',
+    flagged          INTEGER NOT NULL DEFAULT 0,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    assignee_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by       TEXT REFERENCES users(id) ON DELETE SET NULL,
+    origin           TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual', 'document', 'agent')),
+    conversation_id  TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    message_id       INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    approved_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    approved_at      TEXT,
+    agent_assigned   INTEGER NOT NULL DEFAULT 0,  -- given to the Sentinel agent, which can run it
+    -- A new version of its document no longer says what the excerpt says: shown with the new
+    -- wording (new_excerpt, empty when the passage is gone) until someone marks it reviewed.
+    source_changed   INTEGER NOT NULL DEFAULT 0,
+    new_excerpt      TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_tasks_document ON tasks(document_id);
 
 CREATE TABLE IF NOT EXISTS conversations (
     id            TEXT PRIMARY KEY,
@@ -135,7 +151,8 @@ CREATE TABLE IF NOT EXISTS agent_proposals (
     conversation_id     TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     message_id          INTEGER REFERENCES messages(id) ON DELETE CASCADE,
     user_id             TEXT REFERENCES users(id) ON DELETE SET NULL,
-    kind                TEXT NOT NULL CHECK (kind IN ('create_task', 'update_task')),
+    kind                TEXT NOT NULL
+                        CHECK (kind IN ('create_task', 'update_task', 'save_note', 'add_steps', 'comment')),
     task_id             TEXT REFERENCES tasks(id) ON DELETE CASCADE,
     payload             TEXT NOT NULL,
     document_id         TEXT REFERENCES documents(id) ON DELETE SET NULL,
@@ -150,6 +167,58 @@ CREATE TABLE IF NOT EXISTS agent_proposals (
     decided_at          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_proposals_message ON agent_proposals(message_id);
+
+-- What happened to each task, oldest first: created, approved, assigned, moved, edited, and
+-- people's comments (body). `detail` holds fixed keys only (status, from, assignee, fields, count).
+CREATE TABLE IF NOT EXISTS task_events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id   TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    kind      TEXT NOT NULL
+              CHECK (kind IN ('created', 'approved', 'assigned', 'status', 'edited', 'comment', 'steps',
+                              'source')),
+    body      TEXT NOT NULL DEFAULT '',
+    detail    TEXT NOT NULL DEFAULT '{}',
+    at        TEXT NOT NULL
+);
+
+-- A task's checklist, in order.
+CREATE TABLE IF NOT EXISTS task_steps (
+    id        TEXT PRIMARY KEY,
+    task_id   TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL,
+    text      TEXT NOT NULL,
+    done      INTEGER NOT NULL DEFAULT 0,
+    done_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    done_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_task_steps_task ON task_steps(task_id, position);
+
+-- What each person is told: a task assigned to them, a comment or a change on a task that
+-- concerns them. The words are put together when read, from the task as it is then.
+CREATE TABLE IF NOT EXISTS notifications (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    task_id       TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    actor_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('assigned', 'status', 'comment', 'source')),
+    created_at    TEXT NOT NULL,
+    read_at       TEXT
+);
+
+-- Questions the documents didn't answer, which the person who asked chose to send to the
+-- workspace's managers (questions are otherwise private to their conversation).
+CREATE TABLE IF NOT EXISTS info_requests (
+    id            TEXT PRIMARY KEY,
+    workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id       TEXT REFERENCES users(id) ON DELETE SET NULL,
+    question      TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    resolved_at   TEXT,
+    resolved_by   TEXT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_info_requests_workspace ON info_requests(workspace_id, resolved_at);
 
 -- Who did what, for admins. Ids, names and field names only: never document text, questions,
 -- passwords or keys.
@@ -192,9 +261,16 @@ def init_db() -> None:
     conn = sqlite3.connect(settings.db_path, timeout=10)
     try:
         conn.execute("PRAGMA journal_mode = WAL")
+        # Rebuilding a table drops it: with foreign keys on, that would cascade into the rows
+        # that point at it. Off is SQLite's default, but a build can change that, so say so.
+        conn.execute("PRAGMA foreign_keys = OFF")
         conn.executescript(SCHEMA)
         _migrate(conn)
         conn.commit()
+        broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            # Older rows can point at what is gone; the app still works, so say so and go on.
+            logger.warning("The database has %d rows pointing at missing rows", len(broken))
     finally:
         conn.close()
 
@@ -202,6 +278,50 @@ def init_db() -> None:
 def content_hash(data: bytes) -> str:
     """Fingerprint of a document's stored bytes, used to spot the same file added twice."""
     return hashlib.sha256(data).hexdigest()
+
+
+# Created after the migrations, since on an old database some columns only exist after them.
+_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_document ON tasks(document_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_message ON tasks(message_id);
+CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id);
+"""
+
+
+def _table_sql(conn: sqlite3.Connection, table: str) -> str:
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+    return row[0] if row else ""
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def _rebuild(conn: sqlite3.Connection, table: str) -> None:
+    """Give an existing table its current definition from SCHEMA (SQLite can't change a CHECK
+    constraint in place): create it anew, copy the rows across, swap. Foreign keys are off on
+    this connection, so dropping the old table cascades to nothing."""
+    start = SCHEMA.index(f"CREATE TABLE IF NOT EXISTS {table} (")
+    create = SCHEMA[start : SCHEMA.index(");", start) + 2]
+    old = _columns(conn, table)
+    # All or nothing: a crash part-way leaves the old table as it was (DDL is transactional in
+    # SQLite), and a copy left by an older, interrupted attempt is cleared first.
+    conn.execute("SAVEPOINT rebuild")
+    try:
+        conn.execute(f"DROP TABLE IF EXISTS {table}__new")
+        conn.execute(create.replace(f"CREATE TABLE IF NOT EXISTS {table} (", f"CREATE TABLE {table}__new ("))
+        shared = ", ".join(c for c in _columns(conn, f"{table}__new") if c in old)
+        conn.execute(f"INSERT INTO {table}__new ({shared}) SELECT {shared} FROM {table}")  # noqa: S608
+        conn.execute(f"DROP TABLE {table}")
+        conn.execute(f"ALTER TABLE {table}__new RENAME TO {table}")
+    except BaseException:
+        conn.execute("ROLLBACK TO rebuild")
+        conn.execute("RELEASE rebuild")
+        raise
+    conn.execute("RELEASE rebuild")
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -233,6 +353,49 @@ def _migrate(conn: sqlite3.Connection) -> None:
             "ALTER TABLE conversations ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE SET NULL"
         )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, workspace_id)")
+    if "'blocked'" not in _table_sql(conn, "tasks"):
+        # Owners with accounts, who created a task and where it came from, two more statuses.
+        _rebuild(conn, "tasks")
+        conn.execute("UPDATE tasks SET origin = 'document' WHERE document_id IS NOT NULL")
+    if "agent_assigned" not in _columns(conn, "tasks"):
+        conn.execute("ALTER TABLE tasks ADD COLUMN agent_assigned INTEGER NOT NULL DEFAULT 0")
+    if "source_changed" not in _columns(conn, "tasks"):
+        conn.execute("ALTER TABLE tasks ADD COLUMN source_changed INTEGER NOT NULL DEFAULT 0")
+    if "new_excerpt" not in _columns(conn, "tasks"):
+        conn.execute("ALTER TABLE tasks ADD COLUMN new_excerpt TEXT NOT NULL DEFAULT ''")
+    for table in ("task_events", "notifications"):
+        if "'source'" not in _table_sql(conn, table):
+            _rebuild(conn, table)
+    if "'add_steps'" not in _table_sql(conn, "agent_proposals"):
+        _rebuild(conn, "agent_proposals")
+    member_columns = _columns(conn, "workspace_members")
+    if "role" not in member_columns:
+        # What each person may do in a workspace. Admins are managers everywhere.
+        conn.execute(
+            "ALTER TABLE workspace_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member' "
+            "CHECK (role IN ('viewer', 'member', 'manager'))"
+        )
+    if "preferences" not in user_columns:
+        # Each person's own choices, such as the model that answers them.
+        conn.execute("ALTER TABLE users ADD COLUMN preferences TEXT NOT NULL DEFAULT '{}'")
+    if "origin" not in doc_columns:
+        # Notes the agent wrote (and a person saved) are documents too; they say so.
+        conn.execute(
+            "ALTER TABLE documents ADD COLUMN origin TEXT NOT NULL DEFAULT 'upload' "
+            "CHECK (origin IN ('upload', 'note'))"
+        )
+        conn.execute(
+            "ALTER TABLE documents ADD COLUMN created_by TEXT REFERENCES users(id) ON DELETE SET NULL"
+        )
+    if "replaces" not in doc_columns:
+        # A new version of a document, while it is being read: the one it will replace.
+        conn.execute("ALTER TABLE documents ADD COLUMN replaces TEXT")
+    if "flagged" not in doc_columns:
+        # A note saved from a turn that read text speaking to an AI: its passages say so.
+        conn.execute("ALTER TABLE documents ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0")
+    for statement in _INDEXES.split(";"):
+        if statement.strip():
+            conn.execute(statement)
     # Here rather than in SCHEMA: on an old database the column only exists after the ALTER above.
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_content "

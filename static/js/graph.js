@@ -1,9 +1,10 @@
 /* Sentinel RAG: the workspace graph on the documents page.
  *
- * Documents, your conversations and the tasks, linked by what they cite or came from, and
- * documents linked to related documents. The layout is computed once and then stays still
- * (nothing drifts); nodes can be dragged and the view zoomed and panned. Labels are set with
- * textContent only.
+ * Documents and notes, your conversations, the tasks and the people they are with, linked by
+ * what they cite, came from or are assigned to, and documents linked to related documents. The
+ * layout is computed once and stays still; dragging a node pulls the nodes linked to it along
+ * (springs), and the graph settles again when it is let go, then stops. With reduced motion
+ * only the dragged node moves. The view zooms and pans. Labels are set with textContent only.
  */
 import { api } from './api.js';
 
@@ -88,10 +89,61 @@ export function layout(nodes, edges, { width = WIDTH, height = HEIGHT, iteration
   return new Map([...pos].map(([id, p]) => [id, { x: p.x, y: p.y }]));
 }
 
+/**
+ * One step of the live layout: linked nodes pull together, near ones push apart, and every node
+ * but the pinned ones moves a little. Returns how much moved, to know when it has settled.
+ */
+export function relax(pos, edges, pinned, { width = WIDTH, height = HEIGHT } = {}) {
+  const ids = [...pos.keys()];
+  const k = Math.sqrt((width * height) / Math.max(1, ids.length)) * 0.55;
+  const force = new Map(ids.map((id) => [id, { x: 0, y: 0 }]));
+  for (let i = 0; i < ids.length; i++) {
+    const a = pos.get(ids[i]);
+    for (let j = i + 1; j < ids.length; j++) {
+      const b = pos.get(ids[j]);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy || 0.01;
+      if (d2 > k * k * 9) continue; // far apart: no push worth computing
+      const d = Math.sqrt(d2);
+      const push = ((k * k) / d2) * 0.04;
+      force.get(ids[i]).x -= (dx / d) * push;
+      force.get(ids[i]).y -= (dy / d) * push;
+      force.get(ids[j]).x += (dx / d) * push;
+      force.get(ids[j]).y += (dy / d) * push;
+    }
+  }
+  for (const e of edges) {
+    const a = pos.get(e.source);
+    const b = pos.get(e.target);
+    if (!a || !b) continue;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+    const pull = (d - k * (e.kind === 'related' ? 0.9 : 0.5)) * 0.08;
+    force.get(e.source).x += (dx / d) * pull;
+    force.get(e.source).y += (dy / d) * pull;
+    force.get(e.target).x -= (dx / d) * pull;
+    force.get(e.target).y -= (dy / d) * pull;
+  }
+  let moved = 0;
+  for (const [id, f] of force) {
+    if (pinned.has(id)) continue;
+    const p = pos.get(id);
+    const mx = Math.max(-8, Math.min(8, f.x));
+    const my = Math.max(-8, Math.min(8, f.y));
+    p.x = Math.max(24, Math.min(width - 24, p.x + mx));
+    p.y = Math.max(24, Math.min(height - 24, p.y + my));
+    moved += Math.abs(mx) + Math.abs(my);
+  }
+  return moved;
+}
+
 /** Nodes and edges the filters leave in; edges whose ends were filtered out go too. */
-export function visible(graph, { conversations = true, tasks = true, related = true } = {}) {
-  const nodes = graph.nodes.filter((n) => n.kind === 'document'
-    || (n.kind === 'conversation' && conversations) || (n.kind === 'task' && tasks));
+export function visible(graph, { conversations = true, tasks = true, related = true, people = true } = {}) {
+  const nodes = graph.nodes.filter((n) => n.kind === 'document' || n.kind === 'note'
+    || (n.kind === 'conversation' && conversations) || (n.kind === 'task' && tasks)
+    || (n.kind === 'person' && people));
   const ids = new Set(nodes.map((n) => n.id));
   const edges = graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target)
     && (e.kind !== 'related' || related));
@@ -116,7 +168,9 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
   let loadSeq = 0;
   let view = { x: 0, y: 0, scale: 1 };
   let positions = new Map();
-  let filters = { conversations: true, tasks: true, related: true };
+  let filters = { conversations: true, tasks: true, related: true, people: true };
+  let settling = 0; // the animation frame of the live layout, or 0
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function svg(tag, attrs = {}) {
     const node = document.createElementNS(NS, tag);
@@ -129,7 +183,7 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
   }
 
   function describe(node, deg) {
-    const kind = { document: 'Document', conversation: 'Conversation', task: 'Task' }[node.kind];
+    const kind = { document: 'Document', note: 'Note', conversation: 'Conversation', task: 'Task', person: 'Person' }[node.kind];
     return `${kind}: ${node.label}, ${plural(deg.get(node.id) || 0, 'link')}`;
   }
 
@@ -183,10 +237,39 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
       info.textContent = node ? describe(node, deg) : `${plural(nodes.length, 'item')}, ${plural(edges.length, 'link')}. Hover or focus a node to see its links.`;
     };
 
+    const nodeEls = new Map();
+    /** Put every node and line where `positions` says. */
+    const place = () => {
+      for (const [id, g] of nodeEls) {
+        const p = positions.get(id);
+        g.setAttribute('transform', `translate(${p.x} ${p.y})`);
+      }
+      for (const line of edgeEls) {
+        const a = positions.get(line.dataset.source);
+        const b = positions.get(line.dataset.target);
+        line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
+        line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+      }
+    };
+    /** Let the graph follow a drag, then settle; it stops once nothing moves. */
+    const settle = (pinned, untilStill) => {
+      cancelAnimationFrame(settling);
+      let frames = 0;
+      const tick = () => {
+        const moved = relax(positions, edges, pinned());
+        place();
+        frames += 1;
+        settling = (untilStill() && (moved < 0.5 || frames > 240)) ? 0 : requestAnimationFrame(tick);
+      };
+      settling = requestAnimationFrame(tick);
+    };
+
     for (const n of nodes) {
       const p = positions.get(n.id);
       const d = deg.get(n.id) || 0;
-      const r = n.kind === 'document' ? 6 + Math.min(d, 10) * 1.3 : 4.5;
+      let r = 4.5;
+      if (n.kind === 'document' || n.kind === 'note') r = 6 + Math.min(d, 10) * 1.3;
+      if (n.kind === 'person') r = 7;
       const g = svg('g', {
         class: `graph-node ${n.kind}${d ? '' : ' alone'}`,
         transform: `translate(${p.x} ${p.y})`,
@@ -195,10 +278,13 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
         'aria-label': describe(n, deg),
       });
       g.dataset.id = n.id;
-      const circle = svg('circle', { r });
+      nodeEls.set(n.id, g);
+      // A wider, invisible ring to grab: the dots themselves are small.
+      const grab = svg('circle', { r: r + 10, class: 'graph-grab' });
+      const circle = svg('circle', { r, class: 'graph-dot' });
       const label = svg('text', { y: r + 13, 'text-anchor': 'middle' });
-      label.textContent = short(n.label, n.kind === 'document' ? 30 : 40);
-      g.append(circle, label);
+      label.textContent = short(n.label, n.kind === 'document' || n.kind === 'note' ? 30 : 40);
+      g.append(grab, circle, label);
       g.addEventListener('pointerenter', () => focus(n.id));
       g.addEventListener('pointerleave', () => focus(null));
       g.addEventListener('focus', () => focus(n.id));
@@ -217,23 +303,27 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
         const from = { ...positions.get(n.id) };
         let moved = false;
         const scale = (root.getBoundingClientRect().width / WIDTH) * view.scale;
+        let dragging = true;
         const move = (ev) => {
           const dx = (ev.clientX - start.x) / scale;
           const dy = (ev.clientY - start.y) / scale;
-          if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-          const next = { x: from.x + dx, y: from.y + dy };
-          positions.set(n.id, next);
-          g.setAttribute('transform', `translate(${next.x} ${next.y})`);
-          for (const line of edgeEls) {
-            if (line.dataset.source === n.id) { line.setAttribute('x1', next.x); line.setAttribute('y1', next.y); }
-            if (line.dataset.target === n.id) { line.setAttribute('x2', next.x); line.setAttribute('y2', next.y); }
+          if (Math.abs(dx) + Math.abs(dy) > 3 && !moved) {
+            moved = true;
+            if (!reducedMotion) settle(() => (dragging ? new Set([n.id]) : new Set()), () => !dragging);
           }
+          const p = positions.get(n.id);
+          p.x = from.x + dx;
+          p.y = from.y + dy;
+          if (reducedMotion) place();
         };
         const up = () => {
+          dragging = false;
           g.removeEventListener('pointermove', move);
           g.removeEventListener('pointerup', up);
+          g.removeEventListener('pointercancel', up);
           if (!moved) openNode(n);
         };
+        g.addEventListener('pointercancel', up);
         g.addEventListener('pointermove', move);
         g.addEventListener('pointerup', up);
       });
@@ -269,6 +359,7 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
       applyView(root);
     }, { passive: false });
 
+    cancelAnimationFrame(settling);
     canvas.replaceChildren(root);
     applyView(root);
     focus(null);
@@ -295,7 +386,8 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
   }
 
   function bind() {
-    for (const [key, id] of [['conversations', 'lib-graph-conversations'], ['tasks', 'lib-graph-tasks'], ['related', 'lib-graph-related']]) {
+    for (const [key, id] of [['conversations', 'lib-graph-conversations'], ['tasks', 'lib-graph-tasks'],
+      ['related', 'lib-graph-related'], ['people', 'lib-graph-people']]) {
       $(id).addEventListener('change', (e) => {
         filters = { ...filters, [key]: e.target.checked };
         draw();
@@ -314,6 +406,7 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
   return {
     load,
     reset() {
+      cancelAnimationFrame(settling);
       data = null;
       loadSeq += 1;
       $('lib-graph-canvas').replaceChildren();

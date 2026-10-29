@@ -3,7 +3,8 @@ import { createAdmin } from './admin.js';
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
 import { createBackground } from './background.js';
 import { createGraph } from './graph.js';
-import { createLibrary, isReading, isReady, readingText } from './library.js';
+import { createInbox } from './inbox.js';
+import { createLibrary, isReading, isReady, kindName, readingText } from './library.js';
 import { renderMarkdown } from './markdown.js';
 import { createSettings, LANGUAGES, STYLES } from './settings.js';
 import { createTasks } from './tasks.js';
@@ -36,6 +37,7 @@ const state = {
   pollCount: 0,
   readingSince: null, // when the current stretch of documents being read began (polling slows down)
   taskCounts: { open: 0, drafts: 0 },
+  focusTask: null, // the task agent-mode questions are about ("Ask the agent about this task")
   me: null, // who is signed in (in one-person mode: the local owner, an admin)
   teamMode: false,
 };
@@ -252,10 +254,12 @@ function renderModels() {
     settings.renderModels();
     return;
   }
-  const active = m.providers.find((p) => p.id === m.active);
+  // What answers this person: their own choice while it works, else the default an admin set.
+  const answering = m.answering || m.active;
+  const active = m.providers.find((p) => p.id === answering);
   dot.className = `dot ${active && active.available ? 'live' : 'warn'}`;
   label.textContent = active ? active.model.split('/').pop() : 'No model';
-  $('model-btn').title = active ? `${active.label}: ${active.model}` : 'Choose a model';
+  $('model-btn').title = active ? `Answering you: ${active.label}, ${active.model}` : 'Choose a model';
   settings.renderModels();
   if (active && !active.available) {
     banner.hidden = false;
@@ -265,13 +269,26 @@ function renderModels() {
   }
   // The 30-second refresh must not rebuild the menu under someone using it.
   if (!menu.hidden) return;
+  const defaultLabel = m.providers.find((p) => p.id === m.active)?.label || 'the default';
   menu.replaceChildren(
+    el('button', {
+      type: 'button',
+      role: 'menuitemradio',
+      class: 'model-option',
+      'aria-checked': String(!m.mine),
+      onclick: () => switchModel(null),
+    },
+    el('span', { class: 'opt-head' }, el('span', { text: 'Workspace default' })),
+    el('span', { class: 'opt-sub', text: defaultLabel })),
+    el('div', { class: 'menu-sep', role: 'separator' }),
     ...m.providers.map((p) => el('button', {
       type: 'button',
       role: 'menuitemradio',
       class: 'model-option',
-      'aria-checked': String(p.id === m.active),
-      disabled: !p.available && p.id !== m.active,
+      'aria-checked': String(p.id === m.mine),
+      // An admin can keep everyone on the default (to keep answers on a local model, say).
+      disabled: !p.available || m.choosable === false,
+      title: m.choosable === false ? 'An admin has set one model for everyone' : undefined,
       onclick: () => switchModel(p),
     },
     el('span', { class: 'opt-head' }, el('span', { text: p.label })),
@@ -292,12 +309,27 @@ async function loadModels() {
   renderModels();
 }
 
+/** Choose the model that answers you (null: the workspace default). Only yours: the
+ * default for everyone is set in Settings by an admin. */
 async function switchModel(provider) {
+  const id = provider ? provider.id : null;
+  if (id === (state.models.mine || null)) return;
+  try {
+    state.models = await api.setMyModel(id);
+    renderModels();
+    toast(provider ? `${provider.label} now answers you` : 'Back to the workspace default', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/** The default model for everyone who hasn't chosen their own (admins, from Settings). */
+async function setDefaultModel(provider) {
   if (provider.id === state.models.active) return;
   try {
     state.models = await api.setModel(provider.id);
     renderModels();
-    toast(`Now answering with ${provider.label}`, 'success');
+    toast(`${provider.label} is now the default`, 'success');
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -329,6 +361,20 @@ async function loadWorkspaces(preferId) {
   const pick = workspaces.find((w) => w.id === wanted) || workspaces[0];
   renderWorkspaces();
   if (pick) await selectWorkspace(pick.id);
+  // Opened straight onto People and access: it was shown before the workspaces had arrived.
+  if (currentView() === 'admin') admin.open();
+}
+
+/** What the person may do in the current workspace (admin, manager, member or viewer). It
+ * hides controls they can't use (styles.css: .needs-member, .needs-manager); the server checks
+ * every change itself. One-person mode is an admin. */
+function workspaceRole() {
+  const ws = state.workspaces.find((w) => w.id === state.workspaceId);
+  return (ws && ws.role) || 'admin';
+}
+
+function applyWorkspaceRole() {
+  document.body.dataset.workspaceRole = workspaceRole();
 }
 
 async function selectWorkspace(id) {
@@ -338,18 +384,21 @@ async function selectWorkspace(id) {
   store.set('workspace', id);
   $('workspace-select').value = id;
   syncWorkspaceLabels();
+  applyWorkspaceRole();
   try {
     state.excluded = new Set(JSON.parse(store.get(`excluded.${id}`) || '[]'));
   } catch {
     state.excluded = new Set();
   }
   state.expanded.clear();
+  setFocusTask(null); // a task belongs to its workspace
   library.reset();
   workspaceGraph.reset();
   stopPolling();
   await Promise.all([refreshDocuments(), refreshConversations(), tasks.load()]);
   if (id !== state.workspaceId) return; // the user switched again while this one loaded
   settings.renderWorkspace();
+  if (currentView() === 'inbox') inbox.load(); // its team section is about this workspace
   if (currentView() === 'documents') {
     library.refresh();
     if (store.get('library.view') === 'graph') workspaceGraph.load();
@@ -441,6 +490,30 @@ function announceFinished(before, after) {
   }
 }
 
+/** Upload a new version of a document. Once it is read it takes the old one's place, and
+ * tasks whose passage changed are flagged for review. */
+function chooseVersion(doc) {
+  const input = el('input', { type: 'file', accept: '.pdf,.docx,.txt,.md,.markdown', hidden: true });
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    input.remove();
+    if (!file) return;
+    if (file.size > state.maxUploadMb * 1024 * 1024) {
+      toast(`${file.name} is over the ${state.maxUploadMb} MB limit`, 'error');
+      return;
+    }
+    try {
+      await api.addVersion(doc.id, file);
+      toast(`Reading the new version of ${doc.filename}. Tasks whose passage changed will be flagged.`, 'success');
+      await refreshDocuments();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  document.body.appendChild(input);
+  input.click();
+}
+
 async function retryDocument(doc) {
   try {
     await api.retryDocument(doc.id);
@@ -484,10 +557,10 @@ function docMeta(doc) {
   const reading = readingText(doc);
   if (reading) {
     return el('div', { class: 'doc-meta' },
-      el('span', { text: KIND_NAME[doc.kind] || 'Document' }),
+      el('span', { text: kindName(doc) }),
       el('span', { class: doc.status === 'failed' ? 'failed' : 'pending', text: reading }));
   }
-  const parts = [KIND_NAME[doc.kind] || 'Document'];
+  const parts = [kindName(doc)];
   if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
   parts.push(plural(doc.chunk_count, 'passage'));
   const meta = el('div', { class: 'doc-meta' }, ...parts.map((p) => el('span', { text: p })));
@@ -554,7 +627,7 @@ function renderDocuments() {
     }, svgIcon(ICON_EYE));
     const draftBtn = el('button', {
       type: 'button',
-      class: 'icon-btn',
+      class: 'icon-btn needs-member',
       dataset: { role: 'draft' },
       'aria-label': `Draft tasks from ${doc.filename}`,
       title: 'Draft tasks',
@@ -562,14 +635,14 @@ function renderDocuments() {
     }, svgIcon(ICON_TASKS));
     const deleteBtn = el('button', {
       type: 'button',
-      class: 'icon-btn delete',
+      class: 'icon-btn delete needs-member',
       dataset: { role: 'delete' },
       'aria-label': `Remove ${doc.filename}`,
       onclick: () => removeDocument(doc),
     }, svgIcon(ICON_TRASH));
     const retryBtn = el('button', {
       type: 'button',
-      class: 'icon-btn',
+      class: 'icon-btn needs-member',
       dataset: { role: 'retry' },
       'aria-label': `Try reading ${doc.filename} again`,
       title: 'Try again',
@@ -578,9 +651,11 @@ function renderDocuments() {
         retryDocument(doc);
       },
     }, svgIcon(ICON_RETRY));
-    let actions = [previewBtn, draftBtn, expandBtn, deleteBtn];
-    if (doc.status === 'failed') actions = [retryBtn, deleteBtn];
-    else if (!isReady(doc)) actions = [deleteBtn];
+    // Managers remove any document; anyone else only what they added (the server checks too).
+    const remove = doc.can_remove === false ? [] : [deleteBtn];
+    let actions = [previewBtn, draftBtn, expandBtn, ...remove];
+    if (doc.status === 'failed') actions = [retryBtn, ...remove];
+    else if (!isReady(doc)) actions = remove;
 
     item.appendChild(el('div', { class: 'doc-row' },
       check,
@@ -602,7 +677,7 @@ function renderDocuments() {
       } else {
         summary.appendChild(el('p', { text: doc.summary_status === 'failed' ? 'The summary could not be generated.' : 'No summary yet.' }));
         summary.appendChild(el('button', {
-          type: 'button', class: 'link-btn retry', text: 'Generate summary',
+          type: 'button', class: 'link-btn retry needs-member', text: 'Generate summary',
           onclick: async (e) => {
             e.target.disabled = true;
             e.target.textContent = 'Generating…';
@@ -759,6 +834,7 @@ async function removeDocument(doc) {
 async function refreshWorkspaceCounts() {
   try {
     state.workspaces = (await api.workspaces()).workspaces;
+    applyWorkspaceRole(); // an admin may have changed it
   } catch { /* non-critical */ }
 }
 
@@ -960,7 +1036,7 @@ async function openConversation(id) {
     box.replaceChildren();
     for (const m of messages) {
       if (m.role === 'user') box.appendChild(userMessage(m.content));
-      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback, m.proposals);
+      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback, m.proposals, m.drafts);
     }
   } catch (err) {
     toast(err.message, 'error');
@@ -1066,12 +1142,13 @@ function assistantMessage() {
     sourcesEl);
   const tools = el('div', { class: 'msg-tools', hidden: true });
   const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, logoMark(13));
-  const steps = el('ol', { class: 'agent-steps', hidden: true, 'aria-label': 'What the assistant looked at' });
+  const steps = el('ol', { class: 'agent-steps', hidden: true, 'aria-label': 'What the agent looked at' });
   const flagSlot = el('div', { class: 'answer-flag-slot' });
+  const draftsEl = el('div', { class: 'proposals', hidden: true, 'aria-label': 'Tasks the agent drafted' });
   const proposalsEl = el('div', { class: 'proposals', hidden: true });
   const root = el('article', { class: 'msg msg-assistant' },
     el('div', { class: 'msg-head' }, avatar, el('span', { text: 'Sentinel' })),
-    steps, body, flagSlot, proposalsEl, sourcesBlock, tools);
+    steps, body, flagSlot, draftsEl, proposalsEl, sourcesBlock, tools);
   $('messages').appendChild(root);
   let text = '';
   let sources = [];
@@ -1118,6 +1195,28 @@ function assistantMessage() {
     return [make('up', ICON_UP, 'Good answer'), make('down', ICON_DOWN, 'Poor answer')];
   };
 
+  // The documents didn't answer: the person may send the question to the managers (questions
+  // are private, so only on purpose, one click per answer).
+  const offerToAsk = (question) => {
+    if (!state.teamMode) return;
+    const ws = state.workspaceId;
+    const send = el('button', {
+      type: 'button', class: 'btn btn-quiet', text: 'Tell a manager this is missing',
+      onclick: async () => {
+        send.disabled = true;
+        try {
+          await api.askForInformation(ws, question);
+          offer.replaceChildren(el('span', { text: 'Sent to the managers of this workspace.' }));
+        } catch (err) {
+          toast(err.message, 'error');
+          send.disabled = false;
+        }
+      },
+    });
+    const offer = el('p', { class: 'gap-offer' }, el('span', { text: 'If this should be in the documents,' }), send);
+    flagSlot.after(offer);
+  };
+
   const showTools = (messageId, feedback) => {
     const copy = el('button', {
       type: 'button', class: 'ghost-btn', 'aria-label': 'Copy answer',
@@ -1139,6 +1238,11 @@ function assistantMessage() {
     proposalsEl.hidden = !(list && list.length);
   };
 
+  const showDrafts = (list) => {
+    draftsEl.replaceChildren(...(list || []).map((t) => draftCard(t)));
+    draftsEl.hidden = !(list && list.length);
+  };
+
   return {
     root,
     addStep(step) {
@@ -1146,6 +1250,7 @@ function assistantMessage() {
       steps.hidden = false;
     },
     setProposals: showProposals,
+    setDrafts: showDrafts,
     thinking(label) {
       body.replaceChildren(el('span', { class: 'thinking' },
         el('span', { class: 'thinking-dots' }, el('span'), el('span'), el('span')), label));
@@ -1174,13 +1279,14 @@ function assistantMessage() {
         if (follow) scrollToBottom(false);
       });
     },
-    finish(citedList, messageId) {
+    finish(citedList, messageId, question) {
       cancelAnimationFrame(frame);
       frame = 0;
       body.classList.remove('streaming');
       renderMarkdown(body, text, { maxCite: sources.length });
       renderSources(new Set(citedList));
       showTools(messageId, null);
+      if (question && text.trim() === NOT_FOUND) offerToAsk(question);
       announce('Answer ready');
     },
     /** Show an error; `retry` (optional) adds a Try again button. */
@@ -1197,8 +1303,9 @@ function assistantMessage() {
         tools.hidden = false;
       }
     },
-    showSaved(content, saved, messageId, feedback, proposals = []) {
+    showSaved(content, saved, messageId, feedback, proposals = [], drafts = []) {
       showProposals(proposals);
+      showDrafts(drafts);
       sources = saved || [];
       text = content;
       messageSources.set(root, sources);
@@ -1210,13 +1317,19 @@ function assistantMessage() {
   };
 }
 
-/* ---------- The assistant's steps and proposals ---------- */
+/* ---------- The agent's steps, drafts and proposals ---------- */
 
 const STEP_TEXT = {
+  documents: (d) => `Listed the documents (${d})`,
   search: (d) => `Searched the documents for “${d}”`,
+  recall: (d) => `Looked back through your conversations for “${d}”`,
   tasks: (d) => `Looked at the task board (${d})`,
   people: () => 'Checked who works in this workspace',
-  proposal: (d) => `Proposed: ${d}`,
+  draft: (d) => `Drafted a task: ${d}`,
+  proposal: (d) => `Proposed a change to “${d}”`,
+  checklist: (d) => `Suggested steps for “${d}”`,
+  comment: (d) => `Wrote a comment on “${d}”`,
+  note: (d) => `Wrote a note: ${d}`,
 };
 
 function stepText(step) {
@@ -1224,18 +1337,38 @@ function stepText(step) {
   return make ? make(String(step.detail || '')) : 'Looked something up';
 }
 
-const STATUS_NAME = { todo: 'To do', doing: 'In progress', done: 'Done' };
+// The answer when the documents don't cover a question (app/rag/prompts.py NOT_FOUND).
+const NOT_FOUND = 'The provided documents do not contain information to answer this question.';
+const STATUS_NAME = { todo: 'To do', doing: 'In progress', blocked: 'Waiting', review: 'Needs review', done: 'Done' };
 
-/** A change the assistant proposed: nothing happens until the person applies it. */
+/** A change or a note the agent proposed: nothing happens until the person applies it. */
 function proposalCard(proposal, messageEl) {
   const c = proposal.changes || {};
   const isNew = proposal.kind === 'create_task';
+  const isNote = proposal.kind === 'save_note';
+  const isComment = proposal.kind === 'comment';
+  const isSteps = proposal.kind === 'add_steps';
   const card = el('article', { class: `proposal ${proposal.status}`, dataset: { proposalId: proposal.id } });
-  const kind = isNew ? 'New task' : `Change to “${proposal.current_title || 'a task'}”`;
+  const taskName = `“${proposal.current_title || 'a task'}”`;
+  let kind = `Change to ${taskName}`;
+  if (isNew) kind = 'New task';
+  if (isNote) kind = 'Note for the workspace';
+  if (isComment) kind = `Comment on ${taskName}`;
+  if (isSteps) kind = `Steps for ${taskName}`;
+  let applied = 'Applied';
+  if (isNote) applied = 'Saved';
+  if (isComment) applied = 'Posted';
+  if (isSteps) applied = 'Added';
   card.appendChild(el('div', { class: 'proposal-head' },
     el('span', { class: 'proposal-kind', text: kind }),
-    el('span', { class: 'proposal-status', text: { pending: 'Waiting for you', applied: 'Applied', dismissed: 'Dismissed', failed: "Couldn't be applied" }[proposal.status] || '' })));
-  if (c.title) card.appendChild(el('p', { class: 'proposal-title', text: isNew ? c.title : `New title: ${c.title}` }));
+    el('span', { class: 'proposal-status', text: { pending: 'Waiting for you', applied, dismissed: 'Dismissed', failed: "Couldn't be applied" }[proposal.status] || '' })));
+  if (c.title) card.appendChild(el('p', { class: 'proposal-title', text: isNew || isNote ? c.title : `New title: ${c.title}` }));
+  if (isNote) card.appendChild(el('p', { class: 'proposal-note', text: c.content || '' }));
+  if (isComment) card.appendChild(el('p', { class: 'proposal-note', text: c.body || '' }));
+  if (isSteps) {
+    card.appendChild(el('ol', { class: 'proposal-steps' },
+      ...(Array.isArray(c.steps) ? c.steps : []).map((step) => el('li', { text: String(step) }))));
+  }
   const facts = el('dl', { class: 'proposal-facts' });
   const fact = (term, value, warn) => {
     facts.append(el('dt', { text: term }), el('dd', {}, value, warn ? el('span', { class: 'proposal-warn-inline', text: ` · ${warn}` }) : ''));
@@ -1243,11 +1376,11 @@ function proposalCard(proposal, messageEl) {
   if (c.assignee) fact('Assignee', c.assignee, proposal.assignee_known ? '' : 'not in this workspace');
   if (c.due_date) fact('Due', c.due_date);
   if (c.status) fact('Status', STATUS_NAME[c.status] || c.status);
-  if (c.details) fact('Details', c.details);
+  if (c.details && !isNote) fact('Details', c.details);
   if (facts.childElementCount) card.appendChild(facts);
   if (proposal.flagged) {
     card.appendChild(el('p', { class: 'proposal-warning', role: 'note',
-      text: 'The passage this came from speaks to an AI, which can be an attempt to steer the assistant. Check it before applying.' }));
+      text: 'Something the agent read speaks to an AI, which can be an attempt to steer it. Check this before applying.' }));
   }
   if (proposal.source) {
     const doc = state.documents.find((d) => d.id === proposal.source.document_id);
@@ -1260,7 +1393,12 @@ function proposalCard(proposal, messageEl) {
     }));
   }
   if (proposal.status === 'pending') {
-    const apply = el('button', { type: 'button', class: 'btn btn-primary', text: isNew ? 'Add to the board' : 'Apply change' });
+    let applyLabel = 'Apply change';
+    if (isNew) applyLabel = 'Add to the board';
+    if (isNote) applyLabel = 'Save to the workspace';
+    if (isComment) applyLabel = 'Post comment';
+    if (isSteps) applyLabel = 'Add steps';
+    const apply = el('button', { type: 'button', class: 'btn btn-primary', text: applyLabel });
     const dismiss = el('button', { type: 'button', class: 'btn btn-quiet', text: 'Dismiss' });
     const decide = async (action) => {
       if (action === 'apply' && proposal.flagged) {
@@ -1277,8 +1415,15 @@ function proposalCard(proposal, messageEl) {
       try {
         const updated = action === 'apply' ? await api.applyProposal(proposal.id) : await api.dismissProposal(proposal.id);
         card.replaceWith(proposalCard(updated, messageEl));
-        if (action === 'apply') {
-          toast(isNew ? 'Task added to the board' : 'Task updated', 'success');
+        if (action === 'apply' && isNote) {
+          toast('Note saved. It is being read, then it can be searched.', 'success');
+          refreshDocuments();
+        } else if (action === 'apply') {
+          let done = 'Task updated';
+          if (isNew) done = 'Task added to the board';
+          if (isComment) done = 'Comment posted. The people this task concerns are told.';
+          if (isSteps) done = 'Steps added to the task';
+          toast(done, 'success');
           tasks.load();
         }
         announce(action === 'apply' ? 'Proposal applied' : 'Proposal dismissed');
@@ -1292,9 +1437,90 @@ function proposalCard(proposal, messageEl) {
     dismiss.addEventListener('click', () => decide('dismiss'));
     card.appendChild(el('div', { class: 'proposal-actions' }, dismiss, apply));
   } else if (proposal.status === 'applied') {
-    card.appendChild(el('div', { class: 'proposal-actions' },
-      el('button', { type: 'button', class: 'link-btn', text: 'Open tasks', onclick: () => openPage('tasks') })));
+    card.appendChild(el('div', { class: 'proposal-actions' }, isNote
+      ? el('button', { type: 'button', class: 'link-btn', text: 'Open documents', onclick: () => openPage('documents') })
+      : el('button', { type: 'button', class: 'link-btn', text: 'Open tasks', onclick: () => openPage('tasks') })));
   }
+  return card;
+}
+
+/** A task the agent put on the board as a draft. Whoever may review it approves it here or on
+ * the board; approving assigns it and tells the person it is assigned to. */
+function draftCard(task) {
+  const isDraft = task.status === 'draft';
+  const card = el('article', { class: `proposal ${isDraft ? 'pending' : 'applied'}`, dataset: { taskId: task.id } });
+  let status = isDraft ? 'Waiting for approval' : `On the board · ${STATUS_NAME[task.status] || task.status}`;
+  if (!isDraft && task.approved_by_name) status += ` · approved by ${task.approved_by_name}`;
+  card.appendChild(el('div', { class: 'proposal-head' },
+    el('span', { class: 'proposal-kind', text: 'Task draft' }),
+    el('span', { class: 'proposal-status', text: status })));
+  card.appendChild(el('p', { class: 'proposal-title', text: task.title }));
+  const facts = el('dl', { class: 'proposal-facts' });
+  const fact = (term, value, note) => facts.append(el('dt', { text: term }),
+    el('dd', {}, value, note ? el('span', { class: 'proposal-warn-inline', text: ` · ${note}` }) : ''));
+  if (task.assignee) fact('For', task.assignee, task.assignee_id ? '' : 'no account here, not notified');
+  else fact('For', 'Nobody yet');
+  if (task.due_date) fact('Due', task.due_date);
+  if (task.details) fact('Details', task.details);
+  card.appendChild(facts);
+  if (task.flagged) {
+    card.appendChild(el('p', { class: 'proposal-warning', role: 'note',
+      text: 'Something the agent read speaks to an AI, which can be an attempt to steer it. Check this task before approving it.' }));
+  }
+  if (task.source) {
+    const doc = state.documents.find((d) => d.id === task.source.document_id);
+    card.appendChild(el('button', {
+      type: 'button', class: 'link-btn proposal-source',
+      text: doc ? `From ${doc.filename}${task.source.page ? `, p. ${task.source.page}` : ''}` : 'From a removed document',
+      disabled: !doc,
+      onclick: (e) => openTaskSource({ ...task.source }, e.currentTarget,
+        { kicker: 'Draft source', passageLabel: 'Passage the draft came from' }),
+    }));
+  }
+  const openTasks = el('button', { type: 'button', class: 'link-btn', text: 'Open tasks', onclick: () => openPage('tasks') });
+  if (!isDraft || task.can !== 'all') {
+    card.appendChild(el('div', { class: 'proposal-actions' },
+      isDraft ? el('span', { class: 'proposal-status', text: 'A manager approves this one' }) : '', openTasks));
+    return card;
+  }
+  const approve = el('button', { type: 'button', class: 'btn btn-primary', text: task.assignee_id ? 'Approve and send' : 'Approve' });
+  const discard = el('button', { type: 'button', class: 'btn btn-quiet', text: 'Discard' });
+  const decide = async (keep) => {
+    if (keep && task.flagged) {
+      const ok = await confirmDialog({
+        title: 'Approve a flagged draft?',
+        body: 'Something the agent read speaks to an AI. Approve it only if you would have asked for this task yourself.',
+        okLabel: 'Approve anyway',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    approve.disabled = true;
+    discard.disabled = true;
+    try {
+      const edit = { id: task.id, title: task.title, details: task.details, assignee: task.assignee,
+        assignee_id: task.assignee_id, due_date: task.due_date };
+      const result = await api.reviewDrafts(task.workspace_id, keep ? [edit] : [], keep ? [] : [task.id]);
+      if (keep) {
+        card.replaceWith(draftCard(result.tasks[0]));
+        toast(task.assignee_id ? `Approved and sent to ${task.assignee}` : 'Approved: it is on the board', 'success');
+      } else {
+        card.replaceWith(el('article', { class: 'proposal dismissed' },
+          el('div', { class: 'proposal-head' }, el('span', { class: 'proposal-kind', text: 'Task draft' }),
+            el('span', { class: 'proposal-status', text: 'Discarded' })),
+          el('p', { class: 'proposal-title', text: task.title })));
+        toast('Draft discarded', 'success');
+      }
+      tasks.load();
+    } catch (err) {
+      toast(err.message, 'error');
+      approve.disabled = false;
+      discard.disabled = false;
+    }
+  };
+  approve.addEventListener('click', () => decide(true));
+  discard.addEventListener('click', () => decide(false));
+  card.appendChild(el('div', { class: 'proposal-actions' }, openTasks, discard, approve));
   return card;
 }
 
@@ -1339,7 +1565,7 @@ function renderDocCards(docs) {
   const shown = docs.slice(0, 4);
   $('welcome-docs').style.setProperty('--cols', String(shown.length === 4 ? 2 : shown.length));
   $('welcome-docs').replaceChildren(...shown.map((d) => {
-    const parts = [KIND_NAME[d.kind] || 'Document'];
+    const parts = [kindName(d)];
     if (d.page_count) parts.push(plural(d.page_count, 'page'));
     if (isReady(d)) parts.push(plural(d.chunk_count, 'passage'));
     if (d.ocr_pages) parts.push('OCR');
@@ -1430,7 +1656,7 @@ async function sendQuery(raw) {
     sendQuery(query);
   };
   const assistant = assistantMode();
-  reply.thinking(assistant ? 'Looking things up…' : 'Searching your documents…');
+  reply.thinking(assistant ? 'The agent is working…' : 'Searching your documents…');
   scrollToBottom();
 
   try {
@@ -1448,6 +1674,7 @@ async function sendQuery(raw) {
 
     const prefs = answerPrefs();
     const body = { query, style: prefs.style, language: prefs.language };
+    if (assistant && state.focusTask) body.task_id = state.focusTask.id;
     if (included.length !== state.documents.length) body.document_ids = included;
 
     let finished = false;
@@ -1459,6 +1686,9 @@ async function sendQuery(raw) {
           reply.addStep(data);
         } else if (event === 'proposals') {
           reply.setProposals(data.proposals);
+        } else if (event === 'drafts') {
+          reply.setDrafts(data.drafts);
+          tasks.load();
         } else if (event === 'sources') {
           reply.setSources(data.sources);
           reply.thinking(data.sources.length ? 'Writing the answer…' : 'No matching passages found…');
@@ -1469,7 +1699,7 @@ async function sendQuery(raw) {
         } else if (event === 'done') {
           finished = true;
           saved = true;
-          reply.finish(data.cited, data.message_id);
+          reply.finish(data.cited, data.message_id, query);
           const conv = state.conversations.find((c) => c.id === conversationId);
           if (conv) {
             conv.title = data.title;
@@ -1582,8 +1812,12 @@ const tasks = createTasks({
   announce,
   confirmDialog,
   plural,
+  timeAgo,
   getWorkspaceId: () => state.workspaceId,
   getDocuments: () => state.documents,
+  getRole: () => workspaceRole(),
+  getMe: () => state.me,
+  askAbout: (task) => askAboutTask(task),
   openSource: openTaskSource,
   onChange: (counts) => {
     renderTasksNav(counts);
@@ -1631,6 +1865,7 @@ const library = createLibrary({
   draftTasks: (id) => tasks.openDraftDialog(id),
   removeDocument,
   retryDocument,
+  addVersion: (doc) => chooseVersion(doc),
   regenerateSummary: async (doc) => {
     try {
       await api.regenerateSummary(doc.id);
@@ -1681,7 +1916,7 @@ const settings = createSettings({
     state.models = models;
     renderModels();
   },
-  switchModel,
+  switchModel: setDefaultModel,
   getTheme: themeChoice,
   setTheme,
   getMotion: () => motionOn(),
@@ -1698,6 +1933,32 @@ const settings = createSettings({
   workspaceAction,
   isAdmin,
 });
+
+const inbox = createInbox({
+  el,
+  toast,
+  timeAgo,
+  openTask: (workspaceId, taskId) => openTaskFromInbox(workspaceId, taskId),
+  getWorkspace: () => state.workspaces.find((w) => w.id === state.workspaceId) || null,
+  onUnread: (count) => {
+    $('inbox-badge').hidden = !count;
+    $('inbox-badge').textContent = count ? String(count) : '';
+    $('inbox-nav').setAttribute('aria-label', count ? `Inbox, ${count} unread` : 'Inbox');
+  },
+});
+
+/** A task from the inbox: in its own workspace, which may not be the one open now. */
+async function openTaskFromInbox(workspaceId, taskId) {
+  if (workspaceId !== state.workspaceId) {
+    if (!state.workspaces.some((w) => w.id === workspaceId)) {
+      toast('You can no longer open that workspace.', 'error');
+      return;
+    }
+    await selectWorkspace(workspaceId);
+  }
+  openPage('tasks');
+  await tasks.openTaskById(taskId);
+}
 
 const admin = createAdmin({
   el,
@@ -1765,6 +2026,7 @@ const VIEWS = {
   documents: { section: 'documents-view', nav: 'documents-nav', title: 'documents-title' },
   settings: { section: 'settings-view', nav: 'settings-btn', title: 'settings-title' },
   admin: { section: 'admin-view', nav: 'admin-nav', title: 'admin-title' },
+  inbox: { section: 'inbox-view', nav: 'inbox-nav', title: 'inbox-title' },
 };
 
 function currentView() {
@@ -1789,6 +2051,7 @@ function showView(view) {
   }
   if (target === 'settings' && before !== 'settings') settings.open();
   if (target === 'admin' && before !== 'admin') admin.open();
+  if (target === 'inbox' && before !== 'inbox') inbox.load();
   // A hidden conversation keeps no scroll position: put it back at the latest message.
   if (target === 'chat' && $('messages').children.length) scrollToBottom(false);
 }
@@ -1880,6 +2143,12 @@ function bindEvents() {
   $('tasks-nav').addEventListener('click', () => openPage('tasks'));
   $('documents-nav').addEventListener('click', () => openPage('documents'));
   $('admin-nav').addEventListener('click', () => openPage('admin'));
+  $('inbox-nav').addEventListener('click', () => openPage('inbox'));
+  $('focus-chip-clear').addEventListener('click', () => {
+    setFocusTask(null);
+    setAssistantMode(assistantMode()); // the usual wording back
+    $('query-input').focus();
+  });
   $('lib-show-table').addEventListener('click', () => showLibraryAs('table'));
   $('lib-show-graph').addEventListener('click', () => showLibraryAs('graph'));
   $('settings-btn').addEventListener('click', () => openPage('settings'));
@@ -1998,7 +2267,7 @@ function setupTheme() {
   syncThemeButton();
 }
 
-/* ---------- Assistant mode ---------- */
+/* ---------- Agent mode ---------- */
 
 function assistantMode() {
   return $('mode-chip').getAttribute('aria-pressed') === 'true';
@@ -2007,9 +2276,36 @@ function assistantMode() {
 function setAssistantMode(on) {
   $('mode-chip').setAttribute('aria-pressed', String(on));
   $('query-input').placeholder = on
-    ? 'Ask, or have Sentinel check tasks and propose changes'
+    ? 'Ask the agent: compare documents, draft tasks, write a note, recall a conversation'
     : 'Ask a question about your documents';
   store.set('assistant', on ? 'on' : null);
+  renderFocus();
+}
+
+/** The task questions are about, after "Ask the agent about this task" (agent mode only). */
+function renderFocus() {
+  const task = state.focusTask;
+  const shown = Boolean(task) && assistantMode();
+  $('focus-chip').hidden = !shown;
+  $('focus-chip-label').textContent = shown ? `About: ${task.title}` : '';
+  $('focus-chip').title = shown ? `Questions are about the task “${task.title}”` : '';
+}
+
+function setFocusTask(task) {
+  state.focusTask = task;
+  renderFocus();
+}
+
+/** From a task: a new conversation in agent mode, about that task. */
+function askAboutTask(task) {
+  showView('chat');
+  showNewChat({ focus: false });
+  setAssistantMode(true);
+  setFocusTask(task);
+  const input = $('query-input');
+  input.placeholder = 'Ask about this task: what it needs, where the document says so, the steps';
+  input.focus();
+  closeSidebar();
 }
 
 /* ---------- Answer preferences (this browser) ---------- */
@@ -2042,6 +2338,8 @@ function isAdmin() {
 function applyRole() {
   const me = state.me;
   $('admin-nav').hidden = !(state.teamMode && isAdmin());
+  // One person on their own has nobody to hear from.
+  $('inbox-nav').hidden = !state.teamMode;
   $('user-menu-wrap').hidden = !state.teamMode;
   $('foot-local').hidden = state.teamMode;
   if (state.teamMode && me) {
@@ -2193,6 +2491,10 @@ async function init() {
   }
   await loadModels();
   setInterval(loadModels, 30000);
+  if (state.teamMode) {
+    inbox.refreshCount();
+    setInterval(() => inbox.refreshCount(), 60000);
+  }
   try {
     await loadWorkspaces();
   } catch (err) {

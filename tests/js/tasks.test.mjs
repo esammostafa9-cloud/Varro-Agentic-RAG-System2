@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { byDue, dueStatus, keeps, reviewPayload, sourceLabel } from '../../static/js/tasks.js';
+import { AGENT_NAME, byDue, dueStatus, eventText, keeps, reviewPayload, runnable, sourceLabel } from '../../static/js/tasks.js';
 
 const task = (title, due_date, created_at = '2026-01-01T00:00:00') => ({ title, due_date, created_at });
 
@@ -65,4 +65,33 @@ test('a kept draft without a title stops the review', () => {
 test('untouched drafts are sent as the model wrote them', () => {
   const { approve } = reviewPayload([draft('a', { due_date: null, details: '' })], new Map());
   assert.deepEqual(approve, [{ id: 'a', title: 'Task a', details: '', assignee: 'Ops', due_date: null }]);
+});
+
+test('a draft linked to a person keeps them, unless the reviewer types someone else', () => {
+  const linked = { id: 'a', title: 'Order helmets', details: '', assignee: 'Max Member', assignee_id: 'u1', due_date: null };
+  assert.equal(reviewPayload([linked], new Map()).approve[0].assignee_id, 'u1');
+  const retyped = reviewPayload([linked], new Map([['a', { assignee: 'Someone Else' }]])).approve[0];
+  assert.equal(retyped.assignee, 'Someone Else');
+  assert.equal('assignee_id' in retyped, false);
+});
+
+test('a task history reads as plain sentences', () => {
+  const e = (kind, detail = {}) => ({ kind, detail, user_name: 'Max Member' });
+  assert.equal(eventText(e('created', { origin: 'agent' })), 'Max Member created it with the agent');
+  assert.equal(eventText(e('assigned', { assignee: 'Ada Admin' })), 'Max Member assigned it to Ada Admin');
+  assert.equal(eventText(e('assigned', { assignee: '' })), 'Max Member unassigned it');
+  assert.equal(eventText(e('status', { status: 'blocked', from: 'todo' })), 'Max Member moved it to Waiting');
+  assert.equal(eventText(e('edited', { fields: ['title', 'due_date'] })), 'Max Member changed the title, the due date');
+  assert.equal(eventText(e('steps', { count: 1 })), 'Max Member added a step');
+  assert.equal(eventText({ kind: 'approved', detail: {}, user_name: null }), 'Someone approved it');
+});
+
+test('only an open task given to the agent, kept by you, can be run', () => {
+  const t = (extra) => ({ agent_assigned: true, can: 'all', status: 'todo', ...extra });
+  assert.equal(runnable(t()), true);
+  assert.equal(runnable(t({ agent_assigned: false })), false);
+  assert.equal(runnable(t({ can: 'progress' })), false);
+  assert.equal(runnable(t({ status: 'done' })), false);
+  assert.equal(runnable(t({ status: 'draft' })), false);
+  assert.equal(AGENT_NAME, 'Sentinel agent');
 });

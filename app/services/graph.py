@@ -1,22 +1,30 @@
-"""The workspace as a graph: documents, the person's conversations and the tasks, and what links
-them. Everything is read from stored data, with no model call:
+"""The workspace as a graph: documents and notes, the person's conversations, the tasks and the
+people they are with, and what links them. Everything is read from stored data, with no model call:
 
-- a conversation links to each document its answers cited (weighted by how often);
-- a task links to the document it was drafted or proposed from;
+- a conversation links to each document its answers cited (weighted by how often), and to the
+  person's other conversations about the same thing (their first questions share most words);
+- a task links to the document it was drafted or proposed from, to the conversation the agent
+  drafted it in, and to whoever it is assigned to (a person, or the Sentinel agent);
+- a note links to the documents it cites (their names are written in it);
 - two documents are "related" when their average passage embeddings are close, compared with
   how close the workspace's documents are to each other (a fixed cut-off would link everything
   in a workspace about one subject, and nothing in a varied one).
 
-Conversations are private, so only the person's own appear.
+Conversations are private, so only the person's own appear. The agent follows the same links
+(neighbours) to find what else bears on a document.
 """
 
 from functools import lru_cache
 
 from app import db
-from app.rag import vectorstore
+from app.rag import prompts, vectorstore
 from app.services import documents, workspaces
 
 MAX_DOCUMENTS = 150
+MAX_NOTES = 30  # notes whose sources are looked up
+NOTE_CHUNKS = 20  # of each note's passages
+SIMILAR = 0.4  # share of their words two conversations' first questions have in common
+AGENT_LABEL = "Sentinel agent"
 MAX_CONVERSATIONS = 75
 MAX_TASKS = 100
 RELATED_PER_DOCUMENT = 2
@@ -73,7 +81,7 @@ def build(workspace_id: str, user_id: str) -> dict:
     nodes = [
         {
             "id": f"d:{d['id']}",
-            "kind": "document",
+            "kind": "note" if d.get("origin") == "note" else "document",
             "ref": d["id"],
             "label": d["filename"],
             "doc_kind": d["kind"],
@@ -81,6 +89,7 @@ def build(workspace_id: str, user_id: str) -> dict:
         for d in docs
     ]
     edges: list[dict] = []
+    edges += _note_sources(docs)
 
     with db.connect() as conn:
         conversations = conn.execute(
@@ -103,17 +112,23 @@ def build(workspace_id: str, user_id: str) -> dict:
                         key = (row["conversation_id"], source["document_id"])
                         cited[key] = cited.get(key, 0) + 1
         tasks = conn.execute(
-            "SELECT id, title, status, document_id FROM tasks WHERE workspace_id = ? AND status != 'draft' "
-            "ORDER BY updated_at DESC LIMIT ?",
+            "SELECT t.id, t.title, t.status, t.document_id, t.conversation_id, t.assignee_id, "
+            "t.agent_assigned, u.name AS person FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id "
+            "WHERE t.workspace_id = ? AND t.status != 'draft' ORDER BY t.updated_at DESC LIMIT ?",
             (workspace_id, MAX_TASKS),
         ).fetchall()
 
-    linked_convs = {conv for conv, _ in cited}
-    for c in conversations:
-        if c["id"] in linked_convs:  # a conversation that cited nothing has nothing to link
-            nodes.append({"id": f"c:{c['id']}", "kind": "conversation", "ref": c["id"], "label": c["title"]})
+    # Only this person's own conversations, linked to what they cited and the tasks drafted in them.
+    own = {c["id"] for c in conversations}
+    drafted_in = {t["conversation_id"] for t in tasks if t["conversation_id"] in own}
+    linked_convs = {conv for conv, _ in cited} | drafted_in
+    shown = [c for c in conversations if c["id"] in linked_convs]  # one that links nothing is left out
+    for c in shown:
+        nodes.append({"id": f"c:{c['id']}", "kind": "conversation", "ref": c["id"], "label": c["title"]})
     for (conv, doc), count in sorted(cited.items()):
         edges.append({"source": f"c:{conv}", "target": f"d:{doc}", "kind": "cited", "weight": count})
+    edges += _similar_conversations(shown)
+    people: dict[str, str] = {}
     for t in tasks:
         nodes.append(
             {"id": f"t:{t['id']}", "kind": "task", "ref": t["id"], "label": t["title"], "status": t["status"]}
@@ -122,9 +137,102 @@ def build(workspace_id: str, user_id: str) -> dict:
             edges.append(
                 {"source": f"t:{t['id']}", "target": f"d:{t['document_id']}", "kind": "task", "weight": 1}
             )
+        if t["conversation_id"] in drafted_in:
+            edges.append(
+                {
+                    "source": f"t:{t['id']}",
+                    "target": f"c:{t['conversation_id']}",
+                    "kind": "drafted",
+                    "weight": 1,
+                }
+            )
+        owner = "agent" if t["agent_assigned"] else t["assignee_id"]
+        if owner:
+            people[owner] = AGENT_LABEL if owner == "agent" else (t["person"] or "Someone")
+            edges.append({"source": f"t:{t['id']}", "target": f"p:{owner}", "kind": "assigned", "weight": 1})
+    for person_id, name in people.items():
+        nodes.append({"id": f"p:{person_id}", "kind": "person", "ref": person_id, "label": name})
     for a, b, similarity in _related(workspace_id, docs):
         edges.append({"source": f"d:{a}", "target": f"d:{b}", "kind": "related", "weight": similarity})
     return {"nodes": nodes, "edges": edges}
+
+
+def _similar_conversations(conversations: list) -> list[dict]:
+    """Conversations about the same thing: their titles (the first question) share most words.
+    Each keeps its two closest."""
+    words = {c["id"]: prompts.title_words(c["title"]) for c in conversations}
+    pairs: list[tuple[float, str, str]] = []
+    ids = list(words)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1 :]:
+            shared = words[a] & words[b]
+            if len(shared) >= 2:
+                score = len(shared) / len(words[a] | words[b])
+                if score >= SIMILAR:
+                    pairs.append((score, a, b))
+    pairs.sort(reverse=True)
+    kept: dict[str, int] = {}
+    edges = []
+    for score, a, b in pairs:
+        if kept.get(a, 0) < 2 and kept.get(b, 0) < 2:
+            kept[a] = kept.get(a, 0) + 1
+            kept[b] = kept.get(b, 0) + 1
+            edges.append(
+                {"source": f"c:{a}", "target": f"c:{b}", "kind": "similar", "weight": round(score, 2)}
+            )
+    return edges
+
+
+def _note_sources(docs: list[dict]) -> list[dict]:
+    """A note to the documents it cites: their names are written in it, "(report.pdf, p. 3)"."""
+    names = {d["filename"]: d["id"] for d in docs if d.get("origin") != "note"}
+    edges = []
+    for note in [d for d in docs if d.get("origin") == "note"][:MAX_NOTES]:
+        text = " ".join(c.page_content for c in vectorstore.document_chunks(note["id"], limit=NOTE_CHUNKS))
+        for name, doc_id in names.items():
+            if f"({name}" in text or f"; {name}" in text:
+                edges.append(
+                    {"source": f"d:{note['id']}", "target": f"d:{doc_id}", "kind": "source", "weight": 1}
+                )
+    return edges
+
+
+def neighbours(
+    workspace_id: str,
+    user_id: str,
+    document_id: str,
+    *,
+    conversations: bool = True,
+    graph: dict | None = None,
+) -> dict:
+    """What is linked to one document, for the agent: related documents and notes, the tasks
+    drawn from it and who they are with, and (unless left out) the person's own conversations
+    that cited it."""
+    graph = graph or build(workspace_id, user_id)
+    by_id = {n["id"]: n for n in graph["nodes"]}
+    me = f"d:{document_id}"
+    out: dict[str, list] = {"documents": [], "tasks": [], "conversations": []}
+    for e in graph["edges"]:
+        if me not in (e["source"], e["target"]):
+            continue
+        other = by_id.get(e["target"] if e["source"] == me else e["source"])
+        if other is None:
+            continue
+        if other["kind"] in ("document", "note"):
+            out["documents"].append({**other, "link": e["kind"]})
+        elif other["kind"] == "task":
+            owner = next(
+                (
+                    by_id[x["target"]]["label"]
+                    for x in graph["edges"]
+                    if x["source"] == other["id"] and x["kind"] == "assigned"
+                ),
+                None,
+            )
+            out["tasks"].append({**other, "owner": owner})
+        elif other["kind"] == "conversation" and conversations:
+            out["conversations"].append(other)
+    return out
 
 
 def reset() -> None:

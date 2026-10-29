@@ -1,8 +1,12 @@
-"""Server-wide settings that can be changed while the app runs, from the settings page.
+"""Settings that can be changed while the app runs.
 
-They start from the environment (.env). Changes are stored in the app database and applied to
-the live `settings` object, so the rest of the code keeps reading `settings` as before. Values
-are validated with the same limits as the environment variables.
+Server-wide ones (the search settings) start from the environment (.env). Changes are stored in
+the app database and applied to the live `settings` object, so the rest of the code keeps
+reading `settings` as before. Values are validated with the same limits as the environment
+variables.
+
+Each person may also choose which of the set-up model providers answers them (provider_for);
+setting providers up (keys, addresses) stays with admins.
 """
 
 import json
@@ -14,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app import db
 from app.config import RetrievalMode, settings
+from app.rag import llm
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +39,7 @@ class RuntimeSettings(BaseModel):
     history_turns: Annotated[int, Field(ge=0, le=20)] | None = None
     llm_temperature: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
     auto_summaries: bool | None = None
+    people_choose_models: bool | None = None
 
 
 FIELDS = tuple(RuntimeSettings.model_fields)
@@ -106,3 +112,15 @@ def restore_defaults_in_memory() -> None:
 
 def defaults() -> dict:
     return dict(_DEFAULTS)
+
+
+def provider_for(user: dict | None) -> str:
+    """The provider that answers this person: their own choice while it can answer, else the
+    default an admin chose."""
+    if user and user.get("id") and settings.people_choose_models:
+        from app.services import accounts  # local import: accounts is loaded after this module
+
+        chosen = accounts.preferences(user["id"]).get("provider")
+        if chosen in llm.PROVIDERS and llm.provider_status(chosen)[0]:
+            return chosen
+    return llm.active_provider()

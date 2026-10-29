@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     history_turns: int = Field(default=5, ge=0, le=20)
     # Write a summary and three suggested questions for each new document (one model call each).
     auto_summaries: bool = True
+    # Each person may choose which set-up model answers them. Off: everyone uses the default (an
+    # admin who keeps answers on a local model for confidentiality turns this off).
+    people_choose_models: bool = True
 
     # Storage. DATA_DIR lets you keep data outside a synced folder such as OneDrive.
     data_dir: Path = BASE_DIR / "data"

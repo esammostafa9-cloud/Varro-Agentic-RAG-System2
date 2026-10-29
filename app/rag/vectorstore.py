@@ -62,8 +62,10 @@ def add_chunks(
     kind: str,
     chunks: Sequence,
     vectors: Sequence[Sequence[float]] | None = None,
+    marked: bool = False,
 ) -> None:
-    """Store chunks (ingestion.Chunk objects), embedding them unless `vectors` are given."""
+    """Store chunks (ingestion.Chunk objects), embedding them unless `vectors` are given.
+    `marked` passages are flagged wherever they are shown (a note saved from a flagged turn)."""
     if not chunks:
         return
     if vectors is None:
@@ -82,6 +84,7 @@ def add_chunks(
                 "page": c.page if c.page else NO_PAGE,
                 "chunk_index": c.index,
                 "start": c.start,
+                "marked": 1 if marked else 0,
             }
             for c in chunks
         ],

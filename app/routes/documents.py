@@ -6,10 +6,10 @@ from fastapi import APIRouter, File, Path, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
 from app.config import settings
-from app.errors import PayloadTooLargeError
+from app.errors import ForbiddenError, PayloadTooLargeError
 from app.limiter import limiter
 from app.models.schemas import ChunkOut, DocumentList, DocumentOut, DocumentUsageList, GraphOut, UrlIn
-from app.routes.deps import CurrentUser, DocumentIdPath, WorkspaceId
+from app.routes.deps import CurrentUser, DocumentIdPath, WorkspaceId, WritableDocumentId, WritableWorkspaceId
 from app.services import audit, documents, graph, summaries
 
 router = APIRouter()
@@ -35,8 +35,13 @@ def _record(action: str, user: dict, doc: dict) -> None:
 
 
 @router.get("/workspaces/{workspace_id}/documents", response_model=DocumentList)
-def list_documents(workspace_id: WorkspaceId) -> DocumentList:
-    return DocumentList(documents=documents.list_documents(workspace_id))
+def list_documents(workspace_id: WorkspaceId, user: CurrentUser) -> DocumentList:
+    """Each says whether the person asking may remove it (managers, or whoever added it)."""
+    return DocumentList(
+        documents=[
+            {**d, "can_remove": documents.may_remove(user, d)} for d in documents.list_documents(workspace_id)
+        ]
+    )
 
 
 @router.get("/workspaces/{workspace_id}/document-usage", response_model=DocumentUsageList)
@@ -45,7 +50,8 @@ def document_usage(workspace_id: WorkspaceId) -> DocumentUsageList:
 
 
 @router.get("/workspaces/{workspace_id}/graph", response_model=GraphOut)
-def workspace_graph(workspace_id: WorkspaceId, user: CurrentUser) -> GraphOut:
+@limiter.limit("30/minute")
+def workspace_graph(request: Request, workspace_id: WorkspaceId, user: CurrentUser) -> GraphOut:
     """Documents, your conversations and the tasks, and how they link (no model call)."""
     return GraphOut(**graph.build(workspace_id, user["id"]))
 
@@ -58,14 +64,14 @@ def workspace_graph(workspace_id: WorkspaceId, user: CurrentUser) -> GraphOut:
 @limiter.limit("60/minute")
 def upload_document(
     request: Request,
-    workspace_id: WorkspaceId,
+    workspace_id: WritableWorkspaceId,
     user: CurrentUser,
     file: UploadFile = File(...),
 ) -> DocumentOut:
     """Checked at once (type, size, already here), then read in the background: poll the
     document list for its status."""
     data = _read_limited(file)
-    doc = documents.add_upload(workspace_id, file.filename or "document", data)
+    doc = documents.add_upload(workspace_id, file.filename or "document", data, created_by=user["id"])
     _record("document.added", user, doc)
     return DocumentOut(**doc)
 
@@ -78,18 +84,42 @@ def upload_document(
 @limiter.limit("30/minute")
 def add_url(
     request: Request,
-    workspace_id: WorkspaceId,
+    workspace_id: WritableWorkspaceId,
     body: UrlIn,
     user: CurrentUser,
 ) -> DocumentOut:
-    doc = documents.add_url(workspace_id, body.url)
+    doc = documents.add_url(workspace_id, body.url, created_by=user["id"])
     _record("document.added", user, doc)
+    return DocumentOut(**doc)
+
+
+@router.post(
+    "/documents/{document_id}/version", response_model=DocumentOut, status_code=status.HTTP_201_CREATED
+)
+@limiter.limit("10/minute")
+def add_version(
+    request: Request, document_id: WritableDocumentId, user: CurrentUser, file: UploadFile = File(...)
+) -> DocumentOut:
+    """A new version of a document (managers, or whoever added it). Once read, it replaces the
+    old one, and the tasks citing it are checked: changed passages are flagged on them."""
+    if not documents.may_remove(user, documents.get_document(document_id)):
+        raise ForbiddenError("Only a manager, or whoever added it, can replace this document.")
+    data = _read_limited(file)
+    old = documents.get_document(document_id)
+    doc = documents.add_version(document_id, file.filename or "document", data, user)
+    audit.record(
+        "document.versioned",
+        user_id=user["id"],
+        target_type="document",
+        target_id=doc["id"],
+        detail={"filename": doc["filename"], "name": old["filename"], "workspace": doc["workspace_id"]},
+    )
     return DocumentOut(**doc)
 
 
 @router.post("/documents/{document_id}/retry", response_model=DocumentOut)
 @limiter.limit("20/minute")
-def retry_document(request: Request, document_id: DocumentIdPath, user: CurrentUser) -> DocumentOut:
+def retry_document(request: Request, document_id: WritableDocumentId, user: CurrentUser) -> DocumentOut:
     """Read a document that failed again."""
     doc = documents.retry(document_id)
     _record("document.retried", user, doc)
@@ -97,8 +127,10 @@ def retry_document(request: Request, document_id: DocumentIdPath, user: CurrentU
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_document(document_id: DocumentIdPath, user: CurrentUser) -> Response:
+def delete_document(document_id: WritableDocumentId, user: CurrentUser) -> Response:
     doc = documents.get_document(document_id)
+    if not documents.may_remove(user, doc):
+        raise ForbiddenError("Only a manager, or whoever added it, can remove this document.")
     documents.delete_document(document_id)
     _record("document.removed", user, doc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -106,7 +138,7 @@ def delete_document(document_id: DocumentIdPath, user: CurrentUser) -> Response:
 
 @router.post("/documents/{document_id}/summary", response_model=DocumentOut)
 @limiter.limit("20/minute")
-def regenerate_summary(request: Request, document_id: DocumentIdPath) -> DocumentOut:
+def regenerate_summary(request: Request, document_id: WritableDocumentId) -> DocumentOut:
     documents.ensure_ready(document_id)
     return DocumentOut(**summaries.summarize_document(document_id))
 

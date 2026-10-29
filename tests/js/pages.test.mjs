@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { describeEntry, generatePassword } from '../../static/js/admin.js';
-import { degrees, layout, visible } from '../../static/js/graph.js';
+import { degrees, layout, relax, visible } from '../../static/js/graph.js';
+import { describeNotification, dueText } from '../../static/js/inbox.js';
 import {
   filterDocuments, formatBytes, isReading, isReady, librarySummary, readingText, safeHttpUrl, sortDocuments,
 } from '../../static/js/library.js';
@@ -143,7 +144,7 @@ test('the answer options match what the server accepts', () => {
   const fields = SEARCH_FIELDS.map(([f]) => f);
   assert.equal(new Set(fields).size, fields.length);
   assert.deepEqual([...fields].sort(), [
-    'auto_summaries', 'history_turns', 'llm_temperature', 'query_planning', 'rerank', 'research', 'retrieval_k', 'retrieval_mode',
+    'auto_summaries', 'history_turns', 'llm_temperature', 'people_choose_models', 'query_planning', 'rerank', 'research', 'retrieval_k', 'retrieval_mode',
   ]);
 });
 
@@ -219,4 +220,43 @@ test('degrees count each end of each link', () => {
   const deg = degrees(sampleGraph.edges);
   assert.equal(deg.get('d:a'), 3);
   assert.equal(deg.get('d:c'), undefined);
+});
+
+test('notifications say who did what to which task', () => {
+  const base = { actor_name: 'Ada Admin', task_title: 'Order helmets', task_status: 'blocked' };
+  assert.equal(describeNotification({ ...base, kind: 'assigned' }), 'Ada Admin gave you “Order helmets”');
+  assert.equal(describeNotification({ ...base, kind: 'status' }), 'Ada Admin moved “Order helmets” to Waiting');
+  assert.equal(describeNotification({ ...base, kind: 'comment' }), 'Ada Admin commented on “Order helmets”');
+  assert.equal(describeNotification({ kind: 'comment', actor_name: null, task_title: null }), 'Someone commented on a task that was removed');
+});
+
+test('your tasks say when they are due, and which are late', () => {
+  const today = '2026-03-10';
+  assert.deepEqual(dueText({ due_date: '2026-03-01', status: 'todo' }, today), { text: 'Overdue · 2026-03-01', late: true });
+  assert.deepEqual(dueText({ due_date: '2026-03-01', status: 'done' }, today), { text: 'Due 2026-03-01', late: false });
+  assert.deepEqual(dueText({ due_date: today, status: 'doing' }, today), { text: 'Due today', late: false });
+  assert.deepEqual(dueText({ due_date: null, status: 'todo' }, today), { text: '', late: false });
+});
+
+test('dragging a node pulls the nodes linked to it along; the pinned one stays put', () => {
+  const pos = new Map([['a', { x: 100, y: 100 }], ['b', { x: 700, y: 400 }], ['c', { x: 120, y: 450 }]]);
+  const edges = [{ source: 'a', target: 'b', kind: 'cited' }];
+  const before = Math.hypot(700 - 100, 400 - 100);
+  let moved = 0;
+  for (let i = 0; i < 60; i++) moved = relax(pos, edges, new Set(['a']));
+  assert.deepEqual(pos.get('a'), { x: 100, y: 100 });
+  assert.ok(Math.hypot(pos.get('b').x - 100, pos.get('b').y - 100) < before);
+  assert.ok(moved >= 0);
+});
+
+test('the graph filters keep documents and notes, and drop people when asked', () => {
+  const graph = {
+    nodes: [{ id: 'd:1', kind: 'document' }, { id: 'd:2', kind: 'note' }, { id: 'p:x', kind: 'person' }, { id: 't:1', kind: 'task' }],
+    edges: [{ source: 't:1', target: 'p:x', kind: 'assigned' }, { source: 'd:2', target: 'd:1', kind: 'source' }],
+  };
+  const all = visible(graph);
+  assert.equal(all.nodes.length, 4);
+  const noPeople = visible(graph, { people: false });
+  assert.deepEqual(noPeople.nodes.map((n) => n.id), ['d:1', 'd:2', 't:1']);
+  assert.deepEqual(noPeople.edges.map((e) => e.kind), ['source']);
 });

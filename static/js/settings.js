@@ -35,6 +35,7 @@ export const SEARCH_FIELDS = [
   ['history_turns', 'Earlier turns remembered', 'How many past questions a follow-up can refer to', 'number', { min: 0, max: 20 }],
   ['llm_temperature', 'Creativity', '0 keeps answers literal; higher varies the wording', 'range', { min: 0, max: 1, step: 0.1 }],
   ['auto_summaries', 'Summarize new documents', 'A summary and three questions per document (one call each)', 'switch'],
+  ['people_choose_models', 'People choose their own model', 'Off: everyone is answered by the default model above', 'switch'],
 ];
 
 /** An integer within [min, max], or null when the text is not one. */
@@ -283,7 +284,12 @@ export function createSettings({
     });
     box.replaceChildren(
       el('div', { class: 'set-provider-list', role: 'radiogroup', 'aria-labelledby': 'set-model-title' }, ...cards),
-      isAdmin() ? null : el('p', { class: 'set-note', text: 'Only an admin can change the model.' }),
+      el('p', {
+        class: 'set-note',
+        text: isAdmin()
+          ? 'This is the default for everyone. Each person can choose another set-up model for themselves from the model menu under the question box.'
+          : 'An admin sets the default. You can choose another set-up model for yourself from the model menu under the question box.',
+      }),
     );
     if (focused) $(focused)?.focus();
   }

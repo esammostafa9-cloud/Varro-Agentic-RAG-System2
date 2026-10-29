@@ -37,6 +37,7 @@ class Passage:
     page: int | None
     chunk_index: int
     text: str
+    marked: bool = False  # from a note saved after reading text that spoke to an AI
 
     def public(self) -> dict:
         snippet = " ".join(self.text.split())
@@ -51,7 +52,7 @@ class Passage:
             "chunk_index": self.chunk_index,
             "snippet": snippet,
             # Text aimed at an AI inside a document is how prompt injections arrive: say so.
-            "flagged": addresses_ai(self.text),
+            "flagged": self.marked or addresses_ai(self.text),
         }
 
 
@@ -83,6 +84,7 @@ def _to_passages(hits, first: int = 1) -> list[Passage]:
                 page=int(meta.get("page") or 0) or None,
                 chunk_index=int(meta.get("chunk_index", 0)),
                 text=doc.page_content,
+                marked=bool(meta.get("marked")),
             )
         )
     return passages
@@ -95,7 +97,9 @@ def prepare(
     *,
     style: str = "balanced",
     language: str = "auto",
+    provider: str | None = None,
 ) -> PreparedTurn:
+    """`provider` answers this turn (the person's own choice); None uses the default."""
     conversation = conversations.get_conversation(conversation_id)
     question = clean_query(query)
     workspace_id = conversation["workspace_id"]
@@ -105,7 +109,7 @@ def prepare(
     if document_ids and not documents.ids_in_workspace(workspace_id, document_ids):
         raise ValidationError("Some selected documents are not in this workspace")
 
-    model = llm.get_chat_model()
+    model = llm.get_chat_model(provider)
     history = conversations.recent_history(conversation_id, settings.history_turns)
 
     # Plan the search: make follow-ups standalone, and split multi-part questions so each part

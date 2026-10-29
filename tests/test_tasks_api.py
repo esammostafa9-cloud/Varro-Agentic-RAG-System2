@@ -102,7 +102,7 @@ class TestTaskCrud:
             {"title": "Ok", "due_date": "2026-02-30"},
             {"title": "Ok", "due_date": ""},
             {"title": "Ok", "status": "draft"},
-            {"title": "Ok", "status": "blocked"},
+            {"title": "Ok", "status": "paused"},
             {"title": "Ok", "workspace_id": "a" * 32},
         ],
     )
@@ -616,7 +616,7 @@ class TestGrounding:
         assert not _owner_in("Finance", "HR will hire 12 technicians.")
 
     def test_sentences_keep_headings_apart_and_wrapped_lines_together(self):
-        from app.services.tasks import _sentences
+        from app.services.tasks import sentences
 
         page = (
             "1. Depot and permits\n"
@@ -625,7 +625,7 @@ class TestGrounding:
             "2. People\n"
             "HR will hire 12 technicians."
         )
-        assert _sentences(page) == [
+        assert sentences(page) == [
             "1. Depot and permits",
             "Farid (Operations) must sign the lease for the Jelutong depot by 15 March 2026.",
             "Prices are RM 1.50 to unlock.",
@@ -640,3 +640,87 @@ class TestGrounding:
         assert _reply_text(reply) == '{"tasks": []}' and not _was_cut_off(reply)
         assert _was_cut_off(SimpleNamespace(content="", response_metadata={"finish_reason": "length"}))
         assert _was_cut_off(SimpleNamespace(content="", response_metadata={"done_reason": "length"}))
+
+
+# The tables as the previous version created them: tasks and proposals with their old CHECKs,
+# memberships without roles, documents and people without the newer columns.
+OLD_SCHEMA = """
+CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'member')), password_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, last_login_at TEXT,
+    must_change_password INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE workspace_members (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, added_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, user_id));
+CREATE TABLE documents (id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL, kind TEXT NOT NULL, source_url TEXT, storage_name TEXT NOT NULL,
+    page_count INTEGER, chunk_count INTEGER NOT NULL, size_bytes INTEGER NOT NULL,
+    content_hash TEXT, ocr_pages INTEGER NOT NULL DEFAULT 0, summary TEXT, questions TEXT,
+    summary_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ready', progress TEXT NOT NULL DEFAULT '', error TEXT);
+CREATE TABLE tasks (id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, chunk_index INTEGER, page INTEGER,
+    title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', assignee TEXT NOT NULL DEFAULT '',
+    due_date TEXT, status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('draft', 'todo', 'doing', 'done')),
+    excerpt TEXT NOT NULL DEFAULT '', flagged INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL);
+CREATE TABLE conversations (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL,
+    title_locked INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    user_id TEXT);
+CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL, content TEXT NOT NULL, sources TEXT, feedback TEXT, created_at TEXT NOT NULL);
+CREATE TABLE agent_proposals (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id INTEGER, user_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('create_task', 'update_task')),
+    task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, payload TEXT NOT NULL, document_id TEXT,
+    chunk_index INTEGER, page INTEGER, excerpt TEXT NOT NULL DEFAULT '', flagged INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending', result_task_id TEXT, created_at TEXT NOT NULL, decided_at TEXT);
+"""
+
+
+class TestUpgradingAnOlderDatabase:
+    def test_tasks_proposals_and_memberships_are_upgraded_without_losing_anything(self, app_env):
+        import sqlite3
+
+        from app import db
+
+        conn = sqlite3.connect(app_env.db_path)
+        conn.executescript(OLD_SCHEMA)
+        conn.executescript(
+            """INSERT INTO workspaces VALUES ('w1', 'Old', '2026-01-01');
+               INSERT INTO users (id, email, name, role, password_hash, created_at)
+                   VALUES ('u1', 'a@b.co', 'Ann', 'member', 'x', '2026-01-01');
+               INSERT INTO workspace_members VALUES ('w1', 'u1', '2026-01-01');
+               INSERT INTO documents (id, workspace_id, filename, kind, storage_name, chunk_count, size_bytes,
+                   created_at) VALUES ('d1', 'w1', 'plan.txt', 'txt', 'd1.txt', 1, 5, '2026-01-01');
+               INSERT INTO tasks (id, workspace_id, document_id, title, status, created_at, updated_at)
+                   VALUES ('t1', 'w1', 'd1', 'From the plan', 'todo', '2026-01-01', '2026-01-01'),
+                          ('t2', 'w1', NULL, 'By hand', 'done', '2026-01-02', '2026-01-02');
+               INSERT INTO conversations (id, workspace_id, title, created_at, updated_at)
+                   VALUES ('c1', 'w1', 'Old chat', '2026-01-03', '2026-01-03');
+               INSERT INTO agent_proposals
+                   (id, workspace_id, conversation_id, kind, task_id, payload, created_at)
+                   VALUES ('p1', 'w1', 'c1', 'update_task', 't1', '{}', '2026-01-03');"""
+        )
+        conn.close()
+        db.init_db()
+        db.init_db()  # running twice must be harmless
+        conn = sqlite3.connect(app_env.db_path)
+        conn.execute("PRAGMA foreign_keys = ON")
+        tasks = conn.execute("SELECT id, title, status, origin FROM tasks ORDER BY id").fetchall()
+        assert tasks == [("t1", "From the plan", "todo", "document"), ("t2", "By hand", "done", "manual")]
+        assert conn.execute("SELECT task_id FROM agent_proposals").fetchall() == [("t1",)]
+        assert conn.execute("SELECT role FROM workspace_members").fetchall() == [("member",)]
+        assert conn.execute("SELECT preferences FROM users").fetchall() == [("{}",)]
+        assert conn.execute("SELECT origin FROM documents").fetchall() == [("upload",)]
+        # The new statuses and kinds are accepted; the foreign keys still hold.
+        conn.execute("UPDATE tasks SET status = 'blocked' WHERE id = 't1'")
+        conn.execute("UPDATE agent_proposals SET kind = 'save_note'")
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        conn.execute("DELETE FROM tasks WHERE id = 't1'")  # cascades to its proposal, as before
+        assert conn.execute("SELECT COUNT(*) FROM agent_proposals").fetchone()[0] == 0
+        conn.close()
