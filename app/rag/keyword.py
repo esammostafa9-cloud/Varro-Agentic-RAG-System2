@@ -31,6 +31,15 @@ STOPWORDS = frozenset(
 )
 K1 = 1.5
 B = 0.75
+# A term with a digit in it that only a few documents contain names one thing: a code, a reference,
+# an id ("00042", "ab12", "2024" in a small library). Semantic search blurs these ("Site 00042" and
+# "Site 00142" read alike), so retrieval puts the passages that contain them first.
+CODE_MAX_DOCUMENTS = 3
+
+
+def is_code(term: str) -> bool:
+    """A term that could name one thing: has a digit, and is not a bare one- or two-digit number."""
+    return any(c.isdigit() for c in term) and (len(term) > 2 or not term.isdigit())
 
 
 def tokenize(text: str) -> list[str]:
@@ -54,6 +63,7 @@ class BM25Index:
     lengths: list[int]
     doc_freq: Counter
     avg_length: float
+    code_documents: dict[str, set[str]]  # each code-like term (is_code): the documents that have it
 
     @classmethod
     def build(cls, docs: Iterable[Document]) -> "BM25Index":
@@ -61,19 +71,34 @@ class BM25Index:
         term_freqs = [Counter(tokenize(d.page_content)) for d in docs]
         lengths = [sum(tf.values()) for tf in term_freqs]
         doc_freq: Counter = Counter()
-        for tf in term_freqs:
+        code_documents: dict[str, set[str]] = {}
+        for doc, tf in zip(docs, term_freqs, strict=True):
             doc_freq.update(tf.keys())
+            for term in tf:
+                if is_code(term):
+                    code_documents.setdefault(term, set()).add(doc.metadata.get("document_id", ""))
         avg = (sum(lengths) / len(lengths)) if lengths else 0.0
-        return cls(docs, term_freqs, lengths, doc_freq, avg)
+        return cls(docs, term_freqs, lengths, doc_freq, avg, code_documents)
 
-    def search(self, query: str, k: int, allowed: set[str] | None = None) -> list[tuple[Document, float]]:
+    def codes(self, query: str) -> frozenset[str]:
+        """The question's terms that name one thing here: code-like, and in few documents."""
+        return frozenset(
+            term
+            for term in tokenize(query)
+            if is_code(term) and 0 < len(self.code_documents.get(term, ())) <= CODE_MAX_DOCUMENTS
+        )
+
+    def search(
+        self, query: str, k: int, allowed: set[str] | None = None, excluded: frozenset[str] = frozenset()
+    ) -> list[tuple[Document, float]]:
         terms = set(tokenize(query))
         n = len(self.docs)
         if not terms or not n:
             return []
         scored = []
         for doc, tf, length in zip(self.docs, self.term_freqs, self.lengths, strict=True):
-            if allowed is not None and doc.metadata.get("document_id") not in allowed:
+            doc_id = doc.metadata.get("document_id")
+            if (allowed is not None and doc_id not in allowed) or doc_id in excluded:
                 continue
             score = 0.0
             for term in terms:
@@ -123,11 +148,18 @@ def _index(workspace_id: str) -> BM25Index:
     return index
 
 
+def codes(query: str, workspace_id: str) -> frozenset[str]:
+    """The question's codes, references and ids that only a few documents in the workspace contain."""
+    return _index(workspace_id).codes(query)
+
+
 def search(
     query: str,
     workspace_id: str,
     document_ids: Sequence[str] | None,
     k: int,
 ) -> list[tuple[Document, float]]:
+    if isinstance(document_ids, vectorstore.Excluding):
+        return _index(workspace_id).search(query, k, excluded=document_ids)
     allowed = set(document_ids) if document_ids else None
     return _index(workspace_id).search(query, k, allowed)

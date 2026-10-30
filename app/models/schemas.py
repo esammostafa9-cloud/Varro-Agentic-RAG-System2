@@ -169,6 +169,18 @@ class DocumentOut(BaseModel):
     error: str | None = None
 
 
+class DocumentProgressOut(BaseModel):
+    id: str
+    status: Literal["queued", "processing", "ready", "failed"]
+    progress: str = ""
+    error: str | None = None
+    summary_status: Literal["pending", "ready", "failed", "skipped"]
+
+
+class DocumentProgressList(BaseModel):
+    documents: list[DocumentProgressOut]
+
+
 class DocumentList(BaseModel):
     documents: list[DocumentOut]
 
@@ -318,31 +330,37 @@ class FeedbackOut(BaseModel):
 
 
 AnswerStyle = Literal["concise", "balanced", "detailed"]
-AnswerLanguage = Literal[
-    "auto",
-    "English",
-    "Arabic",
-    "Chinese",
-    "French",
-    "German",
-    "Hindi",
-    "Indonesian",
-    "Japanese",
-    "Malay",
-    "Portuguese",
-    "Spanish",
-    "Turkish",
-]
+# Answers are in English only for launch. Accepted from pages and clients that still send
+# it; both values mean English.
+AnswerLanguage = Literal["auto", "English"]
 
 
 class MessageIn(RequestModel):
+    """Which documents to search: `document_ids` (only these) or `exclude_document_ids` (all but
+    these, shorter when a few are left out of thousands); neither means all."""
+
     query: str = Field(..., max_length=4000)
-    document_ids: list[DocumentId] | None = Field(default=None, max_length=500)
-    # Chosen from fixed lists, never free text: both reach the model's instructions.
+    document_ids: list[DocumentId] | None = Field(default=None, max_length=10_000)
+    exclude_document_ids: list[DocumentId] | None = Field(default=None, max_length=10_000)
+    # Chosen from a fixed list, never free text: it reaches the model's instructions.
     style: AnswerStyle = "balanced"
-    language: AnswerLanguage = "auto"
+    language: AnswerLanguage = "auto"  # not used: answers are in English
     # Agent mode only: the task the question is about ("Ask about this task").
     task_id: Annotated[str, StringConstraints(pattern=ID_PATTERN)] | None = None
+
+    @model_validator(mode="after")
+    def _one_scope(self) -> "MessageIn":
+        if self.document_ids and self.exclude_document_ids:
+            raise ValueError("send document_ids or exclude_document_ids, not both")
+        return self
+
+    def scope(self):
+        """The documents to search, as the search functions take them."""
+        from app.rag.vectorstore import Excluding
+
+        if self.exclude_document_ids:
+            return Excluding(self.exclude_document_ids)
+        return self.document_ids
 
 
 # Tasks

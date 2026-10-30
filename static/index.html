@@ -87,7 +87,7 @@
             </span>
             <span class="dropzone-text">
               <span class="dropzone-headline">Add files</span>
-              <span class="dropzone-sub">PDF, Word, TXT, Markdown &middot; <span class="nowrap">up to <span id="max-mb">20</span> MB</span></span>
+              <span class="dropzone-sub">PDF, Word, TXT, Markdown in English &middot; <span class="nowrap">up to <span id="max-mb">20</span> MB</span></span>
             </span>
           </label>
           <input type="file" id="file-input" accept=".pdf,.docx,.txt,.md,.markdown" multiple hidden>
@@ -372,6 +372,10 @@
           <tbody id="lib-rows"></tbody>
         </table>
         <p class="lib-none" id="lib-none" role="status" hidden></p>
+        <div class="lib-more" id="lib-more" hidden>
+          <span id="lib-more-text"></span>
+          <button type="button" class="btn" id="lib-more-btn">Show more</button>
+        </div>
         <section class="graph-panel" id="lib-graph" aria-label="Workspace graph" hidden>
           <div class="graph-bar">
             <span class="graph-legend">
@@ -428,12 +432,6 @@
                 <option value="balanced">Balanced</option>
                 <option value="detailed">Detailed</option>
               </select>
-            </div>
-            <div class="set-row">
-              <label class="set-row-label" for="set-language">Language
-                <span class="set-row-note">Citations and sources stay as they are in the documents</span>
-              </label>
-              <select class="input set-select" id="set-language"></select>
             </div>
             <div class="set-row">
               <label class="set-row-label" for="set-uncited">Show sources an answer didn&rsquo;t cite

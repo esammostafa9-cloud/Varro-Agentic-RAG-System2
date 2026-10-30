@@ -1,6 +1,6 @@
 """Hard limits on one agent turn: model calls, tool calls, and how much it may gather and propose."""
 
-MAX_ROUNDS = 4  # model calls with tools
+MAX_ROUNDS = 8  # model calls with tools (some models make one tool call per round)
 MAX_CALLS = 4  # tool calls acted on in one round
 MAX_PASSAGES = 12  # passages gathered across the turn's searches
 MAX_PROPOSALS = 10  # drafts, proposals and notes together

@@ -19,7 +19,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from app.config import settings
 from app.errors import ValidationError
 from app.rag import llm, prompts, retrieval
-from app.security import addresses_ai, clean_query
+from app.security import addresses_ai, check_english_question, clean_query
 from app.services import conversations, documents
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,6 @@ class PreparedTurn:
     document_ids: list[str] | None = None
     queries: tuple[str, ...] = ()
     style: str = "balanced"
-    language: str = "auto"
 
 
 def _to_passages(hits, first: int = 1) -> list[Passage]:
@@ -96,12 +95,12 @@ def prepare(
     document_ids: list[str] | None,
     *,
     style: str = "balanced",
-    language: str = "auto",
     provider: str | None = None,
 ) -> PreparedTurn:
     """`provider` answers this turn (the person's own choice); None uses the default."""
     conversation = conversations.get_conversation(conversation_id)
     question = clean_query(query)
+    check_english_question(question)
     workspace_id = conversation["workspace_id"]
 
     if documents.count_documents(workspace_id) == 0:
@@ -136,7 +135,6 @@ def prepare(
         document_ids=document_ids or None,
         queries=tuple(queries),
         style=style,
-        language=language,
     )
 
 
@@ -177,7 +175,6 @@ def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]) -> It
         turn.history,
         turn.question,
         style=turn.style,
-        language=turn.language,
     )
     for chunk in turn.model.stream(messages):
         text = chunk.content if isinstance(chunk.content, str) else ""

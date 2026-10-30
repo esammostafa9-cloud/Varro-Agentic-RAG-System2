@@ -510,6 +510,7 @@ a:hover { text-decoration: underline; }
 /* Some documents ticked: a dash instead of a tick. */
 .scope-option[aria-checked="mixed"] .opt-box::after { content: ''; position: absolute; width: 7px; height: 2px; border-radius: 1px; background: var(--on-accent); }
 .scope-option.manage { color: var(--text-muted) !important; }
+.scope-note { padding: 6px 10px; font-size: 12px; color: var(--text-faint); text-wrap: pretty; }
 .model-picker { position: relative; margin-left: auto; min-width: 0; }
 .model-picker .chip { max-width: 260px; }
 .model-picker .menu { right: 0; }
@@ -660,6 +661,8 @@ a:hover { text-decoration: underline; }
 /* Below 820px some sortable columns are collapsed, so the order is chosen here instead. */
 .lib-sort-select { display: none; }
 .lib-none { padding: 24px 0; text-align: center; font-size: 13px; color: var(--text-muted); }
+.lib-more { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 16px 0; font-size: 13px; color: var(--text-muted); }
+.lib-more[hidden] { display: none; }
 
 .lib-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
 .lib-table th, .lib-table td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }

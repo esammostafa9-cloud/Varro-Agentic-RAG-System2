@@ -228,3 +228,135 @@ class TestRetrieveMany:
             retrieval, "retrieve", lambda q, ws, ids, k, **kw: [self._doc(f"{q}{i}") for i in range(k)]
         )
         assert len(retrieval.retrieve_many(["a", "b"], "ws", None, k=10)) == 10
+
+
+class TestScopeByExclusion:
+    """With thousands of documents, leaving a few out is sent as the few, not the thousands."""
+
+    def test_excluded_documents_are_not_searched(self, client, workspace_id, upload, fake_llm):
+        from app.rag import retrieval, vectorstore
+
+        keep = upload(workspace_id, "keep.txt", b"The zephyr model is quieter than the old one.").json()
+        drop = upload(workspace_id, "drop.txt", b"The zephyr model was recalled last year.").json()
+        for mode in ("dense", "keyword", "hybrid"):
+            hits = retrieval.retrieve(
+                "zephyr model", workspace_id, vectorstore.Excluding([drop["id"]]), 4, mode=mode
+            )
+            assert {h.metadata["document_id"] for h in hits} == {keep["id"]}, mode
+        everything = retrieval.retrieve(
+            "zephyr model", workspace_id, vectorstore.Excluding(), 4, mode="hybrid"
+        )
+        assert {h.metadata["document_id"] for h in everything} == {keep["id"], drop["id"]}
+
+    def test_the_chat_takes_a_list_to_leave_out(self, client, workspace_id, upload, fake_llm):
+        from tests.conftest import parse_sse
+
+        keep = upload(workspace_id, "keep.txt", b"The zephyr model is quieter than the old one.").json()
+        drop = upload(workspace_id, "drop.txt", b"The zephyr model was recalled last year.").json()
+        conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
+        fake_llm.answers = ["Quieter [1]."]
+        resp = client.post(
+            f"/api/conversations/{conv}/messages",
+            json={"query": "What about the zephyr model?", "exclude_document_ids": [drop["id"]]},
+        )
+        sources = parse_sse(resp.text)[0]["data"]["sources"]
+        assert {s["document_id"] for s in sources} == {keep["id"]}
+        both = {"query": "Hi", "document_ids": [keep["id"]], "exclude_document_ids": [drop["id"]]}
+        assert client.post(f"/api/conversations/{conv}/messages", json=both).status_code == 422
+
+
+class TestDevice:
+    """DEVICE picks where the local models run; a missing GPU never stops the app."""
+
+    def _choose(self, monkeypatch, setting, cuda):
+        import torch
+
+        from app.config import settings
+        from app.rag import embeddings
+
+        monkeypatch.setattr(settings, "device", setting)
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+        embeddings.device.cache_clear()
+        try:
+            return embeddings.device()
+        finally:
+            embeddings.device.cache_clear()
+
+    def test_auto_uses_a_gpu_when_there_is_one(self, monkeypatch):
+        assert self._choose(monkeypatch, "auto", cuda=True) == "cuda"
+        assert self._choose(monkeypatch, "auto", cuda=False) == "cpu"
+
+    def test_cpu_can_be_forced(self, monkeypatch):
+        assert self._choose(monkeypatch, "cpu", cuda=True) == "cpu"
+
+    def test_asking_for_cuda_without_one_falls_back(self, monkeypatch):
+        assert self._choose(monkeypatch, "cuda", cuda=False) == "cpu"
+
+
+class TestCodesFirst:
+    """Semantic search and the cross-encoder blur "Site 00042" and "Site 00142"; the passage that
+    contains the code asked about must still come first."""
+
+    def test_what_counts_as_a_code(self):
+        assert keyword.is_code("00042") and keyword.is_code("ab12") and keyword.is_code("2024")
+        assert keyword.is_code("q3") and keyword.is_code("6.8")
+        assert not keyword.is_code("10") and not keyword.is_code("7") and not keyword.is_code("permit")
+
+    def test_a_code_must_be_in_few_documents(self):
+        docs = [_doc(f"d{i}", 0, f"Report for 2024, site {i:05d}.") for i in range(5)]
+        index = keyword.BM25Index.build(docs)
+        # "2024" is in every document, so it names nothing in particular; "00003" names one site.
+        assert index.codes("What happened at site 00003 in 2024?") == {"00003"}
+        assert index.codes("What happened at site 99999?") == frozenset()
+        assert index.codes("What are the 10 risks?") == frozenset()
+
+    def _look_alikes(self, monkeypatch, codes=frozenset({"00042"})):
+        from app.rag import vectorstore
+
+        target = _doc("t", 0, "The permit reference for Site 00042 is REF-7Q.")
+        alikes = [
+            _doc(f"a{i}", 0, f"The permit reference for Site {i:05d} is REF-{i}.") for i in range(100, 112)
+        ]
+        # Semantic search misses the target; keyword search finds it first, then the look-alikes,
+        # which then appear in both rankings and would outscore it in plain fusion.
+        monkeypatch.setattr(vectorstore, "search", lambda q, ws, ids, n: [(d, 0.9) for d in alikes][:n])
+        monkeypatch.setattr(
+            keyword, "search", lambda q, ws, ids, n: [(d, 1.0) for d in [target, *alikes]][:n]
+        )
+        monkeypatch.setattr(keyword, "codes", lambda q, ws: codes)
+        return target
+
+    def test_plain_fusion_would_lose_the_passage(self):
+        target = _doc("t", 0, "x")
+        alikes = [_doc(f"a{i}", 0, "y") for i in range(12)]
+        fused = retrieval.reciprocal_rank_fusion([alikes, [target, *alikes]], 4)
+        assert target not in fused
+
+    def test_hybrid_puts_the_passage_with_the_code_first(self, monkeypatch):
+        target = self._look_alikes(monkeypatch)
+        hits = retrieval.retrieve(
+            "Permit reference for Site 00042?", "ws", None, 4, mode="hybrid", rerank=False
+        )
+        assert hits[0] is target and len(hits) == 4
+
+    def test_reranking_keeps_it_first(self, monkeypatch):
+        from app.rag import reranker
+
+        target = self._look_alikes(monkeypatch)
+        monkeypatch.setattr(reranker, "rerank", lambda q, docs, k: list(reversed(docs))[:k])
+        hits = retrieval.retrieve(
+            "Permit reference for Site 00042?", "ws", None, 4, mode="hybrid", rerank=True
+        )
+        assert hits[0] is target and len(hits) == 4
+
+    def test_without_a_code_the_order_is_unchanged(self, monkeypatch):
+        target = self._look_alikes(monkeypatch, codes=frozenset())
+        hits = retrieval.retrieve("Which permits are there?", "ws", None, 4, mode="hybrid", rerank=False)
+        assert target not in hits
+
+    def test_codes_first_keeps_each_group_in_order(self):
+        a, b, c, d = (
+            _doc(x, 0, text) for x, text in [("a", "x 00042"), ("b", "y"), ("c", "z 00042"), ("d", "w")]
+        )
+        assert retrieval.codes_first([b, a, d, c], frozenset({"00042"})) == [a, c, b, d]
+        assert retrieval.codes_first([b, a], frozenset()) == [b, a]

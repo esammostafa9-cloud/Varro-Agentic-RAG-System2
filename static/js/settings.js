@@ -2,7 +2,7 @@
  *
  * Models: set up a provider by pasting its key (tested with the provider before it is saved,
  * stored encrypted on the server and never sent back), choose the model, and switch providers.
- * Answers: length, language and faded sources, saved in this browser. Search: how answers are
+ * Answers: length and faded sources, saved in this browser (answers are always in English). Search: how answers are
  * found, for everyone on this server, saved as each control changes. Text from servers and
  * providers is only ever set with textContent or .value.
  */
@@ -10,13 +10,6 @@ import { api } from './api.js';
 
 const $ = (id) => document.getElementById(id);
 
-/* Keep in step with AnswerLanguage in app/models/schemas.py. */
-export const LANGUAGES = [
-  ['auto', 'Match the question'], ['English', 'English'], ['Arabic', 'Arabic'], ['Chinese', 'Chinese'],
-  ['French', 'French'], ['German', 'German'], ['Hindi', 'Hindi'], ['Indonesian', 'Indonesian'],
-  ['Japanese', 'Japanese'], ['Malay', 'Malay'], ['Portuguese', 'Portuguese'], ['Spanish', 'Spanish'],
-  ['Turkish', 'Turkish'],
-];
 export const STYLES = ['concise', 'balanced', 'detailed'];
 
 const MODE_NAME = {
@@ -298,11 +291,6 @@ export function createSettings({
 
   function renderPreferences() {
     const prefs = getPrefs();
-    const lang = $('set-language');
-    if (!lang.options.length) {
-      lang.append(...LANGUAGES.map(([value, label]) => el('option', { value, text: label })));
-    }
-    lang.value = prefs.language;
     $('set-style').value = prefs.style;
     $('set-uncited').checked = prefs.showUncited;
   }
@@ -450,7 +438,6 @@ export function createSettings({
     $('set-theme').addEventListener('change', (e) => setTheme(e.target.value));
     $('set-motion').addEventListener('change', (e) => setMotion(e.target.checked));
     $('set-style').addEventListener('change', (e) => setPref('style', e.target.value));
-    $('set-language').addEventListener('change', (e) => setPref('language', e.target.value));
     $('set-uncited').addEventListener('change', (e) => setPref('showUncited', e.target.checked));
     $('set-ws-rename').addEventListener('click', () => workspaceAction('rename-workspace'));
     $('set-ws-new').addEventListener('click', () => workspaceAction('new-workspace'));

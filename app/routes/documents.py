@@ -8,9 +8,17 @@ from fastapi.responses import FileResponse
 from app.config import settings
 from app.errors import ForbiddenError, PayloadTooLargeError
 from app.limiter import limiter
-from app.models.schemas import ChunkOut, DocumentList, DocumentOut, DocumentUsageList, GraphOut, UrlIn
+from app.models.schemas import (
+    ChunkOut,
+    DocumentList,
+    DocumentOut,
+    DocumentProgressList,
+    DocumentUsageList,
+    GraphOut,
+    UrlIn,
+)
 from app.routes.deps import CurrentUser, DocumentIdPath, WorkspaceId, WritableDocumentId, WritableWorkspaceId
-from app.services import audit, documents, graph, summaries
+from app.services import access, audit, documents, graph, summaries
 
 router = APIRouter()
 
@@ -37,11 +45,19 @@ def _record(action: str, user: dict, doc: dict) -> None:
 @router.get("/workspaces/{workspace_id}/documents", response_model=DocumentList)
 def list_documents(workspace_id: WorkspaceId, user: CurrentUser) -> DocumentList:
     """Each says whether the person asking may remove it (managers, or whoever added it)."""
+    manager = access.has_role(user, workspace_id, "manager")
     return DocumentList(
         documents=[
-            {**d, "can_remove": documents.may_remove(user, d)} for d in documents.list_documents(workspace_id)
+            {**d, "can_remove": documents.may_remove(user, d, manager=manager)}
+            for d in documents.list_documents(workspace_id)
         ]
     )
+
+
+@router.get("/workspaces/{workspace_id}/documents/progress", response_model=DocumentProgressList)
+def documents_progress(workspace_id: WorkspaceId) -> DocumentProgressList:
+    """Only the documents being read or summarised, for the page to poll."""
+    return DocumentProgressList(documents=documents.progress(workspace_id))
 
 
 @router.get("/workspaces/{workspace_id}/document-usage", response_model=DocumentUsageList)
@@ -61,7 +77,7 @@ def workspace_graph(request: Request, workspace_id: WorkspaceId, user: CurrentUs
     response_model=DocumentOut,
     status_code=status.HTTP_201_CREATED,
 )
-@limiter.limit("60/minute")
+@limiter.limit("300/minute")  # adding a folder of files; each is size-checked and queued
 def upload_document(
     request: Request,
     workspace_id: WritableWorkspaceId,

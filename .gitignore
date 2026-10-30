@@ -38,6 +38,11 @@ data/chroma_db/*
 !data/uploads/.gitkeep
 !data/chroma_db/.gitkeep
 
+# Backups hold everything in data/ (python -m app.backup)
+backups/
+sentinel-backup-*.zip
+sentinel-backup-*.zip.part
+
 # IDE
 .vscode/
 .idea/

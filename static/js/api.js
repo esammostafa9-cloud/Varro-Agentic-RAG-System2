@@ -108,6 +108,7 @@ export const api = {
 
   documents: (ws) => request(`/api/workspaces/${enc(ws)}/documents`),
   documentUsage: (ws) => request(`/api/workspaces/${enc(ws)}/document-usage`),
+  documentProgress: (ws) => request(`/api/workspaces/${enc(ws)}/documents/progress`),
   graph: (ws) => request(`/api/workspaces/${enc(ws)}/graph`),
   addUrl: (ws, url) => request(`/api/workspaces/${enc(ws)}/documents/url`, { method: 'POST', body: { url } }),
   deleteDocument: (id) => request(`/api/documents/${enc(id)}`, { method: 'DELETE' }),

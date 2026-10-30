@@ -456,12 +456,51 @@ class TestTheAgentsOwnTasks:
         assert prompts_run_text() in system
         assert "<task>" in fake_llm.calls_of("agent")[0]["messages"][-2].content
 
+    def test_a_run_saying_it_drafted_something_is_corrected(self, client, workspace_id, upload, fake_llm):
+        from app.rag import prompts
+
+        upload(workspace_id, "lease.txt", b"The depot lease runs five years from 1 April 2026.")
+        task = self._given(client, workspace_id)
+        fake_llm.agent = ["The lease runs five years [1]. Draft prepared and awaiting your approval."]
+        done = client.post(f"/api/tasks/{task['id']}/run").json()
+        assert done["result"]["body"].endswith(prompts.NOTHING_QUEUED)
+
+    def test_a_run_that_could_look_nothing_up_changes_nothing(
+        self, client, workspace_id, upload, fake_llm, monkeypatch
+    ):
+        import groq
+        import httpx
+
+        from app.rag import prompts
+
+        upload(workspace_id, "lease.txt", b"The depot lease runs five years from 1 April 2026.")
+        task = self._given(client, workspace_id)
+        rejection = groq.BadRequestError(
+            "tool_use_failed",
+            response=httpx.Response(400, request=httpx.Request("POST", "https://api.groq.com/x")),
+            body=None,
+        )
+        original = fake_llm._reply
+
+        def flaky(self, messages):
+            if "Do not call tools" not in str(messages[-1].content):
+                raise rejection
+            return original(messages)
+
+        monkeypatch.setattr(type(fake_llm), "_reply", flaky)
+        fake_llm.agent = [prompts.NOT_FOUND]
+        resp = client.post(f"/api/tasks/{task['id']}/run")
+        # Not "the documents don't have it", and the task stays as it was.
+        assert resp.status_code == 503 and "try again" in resp.json()["detail"]
+        board = client.get(f"/api/workspaces/{workspace_id}/tasks").json()["tasks"]
+        assert next(t for t in board if t["id"] == task["id"])["status"] == task["status"]
+
     def test_nothing_found_moves_it_to_waiting(self, client, workspace_id, upload, fake_llm):
         from app.rag import prompts
 
         upload(workspace_id, "other.txt", b"Unrelated notes.")
         task = self._given(client, workspace_id)
-        fake_llm.agent = [prompts.NOT_FOUND]
+        fake_llm.agent = [prompts.NOT_FOUND, prompts.NOT_FOUND]  # still nothing after searching again
         done = client.post(f"/api/tasks/{task['id']}/run").json()
         assert (
             done["task"]["status"] == "blocked"

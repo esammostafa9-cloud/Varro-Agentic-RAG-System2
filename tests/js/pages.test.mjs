@@ -10,7 +10,7 @@ import {
   filterDocuments, formatBytes, isReading, isReady, librarySummary, readingText, safeHttpUrl, sortDocuments,
 } from '../../static/js/library.js';
 import {
-  describeServer, LANGUAGES, parseBoundedInt, providerStatus, SEARCH_FIELDS, STYLES,
+  describeServer, parseBoundedInt, providerStatus, SEARCH_FIELDS, STYLES,
 } from '../../static/js/settings.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -138,8 +138,6 @@ test('a provider says what is wrong, or where its key came from, never the key',
 
 test('the answer options match what the server accepts', () => {
   assert.deepEqual(STYLES, ['concise', 'balanced', 'detailed']);
-  assert.equal(LANGUAGES[0][0], 'auto');
-  assert.equal(new Set(LANGUAGES.map(([v]) => v)).size, LANGUAGES.length);
   // Every search control names a setting the server can change, once.
   const fields = SEARCH_FIELDS.map(([f]) => f);
   assert.equal(new Set(fields).size, fields.length);

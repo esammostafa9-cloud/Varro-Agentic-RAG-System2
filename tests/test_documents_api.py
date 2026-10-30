@@ -572,17 +572,37 @@ class TestBackgroundReading:
             documents.retry(doc["id"])  # already queued again
         assert len(jobs) == 1
 
-    def test_a_workspace_has_room_for_only_so_many_unfinished_documents(
-        self, client, workspace_id, upload, monkeypatch
-    ):
+    def test_progress_lists_only_the_documents_being_read(self, client, workspace_id, upload, monkeypatch):
+        jobs = self._hold(monkeypatch)
+        queued = upload(workspace_id, "a.txt", b"Alpha.").json()
+        url = f"/api/workspaces/{workspace_id}/documents/progress"
+        listed = client.get(url).json()["documents"]
+        assert [d["id"] for d in listed] == [queued["id"]]
+        assert set(listed[0]) == {"id", "status", "progress", "error", "summary_status"}
+        fn, args = jobs.pop()
+        fn(*args)
+        assert client.get(url).json()["documents"] == []
+
+    def test_the_reading_queue_has_a_depth(self, client, workspace_id, upload, monkeypatch):
         from app.services import documents
 
         self._hold(monkeypatch)
-        monkeypatch.setattr(documents, "MAX_UNFINISHED", 2)
+        monkeypatch.setattr(documents, "MAX_QUEUED", 2)
         assert upload(workspace_id, "a.txt", b"Alpha.").status_code == 201
         assert upload(workspace_id, "b.txt", b"Beta.").status_code == 201
         refused = upload(workspace_id, "c.txt", b"Gamma.")
-        assert refused.status_code == 409 and "waiting to be read" in refused.json()["detail"]
+        # The page recognises this answer and tries again a moment later.
+        assert refused.status_code == 409 and refused.json()["detail"] == documents.QUEUE_FULL
+
+    def test_failed_files_are_capped_on_their_own(self, client, workspace_id, upload, monkeypatch):
+        from app.rag import ingestion
+        from app.services import documents
+
+        monkeypatch.setattr(documents, "MAX_FAILED", 1)
+        monkeypatch.setattr(ingestion, "parse", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+        assert upload(workspace_id, "a.txt", b"Alpha.").status_code == 201  # read, and failed
+        refused = upload(workspace_id, "b.txt", b"Beta.")
+        assert refused.status_code == 409 and "could not be read" in refused.json()["detail"]
 
     def test_adding_a_failed_document_again_points_to_retry(self, client, workspace_id, upload, monkeypatch):
         from app.rag import ingestion
@@ -630,3 +650,22 @@ class TestBackgroundReading:
         documents.resume_unfinished()
         assert not stray.exists()
         assert other.exists()  # only names the app gives its files are touched
+
+
+class TestEnglishOnlyDocuments:
+    def test_a_document_in_another_language_is_refused_with_a_reason(self, client, workspace_id, upload):
+        from app.security import NOT_ENGLISH
+        from tests.test_security import TestEnglishOnly
+
+        doc = upload(workspace_id, "plan.txt", TestEnglishOnly.FRENCH.encode()).json()
+        listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
+        stored = next(d for d in listed if d["id"] == doc["id"])
+        assert stored["status"] == "failed" and stored["error"] == NOT_ENGLISH
+
+    def test_english_with_a_passage_in_another_script_is_read(self, client, workspace_id, upload):
+        from tests.test_security import TestEnglishOnly
+
+        text = f"{TestEnglishOnly.ENGLISH}\n\n{TestEnglishOnly.ARABIC_NOTE}"
+        doc = upload(workspace_id, "plan.txt", text.encode()).json()
+        listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
+        assert next(d for d in listed if d["id"] == doc["id"])["status"] == "ready"

@@ -15,7 +15,7 @@ from app.errors import ConflictError, ForbiddenError, NotFoundError, Unavailable
 from app.rag import llm, prompts
 from app.security import addresses_ai, clean_text
 from app.services import access, chat, inbox, preferences, task_activity, tasks
-from app.services.agent.loop import think
+from app.services.agent.loop import TOOLS_REJECTED, ToolsRejected, think
 from app.services.agent.turn import AgentTurn
 
 logger = logging.getLogger(__name__)
@@ -72,6 +72,9 @@ def _run(task: dict, user: dict, provider: str) -> dict:
             next(thinking)  # the steps are not shown for a run
     except StopIteration as done:
         answer = prompts.normalize_citations(done.value or "")
+    except ToolsRejected:
+        # Not "the documents lack it": nothing was looked up. Leave the task as it is.
+        raise UnavailableError(TOOLS_REJECTED) from None
     except Exception as exc:
         logger.warning("The agent could not run task %s (%s)", task["id"], type(exc).__name__)
         raise UnavailableError(chat.friendly_error(exc)) from None
@@ -84,6 +87,8 @@ def _run(task: dict, user: dict, provider: str) -> dict:
     else:
         labels = {p.n: f"{p.filename}, p. {p.page}" if p.page else p.filename for p in turn.passages}
         result = clean_text(prompts.cite_inline(answer, labels), multiline=True)[:4000]
+        if prompts.claims_action(result):  # a run only reads: whatever it says it drafted, it did not
+            result = f"{result[: 4000 - len(prompts.NOTHING_QUEUED) - 2]}\n\n{prompts.NOTHING_QUEUED}"
     flagged = turn.tainted or addresses_ai(result)
     # The model took a while: the task, and what this person may do with it, may have changed.
     try:

@@ -65,6 +65,9 @@ class Settings(BaseSettings):
 
     # Embeddings
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # Where the embedding and reranking models run: "auto" uses an NVIDIA GPU when PyTorch was
+    # installed with CUDA and one is present, otherwise the CPU.
+    device: Literal["auto", "cuda", "cpu"] = "auto"
 
     # Server
     environment: str = "development"

@@ -4,6 +4,9 @@ Modes: "dense" (semantic search only), "keyword" (BM25 only) or "hybrid" (both, 
 Reciprocal Rank Fusion). Hybrid is the default: semantic search understands paraphrases,
 keyword search pins down exact terms, and RRF combines rankings without tuning score scales.
 With reranking on (the default), a cross-encoder then picks the final passages from a wider pool.
+
+Neither semantic search nor the cross-encoder tells "Site 00042" from "Site 00142", so in hybrid
+mode the passages containing every code the question names (keyword.codes) come first.
 """
 
 from collections.abc import Sequence
@@ -37,6 +40,16 @@ def reciprocal_rank_fusion(
     return [first[key] for key in ordered[:k]]
 
 
+def codes_first(docs: Sequence[Document], codes: frozenset[str]) -> list[Document]:
+    """The passages containing every one of the question's codes, then the rest, each in order."""
+    if not codes:
+        return list(docs)
+    named = [codes <= set(keyword.tokenize(doc.page_content)) for doc in docs]
+    return [d for d, n in zip(docs, named, strict=True) if n] + [
+        d for d, n in zip(docs, named, strict=True) if not n
+    ]
+
+
 def _search(
     query: str, workspace_id: str, document_ids: Sequence[str] | None, n: int, mode: str
 ) -> list[Document]:
@@ -47,7 +60,10 @@ def _search(
     candidates = max(n * 3, 12)
     dense = [doc for doc, _ in vectorstore.search(query, workspace_id, document_ids, candidates)]
     sparse = [doc for doc, _ in keyword.search(query, workspace_id, document_ids, candidates)]
-    return reciprocal_rank_fusion([dense, sparse], n)
+    # Fuse every candidate before cutting to n, so a passage only keyword search found (the one
+    # naming the code asked about) can still come first.
+    fused = reciprocal_rank_fusion([dense, sparse], len(dense) + len(sparse))
+    return codes_first(fused, keyword.codes(query, workspace_id))[:n]
 
 
 def retrieve(
@@ -62,7 +78,10 @@ def retrieve(
     if not (settings.rerank if rerank is None else rerank):
         return _search(query, workspace_id, document_ids, k, mode)
     pool = _search(query, workspace_id, document_ids, max(k * 3, RERANK_POOL), mode)
-    return reranker.rerank(query, pool, k)
+    ranked = reranker.rerank(query, pool, len(pool))
+    if mode == "hybrid":
+        ranked = codes_first(ranked, keyword.codes(query, workspace_id))
+    return ranked[:k]
 
 
 def retrieve_many(

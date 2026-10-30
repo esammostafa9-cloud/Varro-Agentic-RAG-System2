@@ -69,6 +69,8 @@ export function kindName(doc) {
   return doc.origin === 'note' ? 'Note' : KIND_NAME[doc.kind] || 'Document';
 }
 
+const PAGE = 100; // table rows drawn at a time: thousands of rows at once would be slow
+
 /** A document is read in the background: queued, processing, then ready or failed. */
 export function isReady(doc) {
   return (doc.status || 'ready') === 'ready';
@@ -131,6 +133,7 @@ export function createLibrary({
   showTasks,
 }) {
   const state = {
+    limit: PAGE, // rows shown; "Show more" adds a page
     query: '',
     sort: { key: 'added', dir: 'desc' },
     expanded: new Set(),
@@ -407,7 +410,7 @@ export function createLibrary({
     for (const id of state.expanded) if (!ids.has(id)) state.expanded.delete(id);
     const key = JSON.stringify([
       docs, [...state.usage], [...state.expanded], state.query, state.sort, state.usageFailed,
-      docs.map((d) => isIncluded(d.id)),
+      docs.map((d) => isIncluded(d.id)), state.limit,
     ]);
     if (key === state.drawn) return;
     state.drawn = key;
@@ -428,7 +431,14 @@ export function createLibrary({
     $('lib-none').hidden = !(docs.length && !shown.length);
     if (docs.length && !shown.length) $('lib-none').textContent = `No documents match “${state.query.trim()}”.`;
     renderHead();
-    rows.replaceChildren(...shown.flatMap(row));
+    // Thousands of rows at once would be slow to draw: a page at a time, searching covers the rest.
+    rows.replaceChildren(...shown.slice(0, state.limit).flatMap(row));
+    const hiddenRows = shown.length - Math.min(shown.length, state.limit);
+    $('lib-more').hidden = hiddenRows === 0;
+    if (hiddenRows) {
+      $('lib-more-text').textContent = `Showing ${state.limit} of ${shown.length}.`;
+      $('lib-more-btn').textContent = `Show ${Math.min(PAGE, hiddenRows)} more`;
+    }
     if (focusDoc && focusRole) {
       rows.querySelector(`[data-doc-id="${CSS.escape(focusDoc)}"] [data-role="${focusRole}"]`)?.focus();
     }
@@ -440,6 +450,11 @@ export function createLibrary({
     const search = $('lib-search');
     search.addEventListener('input', () => {
       state.query = search.value;
+      state.limit = PAGE;
+      render();
+    });
+    $('lib-more-btn').addEventListener('click', () => {
+      state.limit += PAGE;
       render();
     });
     search.addEventListener('keydown', (e) => {
@@ -488,6 +503,7 @@ export function createLibrary({
       state.loadSeq += 1;
       state.drawn = '';
       state.query = '';
+      state.limit = PAGE;
       $('lib-search').value = '';
     },
   };

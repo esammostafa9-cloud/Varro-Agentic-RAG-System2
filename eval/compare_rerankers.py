@@ -46,6 +46,7 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="sentinel-rerank-", ignore_cleanup_errors=True) as tmp:
         os.environ["DATA_DIR"] = str(Path(tmp) / "data")
+        os.environ["AUTO_SUMMARIES"] = "false"
         os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
         sys.path.insert(0, str(ROOT))
         _run(args.split)
@@ -59,13 +60,18 @@ def _run(split: str) -> None:
     from app.rag import retrieval
     from app.services import documents, workspaces
     from eval import metrics
+    from eval.run_eval import wait_until_read
 
     data = json.loads((ROOT / "eval" / "dataset.json").read_text(encoding="utf-8"))
     db.init_db()
     workspaces.ensure_default_workspace()
     ws = workspaces.list_workspaces()[0]["id"]
-    for name in data["documents"]:
-        documents.add_upload(ws, name, (ROOT / "samples" / name).read_bytes())
+    wait_until_read(
+        {
+            name: documents.add_upload(ws, name, (ROOT / "samples" / name).read_bytes())["id"]
+            for name in data["documents"]
+        }
+    )
 
     questions = [
         q for q in data["questions"] if q["answerable"] and not q.get("exclude") and q["split"] == split
@@ -116,15 +122,9 @@ def _run(split: str) -> None:
         )
 
     # Close Chroma so the temporary folder can be deleted (Windows locks memory-mapped files).
-    import gc
-
-    from chromadb.api.client import SharedSystemClient
-
     from app.rag import vectorstore
 
     vectorstore.reset()
-    SharedSystemClient.clear_system_cache()
-    gc.collect()
 
 
 if __name__ == "__main__":

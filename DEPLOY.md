@@ -2,6 +2,10 @@
 
 > **Built for your own machine first.** Sentinel RAG has no user accounts. A deployment is protected by one shared password instead: with `ENVIRONMENT=production` the app refuses to start unless `APP_PASSWORD` is set (12 characters or more), and then the browser asks for it before showing anything. Everyone who knows the password sees every document, so deploy for yourself, not for a team. Also add your domain to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`, and attach a persistent disk for `DATA_DIR`.
 
+> **English only.** Documents mostly in another language are refused with a reason, and so are questions written mostly in another script (README, "Limitations"). Tell your users before they upload.
+
+> **Back up.** Schedule `python -m app.backup create --out <a folder off this disk> --keep 14` nightly; it is safe while the app runs (README, "Backups"). Set `SECRET_KEY` so saved API keys stay readable after a restore on another machine.
+
 Read every step. Don't skip. Total time: ~25 minutes (most of it waiting on Render).
 
 ---

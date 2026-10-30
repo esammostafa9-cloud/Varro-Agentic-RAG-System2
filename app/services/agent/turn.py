@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from app.config import settings
 from app.errors import NotFoundError, ValidationError
 from app.rag import llm
-from app.security import clean_query, strip_invisible
+from app.security import check_english_question, clean_query, strip_invisible
 from app.services import access, accounts, chat, conversations, documents, preferences, task_activity, tasks
 
 ROLE_NAMES = {"viewer": "a viewer", "member": "a member", "manager": "a manager", "admin": "an admin"}
@@ -31,6 +31,10 @@ class AgentTurn:
     # speaks to an AI: everything the turn drafts or proposes is flagged.
     tainted: bool = False
     retried: bool = False  # the provider rejected a round once already
+    # The provider kept rejecting tool rounds, so nothing was looked up: an answer now would
+    # wrongly say the documents lack it.
+    rejected: bool = False
+    nudged: set[str] = field(default_factory=set)  # the follow-up rounds given (loop.think)
     focus: dict | None = None  # the task asked about ("Ask about this task"), with its steps
     # Working on a task it was given (runner.py): reading tools only, and never anyone's private
     # conversations, because the result is posted on the task for the workspace to see.
@@ -65,6 +69,7 @@ def prepare(
     role = access.workspace_role(user, workspace_id)
     if role is None:
         raise NotFoundError("Conversation not found")
+    check_english_question(clean_query(query))
     if document_ids and not documents.ids_in_workspace(workspace_id, document_ids):
         raise ValidationError("Some selected documents are not in this workspace")
     focus = None

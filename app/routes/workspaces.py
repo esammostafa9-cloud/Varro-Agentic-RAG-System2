@@ -15,7 +15,7 @@ from app.models.schemas import (
     WorkspaceOut,
 )
 from app.routes.deps import AdminUser, CurrentUser, ManagedWorkspaceId, WorkspaceId
-from app.security import ID_PATTERN, clean_query, strip_invisible
+from app.security import ID_PATTERN, check_english_question, clean_query, strip_invisible
 from app.services import access, audit, overview, workspaces
 
 router = APIRouter()
@@ -92,6 +92,7 @@ def ask_for_information(
 ) -> InfoRequestOut:
     """Send a question the documents didn't answer to the managers (anyone who can ask here)."""
     question = strip_invisible(clean_query(body.question))
+    check_english_question(question)
     return InfoRequestOut(**overview.ask_for_information(workspace_id, user, question))
 
 

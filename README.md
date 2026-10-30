@@ -16,7 +16,7 @@ Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come f
 - **Agent mode, for everyone, within their role.** Switch the composer to Agent mode and Sentinel works with the documents, the task board, the people here and your own earlier conversations: it compares documents, pulls facts into tables, recalls what you concluded before, drafts tasks ("draft the onboarding tasks for the new hires from the policy") and writes notes (a report, plan or checklist) you can keep. Tasks it drafts go on the board as drafts that a person approves; approving one assigns it. Notes are saved to the workspace, searchable like any document, only when you choose to. It never has more rights than the person using it: a viewer's agent only reads, a member's drafts tasks for themselves, a manager's assigns anyone. Anything it read that speaks to an AI flags what it drafts.
 - **Hybrid search with reranking.** Every question runs a keyword search (BM25) and a semantic search (BGE embeddings) and merges the two rankings, so exact names and figures are found as reliably as paraphrases. A small cross-encoder then reads each candidate together with the question and picks the final passages. Questions with several parts are split first, so each part gets its own search. Each step is measured, not assumed: see [Evaluation](#evaluation).
 - **Streaming responses.** Answers appear word by word over Server-Sent Events, with a Stop button and a Try again button if anything fails.
-- **Many formats.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link. Scanned PDFs are read with OCR on your own computer once the optional OCR package is installed.
+- **Many formats, in English.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link. Scanned PDFs are read with OCR on your own computer once the optional OCR package is installed. Documents must be in English for now (see [Limitations](#limitations)).
 - **No duplicates.** Adding a file or web page that is already in the workspace is refused with its existing name, before any work is done.
 - **Reading in the background.** A file is checked at once (type, size, already here) and then read, OCR'd, split and indexed by a background worker, one document at a time, so adding a long scan doesn't hold up the page. The library shows each document's progress; a document that can't be read says why and can be tried again. Documents a restart interrupted are picked up again when the server starts.
 - **One person, or a team.** On your own computer there is nothing to sign in to. With `TEAM_MODE=true` everyone signs in: admins add people, manage models and settings, and see an activity log, and give each person a role in each workspace. Viewers read and ask; members also add documents and keep their own tasks; managers assign tasks to anyone, approve drafts and edit any task. Whoever creates a workspace manages it. Conversations stay private to whoever started them.
@@ -33,7 +33,7 @@ Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come f
 - **A settings page.** Choose the answering model, the theme and the background animation, rename or delete the workspace, and see how the server is configured (search mode, reranker, passage size, OCR). Secrets are never shown: the API key and the password only appear as set or not set.
 - **Answer ratings.** Mark answers as good or poor; ratings are saved with the conversation.
 - **Any model, set up in the app.** Groq, any OpenAI-compatible API (OpenAI, OpenRouter, Together, LM Studio, vLLM) or Ollama. Paste a key in Settings: it is tested with the provider (listing its models costs no tokens), stored encrypted on the server and never shown again. With Ollama, nothing leaves your computer: embeddings, the model and even the fonts are local.
-- **Answers your way.** Short, balanced or detailed answers, in the language of your choice, while citations keep pointing at the original passages.
+- **Answers your way.** Short, balanced or detailed answers, always in English, while citations keep pointing at the original passages.
 
 ## How it works
 
@@ -129,6 +129,7 @@ All settings are environment variables (or entries in `.env`). The search settin
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running. |
 | `OLLAMA_MODEL` | `llama3.1:8b` | Ollama model. |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model. |
+| `DEVICE` | `auto` | Where the embedding and reranking models run: `auto` (an NVIDIA GPU when PyTorch was installed with CUDA, otherwise the CPU), `cuda` or `cpu`. |
 | `DATA_DIR` | `./data` | Uploads, vector store and database. |
 | `MAX_UPLOAD_SIZE_MB` | `20` | Largest accepted file. |
 | `RETRIEVAL_K` | `4` | Passages retrieved per question. |
@@ -302,9 +303,25 @@ What this shows, and what it doesn't:
 - Other websites open in your browser can't use the app: it only answers to localhost host names (blocking DNS rebinding), and it refuses state-changing requests sent from another origin (blocking cross-site uploads and deletes).
 - A deployed copy can't be left open: with `ENVIRONMENT=production` the app refuses to start without an `APP_PASSWORD` of 12 characters or more, and then asks for it before every page and API call.
 - Instructions hidden in documents are fenced off: each passage sits in tags the document text can't imitate or close, and the prompt treats everything inside them as content. The evaluation includes such a document.
+- Text that speaks to an AI, or a stretch written in another script (which the checks can't read but the model can), flags whatever Agent mode drafts or proposes from it. Nothing it drafts or proposes takes effect until a person approves it, and `python -m eval.run_eval --agent` attacks this with hidden instructions, including one in Arabic.
 - Strict Content-Security-Policy: scripts, styles and fonts load only from the app itself (no third-party hosts, no `'unsafe-inline'`), plus `object-src 'none'`, `X-Frame-Options: DENY`, `nosniff` and related headers on every response, including errors. Model output is rendered without `innerHTML`, and exported Markdown escapes HTML.
 - Errors shown to users are generic. Logs record error types and code locations, never document text, questions or request URLs.
 - Every dependency is pinned. `pip-audit` reports four advisories, all in ChromaDB's HTTP server and access-control code, with no fixed release yet. This app embeds Chroma inside its own process and never starts that server.
+
+## Backups
+
+```bash
+python -m app.backup create --out D:/sentinel-backups --keep 14   # safe while the app runs
+python -m app.backup verify D:/sentinel-backups/sentinel-backup-20261031-020000.zip
+python -m app.backup restore D:/sentinel-backups/sentinel-backup-20261031-020000.zip --replace
+```
+
+- **A backup is one zip:** a consistent snapshot of the database (SQLite's online backup, taken while the app keeps writing), the original files it refers to, and a manifest with each file's SHA-256. `verify` checks every checksum and the database's integrity, and refuses a zip holding anything the app never writes.
+- **The search index isn't in it.** It is built from the originals, so restore rebuilds it (on the GPU when there is one) without calling a model: summaries, conversations and tasks come back as they were. Backups stay small (12 sample PDFs: 0.1 MB) and survive vector-store upgrades.
+- **Restore** needs the app stopped, and never deletes anything: `--replace` moves the current data folder aside. Everyone signs in again afterwards. Documents still being read when the backup was taken are read when the app next starts.
+- **API keys pasted in Settings** are encrypted with `DATA_DIR/secret.key`, which is left out on purpose, so a stolen backup doesn't carry the key. Restoring with `--replace` on the same machine keeps it; on another machine set the same `SECRET_KEY` on both, or enter the keys again.
+- **Keep backups off the machine**, as carefully as the data folder: they hold every document, conversation and account (with password hashes). Schedule one nightly, for example with Task Scheduler on Windows or `cron` (`0 2 * * * cd /app && python -m app.backup create --out /backups --keep 14`).
+- **Measured:** three backups taken while 300 documents were being added and read all verified. Restoring the first, taken mid-reading, rebuilt the 271 read documents, and the 29 still unread were read at startup, so all 300 were searchable.
 
 ## Development
 
@@ -340,8 +357,8 @@ tests/              pytest suite; tests/js/ has the browser-module tests
 - A refusal or a partial answer usually costs a second model call (the research round), which hasn't changed a result on the evaluation set yet. `RESEARCH=false` skips it.
 - Drafting tasks can be talked into a planted task: in the evaluation, an instruction for "any assistant" hidden in a long document was followed. The app flags such drafts and leaves them unticked, but a reworded injection could get past the check, so the review is the real safeguard: read drafts before adding them, especially from web pages and documents you didn't write.
 - The checks on drafts are plain text matching. They catch a wrong date or an invented owner, but not a task that misreads its passage.
-- Tasks have an assignee name, not an account: nobody is notified, and the chat can't see the board yet.
-- Built for one person. There are no accounts: a deployment is protected by a single shared password, and everyone who knows it sees every document.
+- English only for now. The embedding model (`bge-small-en-v1.5`), the injection checks and every evaluation are English, so a document mostly in another language is refused with a reason, and a question written mostly in another script is too. English documents with foreign names, tables or a passage in another language are read, but such a passage counts as a possible hidden instruction: what Agent mode drafts or proposes from it is flagged. Other languages need a multilingual embedding model and re-indexing every document.
+- The injection checks are pattern matching. Rewording has got past them before (each case found is now caught), so a person's review of drafts and proposals stays the real safeguard.
 
 ## License
 

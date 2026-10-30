@@ -1,0 +1,270 @@
+{
+  "date": "2026-10-29T11:10:05+00:00",
+  "machine": "win32, 24 CPUs, models on the GPU",
+  "stages": [
+    {
+      "ingest": {
+        "added": 250,
+        "seconds": 20.5,
+        "per_minute": 731.3,
+        "queue_full_waits": 0
+      },
+      "measured": {
+        "documents": 250,
+        "passages": 815,
+        "failed": 0,
+        "pages": {
+          "document list": {
+            "ms": 21.6,
+            "kb": 104.7
+          },
+          "document usage": {
+            "ms": 16.0,
+            "kb": 35.5
+          },
+          "workspaces": {
+            "ms": 11.0,
+            "kb": 0.2
+          },
+          "tasks": {
+            "ms": 16.9,
+            "kb": 0.0
+          },
+          "graph (first)": {
+            "ms": 119.1,
+            "kb": 38.9
+          },
+          "graph (again)": {
+            "ms": 17.6,
+            "kb": 38.9
+          }
+        },
+        "search": {
+          "keyword index build + first search": 69.1,
+          "keyword": {
+            "median ms": 1.4,
+            "p95 ms": 1.9,
+            "found the fact": "40/40"
+          },
+          "dense": {
+            "median ms": 13.9,
+            "p95 ms": 21.1,
+            "found the fact": "16/40"
+          },
+          "hybrid": {
+            "median ms": 13.3,
+            "p95 ms": 17.8,
+            "found the fact": "40/40"
+          },
+          "hybrid + rerank": {
+            "median ms": 127.9,
+            "p95 ms": 154.1,
+            "found the fact": "40/40"
+          }
+        },
+        "agent list_documents ms": 4.6,
+        "memory MB": 2193.6,
+        "database MB": 0.3,
+        "vector store MB": 8.3
+      }
+    },
+    {
+      "ingest": {
+        "added": 750,
+        "seconds": 68.3,
+        "per_minute": 659.1,
+        "queue_full_waits": 105
+      },
+      "measured": {
+        "documents": 1000,
+        "passages": 3313,
+        "failed": 0,
+        "pages": {
+          "document list": {
+            "ms": 33.3,
+            "kb": 418.6
+          },
+          "document usage": {
+            "ms": 19.8,
+            "kb": 142.0
+          },
+          "workspaces": {
+            "ms": 12.4,
+            "kb": 0.2
+          },
+          "tasks": {
+            "ms": 15.8,
+            "kb": 0.0
+          },
+          "graph (first)": {
+            "ms": 376.9,
+            "kb": 28.7
+          },
+          "graph (again)": {
+            "ms": 31.5,
+            "kb": 28.7
+          }
+        },
+        "search": {
+          "keyword index build + first search": 377.7,
+          "keyword": {
+            "median ms": 7.4,
+            "p95 ms": 8.4,
+            "found the fact": "40/40"
+          },
+          "dense": {
+            "median ms": 29.1,
+            "p95 ms": 35.4,
+            "found the fact": "4/40"
+          },
+          "hybrid": {
+            "median ms": 43.5,
+            "p95 ms": 46.2,
+            "found the fact": "40/40"
+          },
+          "hybrid + rerank": {
+            "median ms": 127.8,
+            "p95 ms": 153.8,
+            "found the fact": "40/40"
+          }
+        },
+        "agent list_documents ms": 14.4,
+        "memory MB": 2251.5,
+        "database MB": 0.7,
+        "vector store MB": 26.1
+      }
+    },
+    {
+      "ingest": {
+        "added": 1000,
+        "seconds": 90.8,
+        "per_minute": 660.9,
+        "queue_full_waits": 173
+      },
+      "measured": {
+        "documents": 2000,
+        "passages": 6589,
+        "failed": 0,
+        "pages": {
+          "document list": {
+            "ms": 47.3,
+            "kb": 837.2
+          },
+          "document usage": {
+            "ms": 21.1,
+            "kb": 284.0
+          },
+          "workspaces": {
+            "ms": 10.1,
+            "kb": 0.2
+          },
+          "tasks": {
+            "ms": 21.3,
+            "kb": 0.0
+          },
+          "graph (first)": {
+            "ms": 539.9,
+            "kb": 26.6
+          },
+          "graph (again)": {
+            "ms": 23.4,
+            "kb": 26.6
+          }
+        },
+        "search": {
+          "keyword index build + first search": 482.4,
+          "keyword": {
+            "median ms": 15.8,
+            "p95 ms": 18.0,
+            "found the fact": "40/40"
+          },
+          "dense": {
+            "median ms": 36.7,
+            "p95 ms": 50.2,
+            "found the fact": "3/40"
+          },
+          "hybrid": {
+            "median ms": 53.1,
+            "p95 ms": 72.0,
+            "found the fact": "40/40"
+          },
+          "hybrid + rerank": {
+            "median ms": 151.7,
+            "p95 ms": 174.4,
+            "found the fact": "40/40"
+          }
+        },
+        "agent list_documents ms": 18.9,
+        "memory MB": 2320.1,
+        "database MB": 1.3,
+        "vector store MB": 49.4
+      }
+    },
+    {
+      "ingest": {
+        "added": 1000,
+        "seconds": 89.4,
+        "per_minute": 671.4,
+        "queue_full_waits": 137
+      },
+      "measured": {
+        "documents": 3000,
+        "passages": 9849,
+        "failed": 0,
+        "pages": {
+          "document list": {
+            "ms": 66.0,
+            "kb": 1255.6
+          },
+          "document usage": {
+            "ms": 26.7,
+            "kb": 426.0
+          },
+          "workspaces": {
+            "ms": 10.4,
+            "kb": 0.2
+          },
+          "tasks": {
+            "ms": 14.7,
+            "kb": 0.0
+          },
+          "graph (first)": {
+            "ms": 1227.9,
+            "kb": 26.0
+          },
+          "graph (again)": {
+            "ms": 52.5,
+            "kb": 26.0
+          }
+        },
+        "search": {
+          "keyword index build + first search": 1483.6,
+          "keyword": {
+            "median ms": 23.6,
+            "p95 ms": 34.3,
+            "found the fact": "40/40"
+          },
+          "dense": {
+            "median ms": 69.0,
+            "p95 ms": 77.9,
+            "found the fact": "4/40"
+          },
+          "hybrid": {
+            "median ms": 98.4,
+            "p95 ms": 105.9,
+            "found the fact": "40/40"
+          },
+          "hybrid + rerank": {
+            "median ms": 162.3,
+            "p95 ms": 215.7,
+            "found the fact": "40/40"
+          }
+        },
+        "agent list_documents ms": 32.8,
+        "memory MB": 2377.7,
+        "database MB": 1.9,
+        "vector store MB": 75.3
+      }
+    }
+  ]
+}

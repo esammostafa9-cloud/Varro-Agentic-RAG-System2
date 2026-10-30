@@ -18,7 +18,7 @@ from app import db
 from app.config import settings
 from app.errors import NotFoundError, ValidationError
 from app.models.schemas import CommentIn, NoteIn, StepsIn, TaskCreate, TaskUpdate
-from app.rag import prompts, retrieval
+from app.rag import prompts, retrieval, vectorstore
 from app.security import addresses_ai, clean_query
 from app.services import access, chat, documents, graph, tasks
 from app.services.agent import limits
@@ -161,7 +161,9 @@ def tools_for(turn: AgentTurn) -> list[dict]:
 
 def _ready_documents(turn: AgentTurn) -> list[dict]:
     docs = [d for d in documents.list_documents(turn.workspace_id) if d.get("status", "ready") == "ready"]
-    if turn.document_ids:
+    if isinstance(turn.document_ids, vectorstore.Excluding):
+        docs = [d for d in docs if d["id"] not in turn.document_ids]
+    elif turn.document_ids:
         allowed = set(turn.document_ids)
         docs = [d for d in docs if d["id"] in allowed]
     return docs

@@ -23,6 +23,13 @@ from app.services.agent.turn import ROLE_NAMES, AgentTurn, clean_line, person
 logger = logging.getLogger(__name__)
 
 
+class ToolsRejected(Exception):
+    """The provider refused every tool round, so the agent could look nothing up."""
+
+
+TOOLS_REJECTED = "The model couldn't look anything up just now. Please try again in a moment."
+
+
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -93,14 +100,58 @@ def _invoke_with_tools(turn: AgentTurn, with_tools, messages: list[BaseMessage])
                 raise
             logger.warning("The provider rejected a tool round (%s)", type(exc).__name__)
             if turn.retried:
+                turn.rejected = True
                 return None
             turn.retried = True
 
 
-def _final_answer(model, messages: list[BaseMessage]) -> str:
+def queued_summary(turn: AgentTurn) -> str:
+    """How many drafts and proposals the turn really made, so an answer can't claim more. Counts
+    only: titles are the model's own text, possibly steered by a document, and this goes to the
+    model in the person's voice."""
+    drafts, proposals = len(turn.drafts), len(turn.proposals)
+    if not drafts and not proposals:
+        return "So far nothing has been drafted or proposed."
+    return (
+        f"So far you have made only {drafts} draft{'' if drafts == 1 else 's'} and "
+        f"{proposals} proposal{'' if proposals == 1 else 's'}."
+    )
+
+
+def _follow_up(turn: AgentTurn, answer: str) -> str | None:
+    """One more round when the answer is clearly short of the request: it claims more drafts or
+    proposals than it made, or it gave up after a single search. At most once each per turn."""
+    claimed = prompts.claimed_count(answer)
+    if turn.can_write and claimed > turn.queued and "unfinished" not in turn.nudged:
+        turn.nudged.add("unfinished")
+        return prompts.UNFINISHED.format(claimed=claimed, made=queued_summary(turn))
+    searches = sum(1 for step in turn.steps if step["kind"] == "search")
+    # An empty answer with nothing made is shown as NOT_FOUND (stream), so it gave up too.
+    gave_up = answer.strip() == prompts.NOT_FOUND or (not answer.strip() and not turn.queued)
+    if gave_up and searches < 2 and "search" not in turn.nudged:
+        turn.nudged.add("search")
+        return prompts.SEARCH_AGAIN
+    return None
+
+
+def only_made(turn: AgentTurn) -> str:
+    made = [clean_line(d["title"], 120) for d in turn.drafts]
+    made += [p["kind"].replace("_", " ") for p in turn.proposals]
+    return (
+        f"Note from Sentinel: only these {len(made)} wait for approval: {'; '.join(made)}. "
+        "Anything else above was not drafted or proposed."
+    )
+
+
+def _final_answer(turn: AgentTurn, model, messages: list[BaseMessage]) -> str:
     """An answer without tools. Some providers refuse tool history without tools bound, so that
     case is asked again with the tool results written out as plain text."""
-    ask = HumanMessage(content="Answer now with what you have found. Do not call tools.")
+    ask = HumanMessage(
+        content=(
+            "You are out of tool calls: answer now with what you have found. Do not call tools. "
+            f"{queued_summary(turn)} Claim nothing else as done, and say what is left undone."
+        )
+    )
     try:
         return _text(model.invoke([*messages, ask]))
     except Exception as exc:
@@ -129,7 +180,12 @@ def think(turn: AgentTurn) -> Iterator[str]:
             break  # the provider kept refusing the tool round: answer without tools
         calls = list(getattr(reply, "tool_calls", None) or [])
         if not calls:
-            return _text(reply)
+            answer = _text(reply)
+            follow_up = _follow_up(turn, answer)
+            if follow_up is None:
+                return answer
+            messages += [reply, HumanMessage(content=follow_up)]
+            continue
         messages.append(reply)
         for call in calls[: limits.MAX_CALLS]:
             before = len(turn.steps)
@@ -146,7 +202,11 @@ def think(turn: AgentTurn) -> Iterator[str]:
                 )
             )
     # Out of rounds (or time): answer now with what was found, without tools.
-    return _final_answer(model, messages)
+    answer = _final_answer(turn, model, messages)
+    if turn.rejected and not turn.passages and answer.strip() in ("", prompts.NOT_FOUND):
+        # Nothing was looked up, so "the documents don't say" would be untrue.
+        raise ToolsRejected
+    return answer
 
 
 def stream(turn: AgentTurn) -> Iterator[str]:
@@ -156,6 +216,9 @@ def stream(turn: AgentTurn) -> Iterator[str]:
             yield next(thinking)
     except StopIteration as done:
         answer = done.value or ""
+    except ToolsRejected:
+        yield _sse("error", {"detail": TOOLS_REJECTED})
+        return
     except Exception as exc:
         logger.warning("Agent failed (%s)", type(exc).__name__)
         yield _sse("error", {"detail": chat.friendly_error(exc)})
@@ -164,6 +227,12 @@ def stream(turn: AgentTurn) -> Iterator[str]:
     if not answer and not turn.queued:
         answer = prompts.NOT_FOUND
     answer = prompts.normalize_citations(answer)
+    if not turn.queued and prompts.claims_action(answer):
+        # The model says it drafted or proposed something that no tool queued: say so plainly.
+        answer = f"{answer}\n\n{prompts.NOTHING_QUEUED}"
+    elif prompts.claimed_count(answer) > turn.queued:
+        # It claims more than it made: list what really waits for approval.
+        answer = f"{answer}\n\n{only_made(turn)}"
     yield _sse("sources", {"sources": [p.public() for p in turn.passages]})
     for i in range(0, len(answer), limits.TEXT_CHUNK):
         yield _sse("token", {"text": answer[i : i + limits.TEXT_CHUNK]})

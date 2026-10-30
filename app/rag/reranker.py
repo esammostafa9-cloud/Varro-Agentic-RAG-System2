@@ -5,7 +5,8 @@ reads the question and the passage together, so it orders the final few passages
 (README, "Evaluation", has the measurements and how the model was chosen).
 
 The default model (BAAI/bge-reranker-base, about 1.1 GB) takes well under a second per question
-on a laptop CPU; RERANK_MODEL can switch to the smaller MiniLM cross-encoder.
+on a laptop CPU, and a few tens of milliseconds on a GPU (DEVICE); RERANK_MODEL can switch to the
+smaller MiniLM cross-encoder.
 If it can't be loaded, for example offline before its first download, retrieval keeps the
 fused order and tries again later instead of failing the question.
 """
@@ -31,7 +32,9 @@ _lock = threading.Lock()
 def load_model():
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder(settings.rerank_model, device="cpu")
+    from app.rag.embeddings import device
+
+    return CrossEncoder(settings.rerank_model, device=device())
 
 
 def get_model():

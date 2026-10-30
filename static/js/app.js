@@ -6,7 +6,7 @@ import { createGraph } from './graph.js';
 import { createInbox } from './inbox.js';
 import { createLibrary, isReading, isReady, kindName, readingText } from './library.js';
 import { renderMarkdown } from './markdown.js';
-import { createSettings, LANGUAGES, STYLES } from './settings.js';
+import { createSettings, STYLES } from './settings.js';
 import { createTasks } from './tasks.js';
 import { createViewer } from './viewer.js';
 
@@ -17,6 +17,7 @@ const KIND_NAME = { pdf: 'PDF', docx: 'Word', txt: 'Text', md: 'Markdown', url: 
 const SUMMARY_POLL_MS = 2500;
 const SUMMARY_POLL_LIMIT = 60;
 const READING_POLL_MS = 1500;
+const SIDEBAR_SHOWN = 100; // documents listed in the sidebar and the composer's menu
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
@@ -38,6 +39,8 @@ const state = {
   readingSince: null, // when the current stretch of documents being read began (polling slows down)
   taskCounts: { open: 0, drafts: 0 },
   focusTask: null, // the task agent-mode questions are about ("Ask the agent about this task")
+  refreshTimer: null, // a document-list refresh waiting to run (refreshSoon)
+  lastFullRefresh: 0, // when the whole document list was last fetched while polling
   me: null, // who is signed in (in one-person mode: the local owner, an admin)
   teamMode: false,
 };
@@ -523,6 +526,37 @@ async function retryDocument(doc) {
   await refreshDocuments();
 }
 
+/** While documents are read or summarised, ask only for their progress; fetch the whole list
+ * (their pages, passages and summaries) when some have finished, at most every few seconds. */
+async function pollProgress() {
+  const ws = state.workspaceId;
+  let active;
+  try {
+    active = (await api.documentProgress(ws)).documents;
+  } catch {
+    schedulePolling();
+    return;
+  }
+  if (ws !== state.workspaceId) return;
+  const now = new Map(active.map((d) => [d.id, d]));
+  const finished = state.documents.some((d) => (isReading(d) || d.summary_status === 'pending') && !now.has(d.id));
+  if (finished && Date.now() - state.lastFullRefresh > 3000) {
+    state.lastFullRefresh = Date.now();
+    await refreshDocuments({ poll: true });
+    return;
+  }
+  // Nothing new to fetch in full: show the progress as it is now.
+  let changed = false;
+  state.documents = state.documents.map((d) => {
+    const p = now.get(d.id);
+    if (!p || (p.status === d.status && p.progress === d.progress)) return d;
+    changed = true;
+    return { ...d, status: p.status, progress: p.progress, error: p.error };
+  });
+  if (changed) renderDocuments();
+  schedulePolling();
+}
+
 function stopPolling() {
   clearTimeout(state.pollTimer);
   state.pollTimer = null;
@@ -540,7 +574,7 @@ function schedulePolling() {
     state.readingSince ??= Date.now();
     const waited = Date.now() - state.readingSince;
     const delay = waited < 2 * 60_000 ? READING_POLL_MS : waited < 10 * 60_000 ? 5000 : 15000;
-    state.pollTimer = setTimeout(() => refreshDocuments({ poll: true }), delay);
+    state.pollTimer = setTimeout(() => pollProgress(), delay);
     return;
   }
   state.readingSince = null;
@@ -550,7 +584,7 @@ function schedulePolling() {
     return;
   }
   state.pollCount += 1;
-  state.pollTimer = setTimeout(() => refreshDocuments({ poll: true }), SUMMARY_POLL_MS);
+  state.pollTimer = setTimeout(() => pollProgress(), SUMMARY_POLL_MS);
 }
 
 function docMeta(doc) {
@@ -590,7 +624,12 @@ function renderDocuments() {
     list.replaceChildren(el('li', { class: 'empty-note', text: 'No documents yet. Add a file or a link above.' }));
     return;
   }
-  list.replaceChildren(...state.documents.map((doc) => {
+  // Thousands of documents don't fit a sidebar: the newest SIDEBAR_SHOWN, the rest one click away.
+  const shownDocs = count > SIDEBAR_SHOWN ? state.documents.slice(-SIDEBAR_SHOWN) : state.documents;
+  const more = count > SIDEBAR_SHOWN ? [el('li', { class: 'empty-note' },
+    el('span', { text: `Showing the ${SIDEBAR_SHOWN} newest of ${count}. ` }),
+    el('button', { type: 'button', class: 'link-btn', text: 'See them all', onclick: () => openPage('documents') }))] : [];
+  list.replaceChildren(...more, ...shownDocs.map((doc) => {
     const excluded = state.excluded.has(doc.id);
     const expanded = state.expanded.has(doc.id);
     const summaryId = `summary-${doc.id}`;
@@ -741,8 +780,9 @@ function renderScopeMenu() {
   const menu = $('scope-menu');
   const included = new Set(includedIds());
   const total = state.documents.length;
+  const listed = total > SIDEBAR_SHOWN ? state.documents.slice(-SIDEBAR_SHOWN) : state.documents;
   const shown = [...menu.querySelectorAll('[data-doc-id]')].map((b) => b.dataset.docId).join();
-  if (!menu.hidden && shown && shown === state.documents.map((d) => d.id).join()) {
+  if (!menu.hidden && shown && shown === listed.map((d) => d.id).join()) {
     // Open on the same documents: update the ticks in place, so focus stays on the item just clicked.
     menu.querySelectorAll('[data-doc-id]').forEach((b) => {
       b.setAttribute('aria-checked', String(included.has(b.dataset.docId)));
@@ -771,7 +811,10 @@ function renderScopeMenu() {
       }),
     }, box(), el('span', { class: 'opt-name', text: 'All documents' })), el('div', { class: 'menu-sep', role: 'separator' }));
   }
-  for (const doc of state.documents) {
+  if (total > SIDEBAR_SHOWN) {
+    items.push(el('p', { class: 'scope-note', text: `The ${SIDEBAR_SHOWN} newest of ${total}. Choose among them all on the Documents page.` }));
+  }
+  for (const doc of listed) {
     items.push(el('button', {
       type: 'button',
       role: 'menuitemcheckbox',
@@ -897,21 +940,61 @@ async function processUploads() {
   while (state.uploads.length) {
     const { file, ws, ui } = state.uploads.shift();
     try {
-      const doc = await uploadFile(ws, file, {
-        onProgress: (f) => ui.progress(f),
-        onSent: () => ui.working('Checking the file…'),
-      });
+      await uploadWhenThereIsRoom(ws, file, ui);
       ui.done('Added, reading it in the background');
       announce(`Added ${file.name}. It is being read in the background.`);
       state.pollCount = 0; // a new document gets its own summary polling budget
-      if (ws === state.workspaceId) await refreshDocuments();
+      if (ws === state.workspaceId) refreshSoon();
     } catch (err) {
       ui.fail(err.message);
       announce(`Could not add ${file.name}: ${err.message}`);
     }
   }
   state.uploading = false;
+  if (state.workspaceId) await refreshDocuments();
   refreshWorkspaceCounts();
+}
+
+// The server's answer when the reading queue is full (app/services/documents.py QUEUE_FULL).
+const QUEUE_FULL = 'The reading queue is full.';
+const UPLOAD_RETRY_MS = 4000; // the first wait when the queue is full; it doubles, up to UPLOAD_RETRY_MAX_MS
+const UPLOAD_RETRY_MAX_MS = 30_000;
+const UPLOAD_WAIT_LIMIT_MS = 10 * 60_000; // past this, the file fails with a message instead of waiting on
+
+/** Upload one file, waiting while the reading queue is full or uploads come too fast: adding a
+ * folder of hundreds of files then just takes longer, and nothing fails for it. Each wait is
+ * longer than the last (a retry sends the whole file again), and a queue that never frees up
+ * ends in a message rather than an endless wait. */
+async function uploadWhenThereIsRoom(ws, file, ui) {
+  const gaveUpAt = Date.now() + UPLOAD_WAIT_LIMIT_MS;
+  let wait = UPLOAD_RETRY_MS;
+  for (;;) {
+    try {
+      return await uploadFile(ws, file, {
+        onProgress: (f) => ui.progress(f),
+        onSent: () => ui.working('Checking the file…'),
+      });
+    } catch (err) {
+      const busy = err.status === 429 || (err.status === 409 && err.message.startsWith(QUEUE_FULL));
+      if (!busy) throw err;
+      if (Date.now() + wait > gaveUpAt) {
+        throw new Error('The reading queue stayed full for 10 minutes. Add this file again once the others are read.');
+      }
+      ui.working(err.status === 429 ? 'Waiting a moment before sending more…' : 'Waiting for room in the reading queue…');
+      const delay = err.status === 429 ? Math.max(wait, 15000) : wait;
+      await new Promise((resolve) => { setTimeout(resolve, delay); });
+      wait = Math.min(wait * 2, UPLOAD_RETRY_MAX_MS);
+    }
+  }
+}
+
+/** Refresh the document list soon, at most once every few seconds (many uploads in a row). */
+function refreshSoon() {
+  if (state.refreshTimer) return;
+  state.refreshTimer = setTimeout(() => {
+    state.refreshTimer = null;
+    refreshDocuments();
+  }, 3000);
 }
 
 async function addUrl(url) {
@@ -1673,9 +1756,14 @@ async function sendQuery(raw) {
     }
 
     const prefs = answerPrefs();
-    const body = { query, style: prefs.style, language: prefs.language };
+    const body = { query, style: prefs.style };
     if (assistant && state.focusTask) body.task_id = state.focusTask.id;
-    if (included.length !== state.documents.length) body.document_ids = included;
+    if (included.length !== state.documents.length) {
+      // With thousands of documents, leaving a few out is the short list.
+      const left = state.documents.filter((d) => state.excluded.has(d.id)).map((d) => d.id);
+      if (left.length < included.length) body.exclude_document_ids = left;
+      else body.document_ids = included;
+    }
 
     let finished = false;
     await streamMessage(conversationId, body, {
@@ -2313,17 +2401,14 @@ function askAboutTask(task) {
 /** Saved choices, each checked against the lists the server accepts. */
 function answerPrefs() {
   const style = store.get('answer.style');
-  const language = store.get('answer.language');
   return {
     style: STYLES.includes(style) ? style : 'balanced',
-    language: LANGUAGES.some(([value]) => value === language) ? language : 'auto',
     showUncited: store.get('answer.uncited') !== 'hide',
   };
 }
 
 function setAnswerPref(name, value) {
   if (name === 'style') store.set('answer.style', value === 'balanced' ? null : value);
-  else if (name === 'language') store.set('answer.language', value === 'auto' ? null : value);
   else if (name === 'showUncited') store.set('answer.uncited', value ? null : 'hide');
   document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
 }
@@ -2458,6 +2543,7 @@ function setupAccount() {
 }
 
 async function init() {
+  store.set('answer.language', null); // answers are in English only now: forget an old choice
   document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
   setupTheme();
   try {

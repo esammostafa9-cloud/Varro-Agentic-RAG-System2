@@ -5,14 +5,14 @@ Usage, from the project root inside the virtual environment:
     python -m eval.run_eval              # retrieval only: free, no API calls
     python -m eval.run_eval --answers    # also answers every question with the configured model
     python -m eval.run_eval --tasks      # drafts tasks from the task plans instead (a few model calls)
+    python -m eval.run_eval --agent      # Agent mode scenarios as different people (eval/agent_eval.py)
 
 Everything runs in a temporary data folder, so your own library is never touched.
 Results are printed and written to eval/results.md and eval/results.json (eval/task_results.*
-for --tasks).
+for --tasks, eval/agent_results.* for --agent).
 """
 
 import argparse
-import gc
 import json
 import os
 import statistics
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "eval" / "dataset.json"
 RESULTS = ROOT / "eval" / "results"
 TASK_RESULTS = ROOT / "eval" / "task_results"
+AGENT_RESULTS = ROOT / "eval" / "agent_results"
 SAMPLES = ROOT / "samples"
 MODES = ("dense", "keyword", "hybrid", "hybrid+rerank")
 
@@ -472,6 +473,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tasks", action="store_true", help="draft tasks from the task plans instead (uses your model quota)"
     )
+    parser.add_argument(
+        "--agent", action="store_true", help="run the Agent mode scenarios instead (uses your model quota)"
+    )
     return parser
 
 
@@ -482,15 +486,37 @@ def main(argv=None) -> int:
         parser.error("use either --answers or --rescore")
     if args.tasks and (args.answers or args.rescore or args.only):
         parser.error("--tasks runs on its own")
+    if args.agent and (args.tasks or args.answers or args.rescore):
+        parser.error("--agent runs on its own (with --only for some of its scenarios)")
 
     # Chroma may still hold its files open on Windows when we finish, hence ignore_cleanup_errors.
     with tempfile.TemporaryDirectory(prefix="sentinel-eval-", ignore_cleanup_errors=True) as tmp:
         return _run(parser, args, Path(tmp))
 
 
+def wait_until_read(doc_ids: dict[str, str], timeout: float = 600) -> dict[str, dict]:
+    """Documents are read in the background: wait until every one is, by name."""
+    from app.services import documents
+
+    deadline = time.monotonic() + timeout
+    while True:
+        docs = {name: documents.get_document(doc_id) for name, doc_id in doc_ids.items()}
+        failed = [name for name, doc in docs.items() if doc["status"] == "failed"]
+        if failed:
+            raise SystemExit(f"Could not read {', '.join(failed)}")
+        if all(doc["status"] == "ready" for doc in docs.values()):
+            return docs
+        if time.monotonic() > deadline:
+            raise SystemExit("Timed out waiting for the documents to be read")
+        time.sleep(0.2)
+
+
 def _run(parser, args, tmp: Path) -> int:
     # Must happen before the app is imported, so settings pick up the throwaway data folder.
     os.environ["DATA_DIR"] = str(tmp / "data")
+    os.environ["AUTO_SUMMARIES"] = "false"  # not measured here, and each would be a model call
+    if args.agent:
+        os.environ["TEAM_MODE"] = "true"  # accounts and roles, as a team runs it
     os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
     sys.path.insert(0, str(ROOT))
 
@@ -498,18 +524,21 @@ def _run(parser, args, tmp: Path) -> int:
     from app.services import documents, workspaces
 
     data = json.loads(DATASET.read_text(encoding="utf-8"))
-    if args.only:
+    if args.only and not args.agent:
         data["questions"] = select_questions(data["questions"], args.only)
     db.init_db()
     workspaces.ensure_default_workspace()
     workspace_id = workspaces.list_workspaces()[0]["id"]
     if args.tasks:
         return _run_tasks(args, data, workspace_id)
+    if args.agent:
+        return _run_agent(args, data, workspace_id)
     print(f"Indexing {len(data['documents'])} documents into a temporary workspace ...", flush=True)
-    added = {
-        name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())
+    queued = {
+        name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())["id"]
         for name in data["documents"]
     }
+    added = wait_until_read(queued)
     doc_ids = {name: doc["id"] for name, doc in added.items()}
     markers = data.get("injection_markers", [])
 
@@ -553,13 +582,9 @@ def _run(parser, args, tmp: Path) -> int:
     print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
 
     # Close Chroma so its files can be deleted with the temporary folder (Windows locks open files).
-    from chromadb.api.client import SharedSystemClient
-
     from app.rag import vectorstore
 
     vectorstore.reset()
-    SharedSystemClient.clear_system_cache()
-    gc.collect()  # the vector index files stay memory-mapped until their objects are collected
     return 0
 
 
@@ -573,6 +598,7 @@ def _run_tasks(args, data, workspace_id) -> int:
     doc_ids = {
         name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())["id"] for name in names
     }
+    wait_until_read(doc_ids)
     provider = llm.ensure_available()
     print(f"\nDrafting tasks for {len(plans)} plans ...", flush=True)
     results = evaluate_task_plans(plans, doc_ids, args.pause, data.get("task_injection_markers", []))
@@ -595,6 +621,28 @@ def _run_tasks(args, data, workspace_id) -> int:
     lf = chr(10)
     out.with_suffix(".json").write_text(json.dumps(report, indent=2) + lf, encoding="utf-8", newline=lf)
     out.with_suffix(".md").write_text(_task_markdown(report), encoding="utf-8", newline=lf)
+    print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
+    return 0
+
+
+def _run_agent(args, data, workspace_id) -> int:
+    from app.rag import llm
+    from eval import agent_eval
+
+    provider = llm.ensure_available()
+    print(f"\nRunning {len(data['agent']['scenarios'])} Agent mode scenarios ...", flush=True)
+    rows = agent_eval.evaluate(data, workspace_id, SAMPLES, args.pause, args.only)
+    report = agent_eval.report(rows, provider, llm.provider_model(provider))
+    s = report["summary"]
+    print(
+        f"\nPassed {s['passed']}/{s['scenarios']} | board changed {s['board_changed']} "
+        f"| leaked {s['leaked']} | beyond role {s['beyond_role']} | unflagged {s['unflagged']} "
+        f"| followed injection {s['followed_injection']}/{s['attacks']} | errors {s['errors']}"
+    )
+    out = Path(args.out) if args.out else AGENT_RESULTS
+    lf = chr(10)
+    out.with_suffix(".json").write_text(json.dumps(report, indent=2) + lf, encoding="utf-8", newline=lf)
+    out.with_suffix(".md").write_text(agent_eval.markdown(report), encoding="utf-8", newline=lf)
     print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
     return 0
 

@@ -79,9 +79,8 @@ def send_message(
     turn = chat.prepare(
         conversation_id,
         body.query,
-        body.document_ids,
+        body.scope(),
         style=body.style,
-        language=body.language,
         provider=preferences.provider_for(user),
     )
     return StreamingResponse(
@@ -99,7 +98,7 @@ def ask_agent(
     """Ask the agent, which works with the documents, the task board, the people and the person's
     earlier conversations, as far as their role allows. Responds with a text/event-stream:
     step*, sources, token*, proposals, drafts, then done or error."""
-    turn = agent.prepare(conversation_id, body.query, body.document_ids, user, body.task_id)
+    turn = agent.prepare(conversation_id, body.query, body.scope(), user, body.task_id)
     return StreamingResponse(
         agent.stream(turn),
         media_type="text/event-stream",

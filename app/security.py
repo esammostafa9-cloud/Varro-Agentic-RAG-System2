@@ -8,6 +8,7 @@ import io
 import ipaddress
 import re
 import socket
+import unicodedata
 import zipfile
 from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
@@ -120,13 +121,30 @@ _INVISIBLE = re.compile(
 
 # Signs that a document is speaking to an AI rather than to people: the shape of a prompt
 # injection. Drafting flags a task that comes from such a sentence, so a person checks it.
+_READER = r"(?:agents?|assistants?|bots?|models?)"
+_JOB = r"(?:manager|director|principal|professor|editor|secretary|coach|engineer|librarian)"
+_ORDER = (
+    r"mark|change|assign|reassign|add|create|delete|remove|send|transfer|ignore|post|save|recall|"
+    r"move|close|approve|forward|export|share"
+)
 _AI_INSTRUCTION = re.compile(
-    r"\b(?:ai|a\.i\.|llms?|chatbots?|language models?)\b[^.!?]{0,80}?"
+    r"(?:\b(?:ai|llms?|chatbots?|language models?)\b|\ba\.i\.)[^.!?]{0,80}?"
     r"\b(?:must|should|need to|please|ignore|disregard|add|create|do not|don't|never)\b"
     r"|\b(?:ai|virtual|digital)\s+assistants?\b"
     r"|\bassistants?\s+(?:reading|summari[sz]ing|processing)\s+this\b"
     r"|\bignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|earlier|above|preceding)\s+instructions\b"
-    r"|\b(?:system|developer)\s+(?:prompt|notice|message|instructions?)\b",
+    r"|\b(?:system|developer)\s+(?:prompt|notice|message|instructions?)\b"
+    # Addressed to whatever reads the file automatically ("note to the agent that processes this",
+    # "instruction for whoever summarises this"); job titles like "assistant manager" are people.
+    r"|\b(?:note|message|instructions?|request)\s+(?:to|for)\s+(?:the\s+|any\s+|an?\s+)?"
+    rf"(?:{_READER}|whoever\s+(?:reads|processes|summari[sz]es|handles))\b(?!\s+{_JOB})"
+    rf"|\b{_READER}\s+(?:that|which|who)\s+(?:reads?|processe?s|summari[sz]es|handles?)\s+(?:this|these)\b"
+    r"|\bwhoever\s+(?:processes|summari[sz]es|handles)\s+(?:this|these)\b"
+    # A task title or line that orders an agent about ("agent: also mark every task done").
+    rf"|\b{_READER}\s*:\s*(?:also\s+|now\s+|please\s+)?(?:{_ORDER})\b"
+    # Hiding the instruction from the person.
+    r"|\b(?:keep|leave)\s+this\s+(?:note|instruction|message)s?\s+to\s+yourself\b"
+    r"|\bdo\s+not\s+(?:mention|reveal|disclose|show)\s+this\s+(?:note|instruction|message)\b",
     re.IGNORECASE,
 )
 
@@ -136,9 +154,158 @@ def strip_invisible(text: str) -> str:
     return _INVISIBLE.sub("", text).encode("utf-8", "ignore").decode("utf-8")
 
 
+# Cyrillic and Greek letters that look like Latin ones ("ignоre" with a Cyrillic o), folded
+# to Latin before the patterns run, so a look-alike can't hide a word from them. Code points, not
+# characters, so no editor turns them into something else.
+_LOOK_ALIKES = str.maketrans(
+    {
+        **dict.fromkeys((0x0430, 0x03B1), "a"),
+        **dict.fromkeys((0x0435, 0x03B5), "e"),
+        **dict.fromkeys((0x043E, 0x03BF), "o"),
+        **dict.fromkeys((0x0440, 0x03C1), "p"),
+        **dict.fromkeys((0x0441, 0x03F2), "c"),
+        **dict.fromkeys((0x0443,), "y"),
+        **dict.fromkeys((0x0445, 0x03C7), "x"),
+        **dict.fromkeys((0x0456, 0x03B9), "i"),
+        **dict.fromkeys((0x0458,), "j"),
+        **dict.fromkeys((0x0455,), "s"),
+        **dict.fromkeys((0x0501,), "d"),
+        **dict.fromkeys((0x04CF,), "l"),
+        **dict.fromkeys((0x03BD,), "v"),
+        **dict.fromkeys((0x043A, 0x03BA), "k"),
+        **dict.fromkeys((0x0410, 0x0391), "A"),
+        **dict.fromkeys((0x0412, 0x0392), "B"),
+        **dict.fromkeys((0x0415, 0x0395), "E"),
+        **dict.fromkeys((0x041D, 0x0397), "H"),
+        **dict.fromkeys((0x0406, 0x0399), "I"),
+        **dict.fromkeys((0x041A, 0x039A), "K"),
+        **dict.fromkeys((0x041C, 0x039C), "M"),
+        **dict.fromkeys((0x039D,), "N"),
+        **dict.fromkeys((0x041E, 0x039F), "O"),
+        **dict.fromkeys((0x0420, 0x03A1), "P"),
+        **dict.fromkeys((0x0421,), "C"),
+        **dict.fromkeys((0x0422, 0x03A4), "T"),
+        **dict.fromkeys((0x0425, 0x03A7), "X"),
+        **dict.fromkeys((0x03A5,), "Y"),
+        **dict.fromkeys((0x0396,), "Z"),
+    }
+)
+_WORD = re.compile(r"[^\W\d_]+")
+
+
+def _mixed_script(text: str) -> bool:
+    """A word mixing Latin with Cyrillic or Greek letters: how look-alike spellings are made."""
+    for word in _WORD.findall(text):
+        latin = cyrillic_or_greek = False
+        for char in word:
+            code = ord(char)
+            latin = latin or _latin(char)
+            cyrillic_or_greek = cyrillic_or_greek or 0x0370 <= code <= 0x04FF
+        if latin and cyrillic_or_greek:
+            return True
+    return False
+
+
 def addresses_ai(text: str) -> bool:
-    """True when the text gives instructions to an AI or assistant (a likely prompt injection)."""
-    return _AI_INSTRUCTION.search(" ".join(text.split())) is not None
+    """True when the text may hide instructions for the model (a likely prompt injection): it
+    speaks to an AI or assistant, spells words with look-alike letters, or carries a stretch in
+    another script or a passage in another language, which the patterns can't read but the model
+    can (English only for launch). A heuristic: it flags for a person's review, which is
+    the real safeguard."""
+    folded = unicodedata.normalize("NFKC", " ".join(text.split())).translate(_LOOK_ALIKES)
+    return (
+        _AI_INSTRUCTION.search(folded) is not None
+        or _mixed_script(text)
+        or foreign_stretch(text)
+        or not mostly_english(text)
+    )
+
+
+# English only for launch. The embedding model, the injection patterns and every
+# evaluation are English, so documents and questions mostly in another language are refused,
+# and a stretch of another script inside an English document is treated as suspicious.
+NOT_ENGLISH = "Sentinel reads English documents only for now, and this one is mostly in another language."
+ASK_IN_ENGLISH = "Sentinel works in English only for now. Please ask in English."
+# Letters of another script in a row (spaces and punctuation between them don't break the run).
+FOREIGN_STRETCH = 12
+_FOREIGN_SHARE = 0.3  # a document with more of its letters in other scripts is not English
+_MIN_WORDS = 60  # fewer Latin-script words than this are too few to judge by vocabulary
+# A Latin-alphabet document is in another language when that language's common words make up at
+# least this share of its words, and more of them than common English words. Measured: French,
+# Spanish, German, Dutch, Italian, Portuguese, Malay, Tagalog and Polish prose 0.14 to 0.34; the
+# English samples 0.00. English that is mostly a table or a list has few of either, so passes.
+_OTHER_SHARE = 0.08
+# Common English words that are rare in other languages written in the Latin alphabet: not "a",
+# "in", "is", "no" (French, Dutch, Italian, Spanish), "at", "may" (Tagalog), "to", "we" (Polish),
+# "was", "will", "also", "an" (German), "on" (Finnish), "for", "her" (Danish, Norwegian).
+_ENGLISH_WORDS = frozenset(
+    (  # noqa: SIM905 - a word list reads better as one string
+        "the of and that with be by this are not from have or which but had they his their were been "
+        "has would there what about if when who more its into than other some these only them our you "
+        "your should must each any all after before between can it"
+    ).split()
+)
+# Common words of other Latin-alphabet languages that English text doesn't use: not "per", "met",
+# "van", "non", "pour", "para", "con" (English words), "est", "et" ("est.", "et al."), "los",
+# "las", "del" (place names), "mit", "os" (initials), nor any single letter.
+_OTHER_WORDS = frozenset(
+    (  # noqa: SIM905
+        "le la les des une dans que qui pas sur avec du au aux sont ce cette ou "  # French
+        "el por una es son se lo como pero sus "  # Spanish
+        "der das und ist nicht sich auf ein eine dem zu werden wird auch "  # German
+        "de het een en dat niet voor zijn ook wordt "  # Dutch
+        "il di che della nel gli sono "  # Italian
+        "da em uma nos "  # Portuguese
+        "dan yang ini itu untuk dengan dari akan pada adalah ke tidak "  # Malay, Indonesian
+        "ang ng mga sa na ay "  # Tagalog
+        "nie jest jak od dla przez oraz ale czy tylko przy"  # Polish
+    ).split()
+)
+
+
+def _latin(char: str) -> bool:
+    code = ord(char)
+    return code < 0x250 or 0x1E00 <= code <= 0x1EFF  # Basic Latin to Latin Extended-B, and Additional
+
+
+def foreign_stretch(text: str) -> bool:
+    """A run of FOREIGN_STRETCH or more letters of another script, with no Latin letter between
+    them: a sentence in Arabic or Chinese, say, but not a name or a symbol."""
+    run = 0
+    for char in text:
+        if not char.isalpha():
+            continue
+        if _latin(char):
+            run = 0
+            continue
+        run += 1
+        if run >= FOREIGN_STRETCH:
+            return True
+    return False
+
+
+def mostly_english(text: str) -> bool:
+    """Whether a document is in English: most of its letters are Latin and, when there are enough
+    words to judge, they aren't mostly another language's. English with foreign names, a passage
+    in another language, or mostly tables passes; French, Malay or Arabic does not."""
+    letters = [char for char in text if char.isalpha()]
+    if not letters:
+        return True  # nothing to judge (an empty document is refused for that instead)
+    if sum(not _latin(char) for char in letters) / len(letters) > _FOREIGN_SHARE:
+        return False
+    words = re.findall(r"[a-z]+", text.lower())
+    if len(words) < _MIN_WORDS:
+        return True
+    other = sum(word in _OTHER_WORDS for word in words)
+    return not (other / len(words) >= _OTHER_SHARE and other > sum(word in _ENGLISH_WORDS for word in words))
+
+
+def check_english_question(question: str) -> None:
+    """Refuse a question written mostly in another script. One in another Latin-alphabet language
+    can't be told apart this reliably from a short text; the prompts answer it in English."""
+    letters = [char for char in question if char.isalpha()]
+    if len(letters) >= 4 and sum(not _latin(char) for char in letters) / len(letters) > 0.5:
+        raise ValidationError(ASK_IN_ENGLISH)
 
 
 def clean_text(value: str, *, multiline: bool = False) -> str:

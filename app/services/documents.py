@@ -18,7 +18,7 @@ from app import db
 from app.config import settings
 from app.errors import ConflictError, NotFoundError, ValidationError
 from app.rag import ingestion, keyword, llm, ocr, pdf, vectorstore, web
-from app.security import detect_kind, sanitize_filename
+from app.security import NOT_ENGLISH, detect_kind, mostly_english, sanitize_filename
 from app.services import access, workspaces
 
 logger = logging.getLogger(__name__)
@@ -31,9 +31,12 @@ MEDIA_TYPES = {
     "url": "text/plain; charset=utf-8",
 }
 STORAGE_EXT = {"pdf": ".pdf", "docx": ".docx", "txt": ".txt", "md": ".md", "url": ".txt"}
-# Documents a workspace may have waiting, being read or failed at once: each keeps its file on
-# disk and queued ones hold the single reader, so this bounds both.
-MAX_UNFINISHED = 20
+# A workspace's reading queue (one reader works through it) and its failed files (each keeps
+# its file on disk for Retry): both bounded. A full queue is temporary: the page waits and tries
+# again (its words start with QUEUE_FULL).
+MAX_QUEUED = 200
+MAX_FAILED = 50
+QUEUE_FULL = "The reading queue is full. Add more in a moment, once some have been read."
 STORED_NAME = re.compile(r"^[0-9a-f]{32}\.(pdf|docx|txt|md)$")
 
 
@@ -65,6 +68,22 @@ def list_documents(workspace_id: str) -> list[dict]:
             (workspace_id,),
         ).fetchall()
     return [_row_to_dict(r) for r in rows]
+
+
+PROGRESS_SHOWN = 500
+
+
+def progress(workspace_id: str) -> list[dict]:
+    """The documents still being read or summarised: what the page polls while that goes on,
+    instead of the whole list."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"""SELECT id, status, progress, error, summary_status FROM documents
+                WHERE workspace_id = ? AND (status IN ('queued', 'processing') OR summary_status = 'pending')
+                ORDER BY created_at LIMIT {PROGRESS_SHOWN}""",  # noqa: S608
+            (workspace_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def count_documents(workspace_id: str) -> int:
@@ -117,22 +136,28 @@ def _already_here(row, message: str) -> ConflictError:
 
 
 def _check_room(workspace_id: str) -> None:
+    """Room in the reading queue, and not too many failed files kept (each keeps its file)."""
     with db.connect() as conn:
-        unfinished = conn.execute(
-            "SELECT COUNT(*) FROM documents WHERE workspace_id = ? AND status != 'ready'", (workspace_id,)
-        ).fetchone()[0]
-    if unfinished >= MAX_UNFINISHED:
+        queued, failed = conn.execute(
+            "SELECT COALESCE(SUM(status IN ('queued', 'processing')), 0), "
+            "COALESCE(SUM(status = 'failed'), 0) FROM documents WHERE workspace_id = ?",
+            (workspace_id,),
+        ).fetchone()
+    if failed >= MAX_FAILED:
         raise ConflictError(
-            f"{unfinished} documents in this workspace are waiting to be read or could not be read. "
-            "Add more once they finish, or remove the ones that failed."
+            f"{failed} documents in this workspace could not be read. Remove them, or try them again, "
+            "before adding more."
         )
+    if queued >= MAX_QUEUED:
+        raise ConflictError(QUEUE_FULL)
 
 
-def may_remove(user: dict, doc: dict) -> bool:
-    """Managers remove any document; anyone else only what they added themselves."""
-    return access.has_role(user, doc["workspace_id"], "manager") or (
-        doc.get("created_by") is not None and doc["created_by"] == user["id"]
-    )
+def may_remove(user: dict, doc: dict, *, manager: bool | None = None) -> bool:
+    """Managers remove any document; anyone else only what they added themselves. A list of
+    documents passes `manager`, looked up once, rather than asking the database per document."""
+    if manager is None:
+        manager = access.has_role(user, doc["workspace_id"], "manager")
+    return manager or (doc.get("created_by") is not None and doc["created_by"] == user["id"])
 
 
 def add_upload(workspace_id: str, filename: str, data: bytes, created_by: str | None = None) -> dict:
@@ -358,6 +383,44 @@ def _set_status(document_id: str, status: str, progress: str = "", error: str | 
     return cur.rowcount == 1
 
 
+def _write_index(conn, row, parsed, chunks, vectors) -> None:
+    """Put a document's passages in the search index and its OCR line boxes in `conn` (the
+    caller holds _commit_lock)."""
+    document_id = row["id"]
+    vectorstore.delete_document(document_id)  # a retry starts clean
+    vectorstore.add_chunks(
+        workspace_id=row["workspace_id"],
+        document_id=document_id,
+        filename=row["filename"],
+        kind=row["kind"],
+        chunks=chunks,
+        vectors=vectors,
+        marked=bool(row["flagged"]),
+    )
+    conn.execute("DELETE FROM ocr_layouts WHERE document_id = ?", (document_id,))
+    conn.executemany(
+        "INSERT INTO ocr_layouts (document_id, page, lines) VALUES (?, ?, ?)",
+        [(document_id, page, ocr.dump_lines(lines)) for page, lines in parsed.ocr_lines.items()],
+    )
+
+
+def reindex(document_id: str) -> int:
+    """Rebuild a document's passages from its original file, leaving everything else about it
+    (summary, tasks, versions, status) as it is, and calling no model: a restored backup has no
+    search index (app/backup.py). Returns how many passages it has."""
+    row = _get_row(document_id)
+    parsed = ingestion.parse(row["kind"], _store_path(row["storage_name"]))
+    chunks = ingestion.chunk(parsed)
+    if not chunks:
+        raise ValidationError("No readable text was found in this file")
+    vectors = vectorstore.embed_chunks(chunks)
+    with _commit_lock, db.connect() as conn:
+        _write_index(conn, row, parsed, chunks, vectors)
+        conn.execute("UPDATE documents SET chunk_count = ? WHERE id = ?", (len(chunks), document_id))
+    keyword.invalidate(row["workspace_id"])
+    return len(chunks)
+
+
 def process(document_id: str) -> None:
     """Read, split and index one queued document. Never raises: failures are recorded on it."""
     try:
@@ -374,6 +437,8 @@ def process(document_id: str) -> None:
         chunks = ingestion.chunk(parsed)
         if not chunks:
             raise ValidationError("No readable text was found in this file")
+        if not mostly_english(" ".join(page.text for page in parsed.pages)):
+            raise ValidationError(NOT_ENGLISH)  # English only for launch
         if len(chunks) > settings.max_chunks_per_document:
             raise ValidationError(
                 "This document is too long to index "
@@ -388,22 +453,8 @@ def process(document_id: str) -> None:
                 _get_row(document_id)
             except NotFoundError:
                 return  # deleted while it was being read
-            vectorstore.delete_document(document_id)  # a retry starts clean
-            vectorstore.add_chunks(
-                workspace_id=workspace_id,
-                document_id=document_id,
-                filename=row["filename"],
-                kind=kind,
-                chunks=chunks,
-                vectors=vectors,
-                marked=bool(row["flagged"]),
-            )
             with db.connect() as conn:
-                conn.execute("DELETE FROM ocr_layouts WHERE document_id = ?", (document_id,))
-                conn.executemany(
-                    "INSERT INTO ocr_layouts (document_id, page, lines) VALUES (?, ?, ?)",
-                    [(document_id, page, ocr.dump_lines(lines)) for page, lines in parsed.ocr_lines.items()],
-                )
+                _write_index(conn, row, parsed, chunks, vectors)
                 conn.execute(
                     "UPDATE documents SET page_count = ?, chunk_count = ?, ocr_pages = ?, "
                     "summary_status = ?, status = 'ready', progress = '', error = NULL WHERE id = ?",

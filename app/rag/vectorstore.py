@@ -1,5 +1,6 @@
 """Persistent Chroma vector store. One collection; chunks are scoped by workspace and document."""
 
+import gc
 import logging
 from collections.abc import Sequence
 from functools import lru_cache
@@ -41,8 +42,16 @@ def get_store() -> Chroma:
 
 
 def reset() -> None:
-    """Forget open stores (used when the data folder changes, e.g. in tests)."""
+    """Forget and close open stores (when the data folder changes: tests, the evaluation).
+
+    Chroma keeps every client in a process-wide cache that holds its index files open, and the
+    files stay memory-mapped until their objects are collected; without both, each data folder
+    used leaves four files open (Windows then runs out after a few hundred)."""
+    from chromadb.api.client import SharedSystemClient
+
     _open.cache_clear()
+    SharedSystemClient.clear_system_cache()
+    gc.collect()
 
 
 def chunk_id(document_id: str, index: int) -> str:
@@ -91,7 +100,16 @@ def add_chunks(
     )
 
 
+class Excluding(frozenset):
+    """A search scope given as the documents to leave out: with thousands of documents, leaving
+    out a few is a short list where naming all the others is not. Empty means every document."""
+
+
 def _filter(workspace_id: str, document_ids: Sequence[str] | None) -> dict:
+    if isinstance(document_ids, Excluding):
+        if not document_ids:
+            return {"workspace_id": workspace_id}
+        return {"$and": [{"workspace_id": workspace_id}, {"document_id": {"$nin": list(document_ids)}}]}
     if document_ids:
         return {
             "$and": [

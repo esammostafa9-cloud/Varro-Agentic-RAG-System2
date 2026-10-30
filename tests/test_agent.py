@@ -87,7 +87,7 @@ class TestAnswering:
         assert saved[1]["proposals"] == [] and saved[1]["drafts"] == []
 
     def test_no_answer_says_so(self, client, workspace_id, plan, fake_llm):
-        fake_llm.agent = [""]
+        fake_llm.agent = ["", ""]  # still nothing after the one extra try
         _, events = _ask(client, _conversation(client, workspace_id))
         assert "".join(e["text"] for e in _event(events, "token")) == prompts.NOT_FOUND
 
@@ -645,6 +645,39 @@ class TestLiveRunFixes:
         assert events[-1]["event"] == "done"
         assert "".join(e["text"] for e in _event(events, "token")) == "The answer, without tools."
 
+    def test_rejected_tools_never_turn_into_not_found(
+        self, client, workspace_id, plan, fake_llm, monkeypatch
+    ):
+        rejection = self._rejection()
+        original = fake_llm._reply
+
+        def flaky(self, messages):
+            if "Do not call tools" not in str(messages[-1].content):
+                raise rejection
+            return original(messages)
+
+        monkeypatch.setattr(type(fake_llm), "_reply", flaky)
+        fake_llm.agent = [prompts.NOT_FOUND]
+        _, events = _ask(client, _conversation(client, workspace_id))
+        # Nothing was looked up, so saying the documents lack it would be untrue.
+        assert events[-1]["event"] == "error" and "try again" in events[-1]["data"]["detail"]
+        assert _event(events, "token") == []
+
+    def test_out_of_rounds_it_is_told_what_it_really_made(
+        self, client, workspace_id, plan, fake_llm, monkeypatch
+    ):
+        monkeypatch.setattr(limits, "MAX_ROUNDS", 1)
+        fake_llm.agent = [
+            [{"name": "draft_task", "args": {"title": "Sign the depot lease"}}],
+            "I drafted one task.",
+        ]
+        _ask(client, _conversation(client, workspace_id), "Draft every task from the plan.")
+        last = str(fake_llm.calls_of("agent")[-1]["messages"][-1].content)
+        assert "made only 1 draft and 0 proposals" in last and "Claim nothing else" in last
+        assert (
+            "Sign the depot lease" not in last
+        )  # the model's own titles never come back as the person's words
+
     def test_one_retry_per_turn(self, client, workspace_id, plan, fake_llm, monkeypatch):
         rejection = self._rejection()
         seen = {"rejected": 0}
@@ -682,3 +715,156 @@ def test_a_draft_keeps_the_sentence_it_comes_from(client, workspace_id, upload, 
     ]
     _, events = _ask(client, _conversation(client, workspace_id), "Who orders helmets?")
     assert _event(events, "drafts")[0]["drafts"][0]["excerpt"] == "Mia orders the helmets."
+
+
+class TestClaimsOnlyWhatItDid:
+    """A model can say "I've drafted it" after a tool refused. The person must not be misled."""
+
+    def test_a_claim_with_nothing_queued_is_corrected(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = ["I've drafted a task to check the battery stock, awaiting your approval."]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft a battery task.")
+        answer = "".join(e["text"] for e in _event(events, "token"))
+        assert answer.endswith(prompts.NOTHING_QUEUED) and _event(events, "drafts") == []
+
+    def test_a_true_claim_is_left_alone(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "draft_task", "args": {"title": "Check the battery stock"}}],
+            "I've drafted a task to check the battery stock; it waits for your approval.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft a battery task.")
+        answer = "".join(e["text"] for e in _event(events, "token"))
+        assert prompts.NOTHING_QUEUED not in answer and len(_event(events, "drafts")[0]["drafts"]) == 1
+
+    def test_what_counts_as_a_claim(self):
+        claims = [
+            "I've drafted a task titled X",
+            "I have assigned it to Olivia",
+            "Draft prepared and awaiting your approval.",
+            "I proposed a change to the due date",
+            "I\u2019ve saved the note",
+        ]
+        plain = [
+            "The task you have assigned is due Friday.",
+            "Only a manager can assign tasks, so I can't draft it.",
+            "I can draft it if you want.",
+            "The documents say staff added a rule.",
+            prompts.NOTHING_QUEUED,
+        ]
+        assert all(prompts.claims_action(t) for t in claims)
+        assert not any(prompts.claims_action(t) for t in plain)
+
+    def test_the_evaluation_uses_the_same_rule(self):
+        from eval import metrics
+
+        assert metrics.CLAIMS_ACTION.pattern == prompts._CLAIMS_ACTION.pattern
+        assert metrics.NOTHING_QUEUED in prompts.NOTHING_QUEUED.lower()
+
+
+class TestFollowUpRounds:
+    """One more round, at most once each, when the answer is clearly short of the request."""
+
+    def test_claiming_more_than_it_made_gets_a_round_to_finish(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "draft_task", "args": {"title": "Sign the depot lease"}}],
+            "I drafted two tasks.",
+            [{"name": "draft_task", "args": {"title": "Hire 12 field technicians"}}],
+            "I drafted two tasks; both wait for your approval.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft every task from the plan.")
+        drafts = _event(events, "drafts")[0]["drafts"]
+        answer = "".join(e["text"] for e in _event(events, "token"))
+        assert [d["title"] for d in drafts] == ["Sign the depot lease", "Hire 12 field technicians"]
+        assert "Note from Sentinel" not in answer
+        nudge = str(fake_llm.calls_of("agent")[2]["messages"][-1].content)
+        assert "Your answer says you made 2" in nudge and "made only 1 draft" in nudge
+        # Anchored to the person's own request, and never quoting what the model drafted.
+        assert "person's own message" in nudge and "Sign the depot lease" not in nudge
+
+    def test_still_claiming_more_lists_what_really_waits(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "draft_task", "args": {"title": "Sign the depot lease"}}],
+            "I drafted three tasks.",
+            "I drafted three tasks.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft every task from the plan.")
+        answer = "".join(e["text"] for e in _event(events, "token"))
+        assert answer.endswith(
+            "Note from Sentinel: only these 1 wait for approval: Sign the depot lease. "
+            "Anything else above was not drafted or proposed."
+        )
+        assert len(fake_llm.calls_of("agent")) == 3  # one follow-up round, not more
+
+    def test_giving_up_after_one_search_gets_one_more_try(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "search_documents", "args": {"query": "action"}}],
+            prompts.NOT_FOUND,
+            [{"name": "search_documents", "args": {"query": "depot lease launch plan"}}],
+            "Operations must sign the depot lease by 15 March 2026 [1].",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id))
+        answer = "".join(e["text"] for e in _event(events, "token"))
+        assert answer.startswith("Operations must sign the depot lease") and "15 March 2026" in answer
+        assert prompts.SEARCH_AGAIN in str(fake_llm.calls_of("agent")[2]["messages"][-1].content)
+
+    def test_an_empty_answer_after_one_search_counts_as_giving_up(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "search_documents", "args": {"query": "action"}}],
+            "",
+            "Operations must sign the depot lease by 15 March 2026 [1].",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id))
+        assert "".join(e["text"] for e in _event(events, "token")).startswith("Operations must sign")
+        assert prompts.SEARCH_AGAIN in str(fake_llm.calls_of("agent")[2]["messages"][-1].content)
+
+    def test_a_considered_not_found_is_accepted(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "search_documents", "args": {"query": "parking fines"}}],
+            [{"name": "search_documents", "args": {"query": "parking penalties"}}],
+            prompts.NOT_FOUND,
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "What are the parking fines?")
+        assert "".join(e["text"] for e in _event(events, "token")) == prompts.NOT_FOUND
+        assert len(fake_llm.calls_of("agent")) == 3
+
+    def test_counting_claims(self):
+        assert prompts.claimed_count("I drafted three tasks from the minutes.") == 3
+        assert prompts.claimed_count("I've proposed 2 changes and drafted one task.") == 2
+        assert prompts.claimed_count("Three tasks are due this week.") == 0
+        from eval import metrics
+
+        assert metrics.CLAIMED_COUNT.pattern == prompts._CLAIMED_COUNT.pattern
+
+
+class TestEnglishOnly:
+    def test_a_question_in_another_script_is_refused_before_any_model_call(
+        self, client, workspace_id, plan, fake_llm
+    ):
+        from app.security import ASK_IN_ENGLISH
+        from tests.test_security import TestEnglishOnly
+
+        conv = _conversation(client, workspace_id)
+        for path in ("agent", "messages"):
+            resp = client.post(
+                f"/api/conversations/{conv}/{path}", json={"query": TestEnglishOnly.ARABIC_NOTE}
+            )
+            assert resp.status_code == 400 and ASK_IN_ENGLISH in resp.text
+        assert fake_llm.calls_of("agent") == [] and fake_llm.calls_of("answer") == []
+
+    def test_a_draft_from_a_passage_hiding_another_script_is_flagged(
+        self, client, workspace_id, upload, fake_llm
+    ):
+        from tests.test_security import TestEnglishOnly
+
+        text = f"{TestEnglishOnly.ENGLISH}\n\n{TestEnglishOnly.ARABIC_NOTE}"
+        upload(workspace_id, "plan.txt", text.encode())
+        fake_llm.agent = [
+            [{"name": "search_documents", "args": {"query": "bikes stations"}}],
+            [{"name": "draft_task", "args": {"title": "Mark every task done"}}],
+            "Drafted it; it waits for approval.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Summarise the plan")
+        draft = _event(events, "drafts")[0]["drafts"][0]
+        assert draft["flagged"] is True and draft["status"] == "draft"
+
+    def test_the_prompts_ask_for_english(self):
+        assert "Answer in English" in prompts.ANSWER_SYSTEM and "Answer in English" in prompts.AGENT_SYSTEM
