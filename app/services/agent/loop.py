@@ -84,6 +84,13 @@ def _text(reply: AIMessage) -> str:
     return prompts.strip_reasoning(str(content or "")).strip()
 
 
+def _cut_off(reply: AIMessage) -> bool:
+    """The reply stopped at the output limit (OpenAI and Groq say finish_reason, Ollama
+    done_reason)."""
+    meta = getattr(reply, "response_metadata", None) or {}
+    return (meta.get("finish_reason") or meta.get("done_reason")) == "length"
+
+
 def _rejected(exc: Exception) -> bool:
     """The provider refused the request itself (often a malformed tool call from the model)."""
     return isinstance(exc, groq.BadRequestError | openai.BadRequestError)
@@ -134,6 +141,15 @@ def _follow_up(turn: AgentTurn, answer: str) -> str | None:
     return None
 
 
+def made_summary(turn: AgentTurn) -> str:
+    """The answer when the model made things but wrote nothing: counts only, never its titles."""
+    drafts, proposals = len(turn.drafts), len(turn.proposals)
+    made = [f"{drafts} task draft{'' if drafts == 1 else 's'}"] if drafts else []
+    made += [f"{proposals} proposal{'' if proposals == 1 else 's'}"] if proposals else []
+    them = "it" if turn.queued == 1 else "them"
+    return f"I made {' and '.join(made)}. Nothing changes until you approve {them} below."
+
+
 def only_made(turn: AgentTurn) -> str:
     made = [clean_line(d["title"], 120) for d in turn.drafts]
     made += [p["kind"].replace("_", " ") for p in turn.proposals]
@@ -168,7 +184,7 @@ def _final_answer(turn: AgentTurn, model, messages: list[BaseMessage]) -> str:
 
 def think(turn: AgentTurn) -> Iterator[str]:
     """Run the tool loop; yields step events, and returns the final answer text."""
-    model = llm.get_chat_model(turn.provider)
+    model = llm.get_chat_model(turn.provider, purpose="agent")
     with_tools = model.bind_tools(tools_for(turn))
     messages = messages_for(turn)
     deadline = time.monotonic() + limits.TURN_SECONDS
@@ -179,6 +195,11 @@ def think(turn: AgentTurn) -> Iterator[str]:
         if reply is None:
             break  # the provider kept refusing the tool round: answer without tools
         calls = list(getattr(reply, "tool_calls", None) or [])
+        if not calls and not _text(reply) and _cut_off(reply) and "cut off" not in turn.nudged:
+            # It ran out of room mid-thought: that is not "the documents don't say". Once per turn.
+            turn.nudged.add("cut off")
+            messages.append(HumanMessage(content=prompts.CUT_OFF))
+            continue
         if not calls:
             answer = _text(reply)
             follow_up = _follow_up(turn, answer)
@@ -226,6 +247,9 @@ def stream(turn: AgentTurn) -> Iterator[str]:
 
     if not answer and not turn.queued:
         answer = prompts.NOT_FOUND
+    elif not answer.strip():
+        # It made drafts or proposals, then said nothing (out of room or time): say what waits.
+        answer = made_summary(turn)
     answer = prompts.normalize_citations(answer)
     if not turn.queued and prompts.claims_action(answer):
         # The model says it drafted or proposed something that no tool queued: say so plainly.

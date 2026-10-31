@@ -8,7 +8,7 @@ from app.rag import prompts
 from app.services import agent
 from app.services.agent import limits, tools
 from app.services.agent import proposals as agent_proposals
-from tests.conftest import parse_sse
+from tests.conftest import CUT_OFF, parse_sse
 
 LAUNCH = (
     "Penang launch plan. Operations must sign the depot lease by 15 March 2026. "
@@ -23,7 +23,14 @@ READING = {
     "list_people",
     "follow_graph",
 }
-WRITING = {"draft_task", "propose_task_update", "propose_steps", "propose_comment", "propose_note"}
+WRITING = {
+    "draft_task",
+    "draft_tasks",
+    "propose_task_update",
+    "propose_steps",
+    "propose_comment",
+    "propose_note",
+}
 
 
 def _conversation(client, workspace_id) -> str:
@@ -269,10 +276,118 @@ class TestDrafts:
         assert "As a viewer" in fake_llm.calls_of("agent")[0]["messages"][0].content
 
     def test_drafts_per_turn_are_limited(self, client, workspace_id, plan, fake_llm):
-        many = [{"name": "draft_task", "args": {"title": f"Task {n}"}} for n in range(limits.MAX_CALLS)]
-        fake_llm.agent = [many, many, many, "Done."]
+        rounds = [
+            [{"name": "draft_task", "args": {"title": f"Task {r}-{n}"}} for n in range(limits.MAX_CALLS)]
+            for r in range(3)
+        ]
+        fake_llm.agent = [*rounds, "Done."]
         _, events = _ask(client, _conversation(client, workspace_id))
         assert len(_event(events, "drafts")[0]["drafts"]) == limits.MAX_PROPOSALS
+
+    def test_the_same_task_is_not_drafted_twice(self, client, workspace_id, plan, fake_llm):
+        # gpt-oss drafted "Sign lease for Jelutong depot" three times in one turn and ran out of
+        # rounds before the launch plan's other actions.
+        fake_llm.agent = [
+            [{"name": "draft_task", "args": {"title": "Sign lease for Jelutong depot"}}],
+            [{"name": "draft_task", "args": {"title": "sign the lease for jelutong depot!"}}],
+            [{"name": "draft_task", "args": {"title": "Sign lease for Jelutong depot."}}],
+            [{"name": "draft_task", "args": {"title": "Apply for the operating permit"}}],
+            "Drafted two.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft the launch plan's tasks")
+        drafted = _event(events, "drafts")[0]["drafts"]
+        assert [d["title"] for d in drafted] == [
+            "Sign lease for Jelutong depot",
+            "sign the lease for jelutong depot!",  # worded differently: a person can tell them apart
+            "Apply for the operating permit",
+        ]
+        results = _tool_results(fake_llm)
+        assert "Draft 1 made" in results[0] and "all at once with draft_tasks" in results[0]
+        assert results[2].startswith("Not drafted again: that task is already draft 1")
+
+    def test_a_whole_plan_is_drafted_in_one_call(self, client, workspace_id, plan, fake_llm):
+        # gpt-oss makes one tool call per round, so drafting a long plan one task at a time ran
+        # out of rounds three tasks in. Every item still goes through the single-draft checks.
+        fake_llm.agent = [
+            [
+                {"name": "search_documents", "args": {"query": "lease"}},
+                {
+                    "name": "draft_tasks",
+                    "args": {
+                        "tasks": [
+                            {"title": "Sign the depot lease", "assignee": "Farid Rahman", "passage": 1},
+                            {"title": "Apply for the permit", "assignee": "The legal team"},
+                            {"title": "Sign the depot lease"},  # a repeat
+                            {"title": "Pay the deposit", "due_date": "next Friday"},  # not a date
+                            "not an object",
+                            {"title": "Publish the prices", "due_date": "2026-05-25"},
+                        ]
+                    },
+                },
+            ],
+            "Drafted three; they wait for approval.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft the launch plan's tasks")
+        drafted = _event(events, "drafts")[0]["drafts"]
+        titles = [d["title"] for d in drafted]
+        assert titles == ["Sign the depot lease", "Apply for the permit", "Publish the prices"]
+        assert drafted[0]["source"]["document_id"] == plan["id"]
+        assert [d["assignee"] for d in drafted[:2]] == ["Farid Rahman", "The legal team"]
+        listing = _tool_results(fake_llm)[1].splitlines()
+        assert listing[0].startswith("1. Draft 1 made") and listing[2].startswith("3. Not drafted again")
+        assert listing[3].startswith("4. Error:") and listing[4] == "5. Error: each task must be an object."
+        assert {"draft_task", "draft_tasks"} <= {t["function"]["name"] for t in fake_llm.tools}
+
+    def test_a_reply_cut_off_by_the_limit_gets_another_round(self, client, workspace_id, plan, fake_llm):
+        # GPT-OSS ran out of room mid-reasoning and sent nothing; that read as "the documents
+        # don't say" twice over instead of drafting the plan.
+        fake_llm.agent = [
+            [{"name": "search_documents", "args": {"query": "lease"}}],
+            CUT_OFF,
+            [{"name": "draft_tasks", "args": {"tasks": [{"title": "Sign the depot lease", "passage": 1}]}}],
+            "Drafted one; it waits for approval.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft the launch plan's tasks")
+        assert [d["title"] for d in _event(events, "drafts")[0]["drafts"]] == ["Sign the depot lease"]
+        retry = fake_llm.calls_of("agent")[2]["messages"][-1].content
+        assert retry == prompts.CUT_OFF
+        assert "agent" in fake_llm.purposes  # the agent's model, with room to reason (llm.AGENT_MAX_TOKENS)
+
+    def test_drafts_with_no_closing_words_still_get_an_answer(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [
+                {
+                    "name": "draft_tasks",
+                    "args": {"tasks": [{"title": "Sign the lease"}, {"title": "Get the permit"}]},
+                }
+            ],
+            "",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft the launch plan's tasks")
+        text = "".join(e["text"] for e in _event(events, "token"))
+        assert text == "I made 2 task drafts. Nothing changes until you approve them below."
+        assert len(_event(events, "drafts")[0]["drafts"]) == 2  # and no "nothing was drafted" note
+
+    def test_a_second_cut_off_reply_is_not_retried_forever(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [CUT_OFF, CUT_OFF, CUT_OFF, CUT_OFF]
+        _, events = _ask(client, _conversation(client, workspace_id))
+        assert len(fake_llm.calls_of("agent")) <= 4 and events[-1]["event"] == "done"
+
+    def test_a_list_of_drafts_must_be_a_list(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [[{"name": "draft_tasks", "args": {"tasks": "Sign the lease"}}], "Nothing."]
+        _, events = _ask(client, _conversation(client, workspace_id))
+        assert not _event(events, "drafts")
+        assert _tool_results(fake_llm)[0].startswith("Error: tasks must be a list")
+
+    def test_a_document_owner_without_an_account_is_kept_as_named(self, client, workspace_id, plan, fake_llm):
+        fake_llm.agent = [
+            [{"name": "draft_task", "args": {"title": "Apply for the permit", "assignee": "The legal team"}}],
+            "Drafted.",
+        ]
+        _, events = _ask(client, _conversation(client, workspace_id), "Draft the launch plan's tasks")
+        assert _event(events, "drafts")[0]["drafts"][0]["assignee"] == "The legal team"
+        system = fake_llm.calls_of("agent")[0]["messages"][0].content
+        assert "goes in as the document names them" in system
 
     def test_invalid_drafts_are_refused_before_they_reach_the_board(
         self, client, workspace_id, plan, fake_llm

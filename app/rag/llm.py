@@ -26,7 +26,7 @@ from app.rag.web import _pinned_request
 from app.security import origin, resolve_model_endpoint
 
 PROVIDERS: tuple[LLMProvider, ...] = ("groq", "openai", "ollama")
-Purpose = Literal["chat", "extract"]
+Purpose = Literal["chat", "extract", "agent"]
 KeySource = Literal["saved", "environment"]
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 _SETTING_KEY = "llm_provider"
@@ -323,6 +323,10 @@ def remote_models(provider: str) -> list[str]:
 # against the same limit; low effort keeps the reply inside it and under Groq's free 8K tokens
 # a minute. A configured LLM_MAX_TOKENS larger than this is kept.
 EXTRACT_MAX_TOKENS = 3072
+# An agent round reasons, then writes tool calls (a whole plan's drafts in one draft_tasks) or the
+# answer, all within one limit. At the chat limit GPT-OSS ran out mid-reasoning and returned
+# nothing, which read as "the documents don't say". A larger LLM_MAX_TOKENS is kept.
+AGENT_MAX_TOKENS = 3072
 # Ollama's default context window is smaller than a prompt with 12 passages and silently cuts
 # the start of a longer one off.
 OLLAMA_CONTEXT = 8192
@@ -340,12 +344,17 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
     """A chat model for `provider`, with its current settings.
 
     "chat" answers questions. "extract" returns JSON: deterministic, with room for the reply,
-    brief reasoning on GPT-OSS and JSON mode on Ollama.
+    brief reasoning on GPT-OSS and JSON mode on Ollama. "agent" runs Agent mode's tool rounds,
+    with room to reason and then call the tools.
     """
     cfg = config(provider)
     extract = purpose == "extract"
     temperature = 0.0 if extract else settings.llm_temperature
-    limit = max(EXTRACT_MAX_TOKENS, settings.llm_max_tokens) if extract else settings.llm_max_tokens
+    limit = settings.llm_max_tokens
+    if extract:
+        limit = max(EXTRACT_MAX_TOKENS, limit)
+    elif purpose == "agent":
+        limit = max(AGENT_MAX_TOKENS, limit)
     if provider == "groq":
         from langchain_groq import ChatGroq
 

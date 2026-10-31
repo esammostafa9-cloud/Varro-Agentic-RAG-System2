@@ -332,7 +332,7 @@ class FeedbackOut(BaseModel):
 
 
 AnswerStyle = Literal["concise", "balanced", "detailed"]
-# Answers are in English only for launch. Accepted from pages and clients that still send
+# Answers are in English only (docs/DECISIONS.md). Accepted from pages and clients that still send
 # it; both values mean English.
 AnswerLanguage = Literal["auto", "English"]
 

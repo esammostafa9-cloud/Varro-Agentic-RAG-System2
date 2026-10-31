@@ -63,5 +63,8 @@ logs/
 # OS
 .DS_Store
 
-# Local Claude Code / editor tooling
+# Local editor and coding-assistant tooling, kept off the repo
 .claude/
+
+# Demo videos are shared outside the repo (too large; GitHub only plays them inline from uploads)
+docs/*.mp4

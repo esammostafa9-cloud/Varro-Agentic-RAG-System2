@@ -38,6 +38,16 @@ jobs:
           ruff check .
           ruff format --check .
 
+      # Known advisories fail the build. The four ignored are all in ChromaDB's HTTP server (its
+      # REST endpoints and its authorization providers) with no fixed release yet; this app embeds
+      # Chroma in its own process and never runs that server (app/rag/vectorstore.py). Drop them
+      # once chromadb ships a fix.
+      - name: Audit dependencies
+        run: >-
+          pip-audit -r requirements.txt --progress-spinner off
+          --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813
+          --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+
       - name: Python tests
         run: pytest --cov --cov-report=term
 

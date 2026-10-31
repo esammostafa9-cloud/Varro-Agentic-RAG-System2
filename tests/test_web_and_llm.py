@@ -13,6 +13,19 @@ PUBLIC = {"example.com": "93.184.215.14", "other.example": "93.184.215.15", "evi
 
 
 @pytest.fixture
+def own_data(tmp_path, monkeypatch):
+    """An empty, initialised data folder. These tests read provider settings from the database
+    but call the real Ollama check (app_env replaces it), so they need a folder of their own:
+    without one they read whatever data/ exists, which is a person's real data locally and
+    nothing at all in CI."""
+    from app import db
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    db.init_db()
+
+
+@pytest.fixture
 def fake_dns(monkeypatch):
     def fake_getaddrinfo(host, port, *args, **kwargs):
         if host in PUBLIC:
@@ -137,7 +150,7 @@ class TestFetchPage:
 
 class TestOllamaStatus:
     @pytest.fixture(autouse=True)
-    def clear_cache(self):
+    def clear_cache(self, own_data):
         llm._ollama_cache.clear()
         yield
         llm._ollama_cache.clear()
@@ -191,7 +204,7 @@ class TestFriendlyErrors:
         assert "too long" in chat.friendly_error(groq.APITimeoutError(request=self._req()))
         assert "too long" in chat.friendly_error(httpx.ReadTimeout("slow"))
 
-    def test_ollama_unreachable(self):
+    def test_ollama_unreachable(self, own_data):
         assert "Ollama" in chat.friendly_error(httpx.ConnectError("refused"))
 
     def test_unknown_error_is_generic(self):

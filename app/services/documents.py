@@ -438,7 +438,7 @@ def process(document_id: str) -> None:
         if not chunks:
             raise ValidationError("No readable text was found in this file")
         if not mostly_english(" ".join(page.text for page in parsed.pages)):
-            raise ValidationError(NOT_ENGLISH)  # English only for launch
+            raise ValidationError(NOT_ENGLISH)  # English only (docs/DECISIONS.md)
         if len(chunks) > settings.max_chunks_per_document:
             raise ValidationError(
                 "This document is too long to index "

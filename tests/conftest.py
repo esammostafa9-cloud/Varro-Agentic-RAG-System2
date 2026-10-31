@@ -26,6 +26,8 @@ from pydantic import Field
 
 from app.rag import prompts
 
+CUT_OFF = object()  # in ScriptedChatModel.agent: a reply that ran out of room before saying anything
+
 
 class ScriptedChatModel(BaseChatModel):
     """Fake chat model. Routes each call by its system prompt and records every call."""
@@ -33,8 +35,10 @@ class ScriptedChatModel(BaseChatModel):
     answers: list[str] = Field(default_factory=list)
     plans: list[str] = Field(default_factory=list)  # raw planner replies, used in order
     tasks: list[str] = Field(default_factory=list)  # raw task-drafting replies, used in order
-    # The assistant's turns, in order: a list of tool calls ({"name", "args"}) or the final text.
+    # The assistant's turns, in order: a list of tool calls ({"name", "args"}), the final text, or
+    # CUT_OFF (an empty reply that hit the output limit).
     agent: list[Any] = Field(default_factory=list)
+    purposes: list[str] = Field(default_factory=list)  # what each get_chat_model asked for
     tools: list[Any] = Field(default_factory=list)  # what bind_tools was given
     summary: str = (
         '{"summary": "A short test summary.", '
@@ -89,6 +93,9 @@ class ScriptedChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         reply = self._reply(messages)
+        if reply is CUT_OFF:
+            cut = AIMessage(content="", response_metadata={"finish_reason": "length"})
+            return ChatResult(generations=[ChatGeneration(message=cut)])
         if isinstance(reply, list):  # the assistant calls tools
             calls = [
                 {"name": c["name"], "args": c.get("args", {}), "id": f"call-{i}"} for i, c in enumerate(reply)
@@ -200,6 +207,7 @@ def app_env(tmp_path, monkeypatch, fake_llm, fake_reranker):
 
     def _fake_get_chat_model(provider: str | None = None, *, purpose: str = "chat") -> BaseChatModel:
         llm.ensure_available(provider)
+        fake_llm.purposes.append(purpose)
         return fake_llm
 
     monkeypatch.setattr(llm, "get_chat_model", _fake_get_chat_model)

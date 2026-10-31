@@ -11,6 +11,7 @@ speaks to an AI marks the turn as tainted (what it drafts or proposes is then fl
 """
 
 import logging
+import re
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -89,18 +90,36 @@ READING = [
     ),
 ]
 
+_DRAFT_FIELDS = {
+    "title": {"type": "string"},
+    "details": {"type": "string"},
+    "assignee": {
+        "type": "string",
+        "description": "A name from list_people, or the owner as the document names them",
+    },
+    "due_date": {"type": "string", "description": "YYYY-MM-DD"},
+    "passage": {"type": "integer", "description": "The passage number it comes from, if any"},
+}
+
 WRITING = [
     _spec(
         "draft_task",
         "Put a new task on the board as a draft. A person approves it before it is assigned and sent.",
-        {
-            "title": {"type": "string"},
-            "details": {"type": "string"},
-            "assignee": {"type": "string", "description": "A name from list_people"},
-            "due_date": {"type": "string", "description": "YYYY-MM-DD"},
-            "passage": {"type": "integer", "description": "The passage number it comes from, if any"},
-        },
+        _DRAFT_FIELDS,
         ["title"],
+    ),
+    _spec(
+        "draft_tasks",
+        "Put several new tasks on the board as drafts in one call, such as every action in a "
+        "document. A person approves each before it is assigned and sent.",
+        {
+            "tasks": {
+                "type": "array",
+                "description": "One entry per task",
+                "items": {"type": "object", "properties": _DRAFT_FIELDS, "required": ["title"]},
+            }
+        },
+        ["tasks"],
     ),
     _spec(
         "propose_task_update",
@@ -456,7 +475,8 @@ def _owner(turn: AgentTurn, name: str) -> tuple[dict | None, str | None]:
     return found, None
 
 
-def _draft_task(turn: AgentTurn, args: dict) -> str:
+def _draft_one(turn: AgentTurn, args: dict) -> str:
+    """Check one task and queue it as a draft; the reason as text when it isn't drafted."""
     full = _room(turn)
     if full:
         return full
@@ -467,6 +487,13 @@ def _draft_task(turn: AgentTurn, args: dict) -> str:
         checked = TaskCreate.model_validate(fields)
     except PydanticValidationError as exc:
         return _validation_message(exc)
+    same = next((n for n, d in enumerate(turn.drafts, 1) if _same_title(d["title"], checked.title)), None)
+    if same is not None:
+        # Some models re-draft the action they just drafted instead of moving on.
+        return (
+            f"Not drafted again: that task is already draft {same}. Draft the next action, or answer "
+            "if every action is drafted."
+        )
     try:
         passage = _passage(turn, args.get("passage"))
     except _UnknownPassage:
@@ -499,9 +526,43 @@ def _draft_task(turn: AgentTurn, args: dict) -> str:
     unknown = checked.assignee and owner is None
     note = " The assignee has no account here, so they won't be notified." if unknown else ""
     return (
-        f"Draft {len(turn.drafts)} will be put on the task board when you answer. It is not assigned "
-        f"or sent until a person approves it.{note}"
+        f"Draft {len(turn.drafts)} made. It goes on the task board when you answer, and is not "
+        f"assigned or sent until a person approves it.{note}"
     )
+
+
+NEXT_DRAFT = (
+    " If the request has more actions, draft the rest now, all at once with draft_tasks; otherwise answer."
+)
+
+
+def _draft_task(turn: AgentTurn, args: dict) -> str:
+    result = _draft_one(turn, args)
+    return result + NEXT_DRAFT if result.startswith("Draft ") else result
+
+
+def _draft_tasks(turn: AgentTurn, args: dict) -> str:
+    """Several drafts in one call: models that make one tool call per round would otherwise run
+    out of rounds a few tasks into a long plan. Each goes through the same checks as one draft."""
+    items = args.get("tasks")
+    if not isinstance(items, list) or not items:
+        return "Error: tasks must be a list of tasks, each with at least a title."
+    lines = []
+    for i, item in enumerate(items[: limits.MAX_PROPOSALS], 1):
+        result = _draft_one(turn, item) if isinstance(item, dict) else "Error: each task must be an object."
+        lines.append(f"{i}. {result}")
+    if len(items) > limits.MAX_PROPOSALS:
+        lines.append(f"Only the first {limits.MAX_PROPOSALS} were read.")
+    return "\n".join(lines) + "\nAnswer when every action the person asked for is drafted."
+
+
+def _title_words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.casefold())
+
+
+def _same_title(a: str, b: str) -> bool:
+    """The same task, written the same way give or take case, spacing and punctuation."""
+    return _title_words(a) == _title_words(b)
 
 
 def _propose_update(turn: AgentTurn, args: dict) -> str:
@@ -655,6 +716,7 @@ _RUN = {
     "list_people": _list_people,
     "follow_graph": _follow,
     "draft_task": _draft_task,
+    "draft_tasks": _draft_tasks,
     "propose_task_update": _propose_update,
     "propose_steps": _propose_steps,
     "propose_comment": _propose_comment,

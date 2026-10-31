@@ -230,6 +230,17 @@ class TestModelFactory:
         other = llm.build_chat_model("groq", "extract")
         assert other.max_tokens == 6000 and other.reasoning_effort is None
 
+    def test_agent_models_have_room_to_reason_and_call_tools(self, client, app_env, monkeypatch):
+        monkeypatch.setattr(app_env, "llm_max_tokens", 800)
+        agent = llm.build_chat_model("groq", "agent")
+        # At 800, GPT-OSS ran out mid-reasoning before calling a tool, and the turn read as
+        # "the documents don't say". It keeps the configured temperature and full reasoning.
+        assert agent.max_tokens == llm.AGENT_MAX_TOKENS and agent.reasoning_effort is None
+        assert llm.build_chat_model("groq").max_tokens == 800  # plain answers keep the setting
+        assert llm.build_chat_model("ollama", "agent").num_predict == llm.AGENT_MAX_TOKENS
+        monkeypatch.setattr(app_env, "llm_max_tokens", 6000)
+        assert llm.build_chat_model("groq", "agent").max_tokens == 6000  # a larger limit is kept
+
     def test_missing_groq_key_is_unavailable(self, client, app_env, monkeypatch):
         import pytest
 

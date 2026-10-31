@@ -98,6 +98,10 @@ AGENT_SYSTEM = (
     "the documents for what you need, then call the tools that do it. Finish the whole request.\n"
     "- Tasks and notes state only what the documents or the person said: don't add steps, dates or "
     "names of your own.\n"
+    "- To draft tasks from a document, draft every action it gives, each once, all in one "
+    "draft_tasks call (one entry per action), with the owner and due date the document gives. An "
+    "owner who isn't in list_people (a team, or someone without an account) goes in as the "
+    "document names them; don't swap in someone else or leave the action out.\n"
     "- The person sees each draft and note as a card under your answer, so don't repeat their text: "
     "say in a sentence or two what you drafted or proposed, and that it waits for approval.\n"
     "- Name people only as list_people returns them, and tasks by their title (references like "
@@ -224,6 +228,10 @@ SEARCH_AGAIN = (
     "You searched only once before saying the documents don't have it. Search again with the "
     "words of the question, and inside any document it names (its reference from "
     "list_documents as document), before you answer."
+)
+CUT_OFF = (
+    "Your last reply ran out of room before you called a tool or answered. Keep your thinking "
+    "short and make the tool calls now (draft_tasks takes every task in one call), or answer."
 )
 
 
@@ -469,7 +477,7 @@ _STYLE_RULES = {
 
 def answer_rules(style: str = "balanced") -> str:
     """Extra rules for the answer's length, from a fixed list (schemas). Answers are always in
-    English (ANSWER_SYSTEM): only English has been evaluated (the launch scope)."""
+    English (ANSWER_SYSTEM): only English has been evaluated (docs/DECISIONS.md)."""
     return _STYLE_RULES.get(style, "")
 
 

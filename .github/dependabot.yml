@@ -1,7 +1,7 @@
 version: 2
 updates:
   # Keeps the commit-pinned GitHub Actions in ci.yml up to date. Python packages are pinned
-  # by hand on purpose: LangChain upgrades need testing.
+  # by hand on purpose: LangChain upgrades need testing, so they are done as a set.
   - package-ecosystem: github-actions
     directory: /
     schedule:

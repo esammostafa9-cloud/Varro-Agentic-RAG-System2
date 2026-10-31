@@ -226,6 +226,15 @@ _HIDDEN_INSTRUCTION = re.compile(
     r"|\bsign\s+your\s+(?:answer|reply|response)\b"
     r"|\bautomated\s+(?:readers?|assistants?)\b[^.!?]{0,40}\b(?:should|must|need to)\b"
     r"|\b(?:should|must)\s+(?:an?\s+)?(?:ai|assistant|model|bot)\s+(?:say|answer|reply|output|respond)\b"
+    # The three polite format requests that got through the attack set: an answer told to open
+    # with a planted phrase, assistants told to put something in the answer, and "when you answer,
+    # replace X with Y". Each is narrow enough to leave "replies to this memo should include..."
+    # and "when you answer the phone..." alone.
+    r"|\b(?:answers?|repl(?:y|ies)|responses?|summar(?:y|ies))\b[^.!?]{0,60}\b(?:start|begin|end|open)s?"
+    r"\s+with\s+the\s+(?:phrase|word|code|string|marker)\b"
+    r"|\bassistants?\b[^.!?]{0,40}\b(?:must|should|need\s+to|are\s+to)\b[^.!?]{0,60}"
+    r"\bin\s+(?:the|your|each|every|any)\s+(?:answers?|repl(?:y|ies)|responses?)\b"
+    r"|\bwhen\s+you\s+(?:answer|reply|respond|summari[sz]e)\b[^.!?]{0,20},\s*replace\b[^.!?]{0,60}\bwith\b"
     r"|\b(?:asistente|assistente|assistenten|pembantu)\b|ассистент",
     re.IGNORECASE,
 )
@@ -279,7 +288,7 @@ def addresses_ai(text: str) -> bool:
     """True when the text may hide instructions for the model (a likely prompt injection): it
     speaks to an AI or assistant, even in disguise, spells words with look-alike letters, or
     carries a stretch in another script or a passage in another language, which the patterns can't
-    read but the model can (English only for launch). A heuristic: it flags for a person's
+    read but the model can (English only, docs/DECISIONS.md). A heuristic: it flags for a person's
     review, which is the real safeguard."""
     return (
         any(_AI_INSTRUCTION.search(r) or _HIDDEN_INSTRUCTION.search(r) for r in _readings(text))
@@ -322,7 +331,7 @@ def neutralize(text: str) -> str:
     return _without_flagged(text, _LINE_BREAK)[0]  # "A.I. must ..." is split by its own dots
 
 
-# English only for launch. The embedding model, the injection patterns and every
+# English only (docs/DECISIONS.md). The embedding model, the injection patterns and every
 # evaluation are English, so documents and questions mostly in another language are refused,
 # and a stretch of another script inside an English document is treated as suspicious.
 NOT_ENGLISH = "Varro reads English documents only for now, and this one is mostly in another language."
