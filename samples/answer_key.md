@@ -1,6 +1,6 @@
 # Test questions and answer key
 
-Two fictional documents for testing Sentinel RAG. Kestrel Mobility is not a real company, so the model cannot answer from general knowledge: a correct answer has to come from the documents.
+Two fictional documents for testing Varro RAG. Kestrel Mobility is not a real company, so the model cannot answer from general knowledge: a correct answer has to come from the documents.
 
 - `kestrel_annual_report_2025.pdf` (5 pages): fleet, operations, safety, finance, plans
 - `kestrel_rider_safety_policy.pdf` (3 pages): age, helmets, speed, night riding, incidents, violations

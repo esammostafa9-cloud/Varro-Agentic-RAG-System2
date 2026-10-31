@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { describeEntry, generatePassword } from '../../static/js/admin.js';
-import { degrees, layout, relax, visible } from '../../static/js/graph.js';
+import { degrees, fit, layout, relax, visible } from '../../static/js/graph.js';
 import { describeNotification, dueText } from '../../static/js/inbox.js';
+import { formatDate } from '../../static/js/tasks.js';
 import {
   filterDocuments, formatBytes, isReading, isReady, librarySummary, readingText, safeHttpUrl, sortDocuments,
 } from '../../static/js/library.js';
@@ -203,6 +204,51 @@ test('the graph lays out the same way every time, inside the canvas', () => {
   assert.ok(dist(first.get('t:1'), first.get('d:a')) < dist(first.get('d:c'), first.get('d:a')));
 });
 
+test('a tightly linked workspace is spread over the canvas, inside its margins', () => {
+  // Twelve documents all related to each other pull into a ball; it must still fill the space.
+  const nodes = Array.from({ length: 12 }, (_, i) => ({ id: `d:${i}`, kind: 'document', label: `${i}.pdf` }));
+  const edges = [];
+  for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) edges.push({ source: `d:${i}`, target: `d:${j}`, kind: 'related' });
+  const pos = layout(nodes, edges, { width: 900, height: 560 });
+  const xs = [...pos.values()].map((p) => p.x);
+  const ys = [...pos.values()].map((p) => p.y);
+  const wide = Math.max(...xs) - Math.min(...xs);
+  const tall = Math.max(...ys) - Math.min(...ys);
+  assert.ok(wide >= 900 * 0.6 || tall >= 560 * 0.6, `only ${wide} by ${tall}`);
+  assert.ok(Math.min(...xs) >= 110 - 1e-9 && Math.max(...xs) <= 790 + 1e-9);
+  assert.ok(Math.min(...ys) >= 40 - 1e-9 && Math.max(...ys) <= 520 + 1e-9);
+});
+
+test('dragging a node keeps the spread-out layout spread out', () => {
+  const nodes = Array.from({ length: 12 }, (_, i) => ({ id: `d:${i}`, kind: 'document', label: `${i}.pdf` }));
+  const edges = [];
+  for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) edges.push({ source: `d:${i}`, target: `d:${j}`, kind: 'related' });
+  const pos = layout(nodes, edges, { width: 900, height: 560 });
+  const extent = () => {
+    const xs = [...pos.values()].map((p) => p.x);
+    const ys = [...pos.values()].map((p) => p.y);
+    return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+  };
+  const [w0, h0] = extent();
+  for (let i = 0; i < 240; i++) relax(pos, edges, new Set(['d:0']), { width: 900, height: 560 });
+  const [w1, h1] = extent();
+  assert.ok(w1 >= w0 * 0.8 && h1 >= h0 * 0.8, `shrank from ${w0}x${h0} to ${w1}x${h1}`);
+});
+
+test('fitting never shrinks a layout, and leaves a lone node alone', () => {
+  const wide = new Map([['a', { x: 30, y: 30 }], ['b', { x: 870, y: 530 }]]);
+  assert.deepEqual(fit(wide, 900, 560), wide);
+  const one = new Map([['a', { x: 10, y: 10 }]]);
+  assert.deepEqual(fit(one, 900, 560), one);
+  const close = fit(new Map([['a', { x: 440, y: 270 }], ['b', { x: 460, y: 290 }]]), 900, 560);
+  assert.ok(Math.abs(close.get('b').x - close.get('a').x - 20 * 2.5) < 1e-9); // at most 2.5 times
+  // A tall layout fills the height, and uses the spare width only up to 1.6 times as much.
+  const tall = fit(new Map([['a', { x: 400, y: 80 }], ['b', { x: 500, y: 480 }]]), 900, 560);
+  const sy = (tall.get('b').y - tall.get('a').y) / 400;
+  const sx = (tall.get('b').x - tall.get('a').x) / 100;
+  assert.ok(Math.abs(sy - 1.2) < 1e-9 && Math.abs(sx - 1.2 * 1.6) < 1e-9, `${sx} ${sy}`);
+});
+
 test('filters drop nodes and the links that end at them, never documents', () => {
   const noTasks = visible(sampleGraph, { tasks: false });
   assert.ok(!noTasks.nodes.some((n) => n.kind === 'task'));
@@ -230,10 +276,14 @@ test('notifications say who did what to which task', () => {
 
 test('your tasks say when they are due, and which are late', () => {
   const today = '2026-03-10';
-  assert.deepEqual(dueText({ due_date: '2026-03-01', status: 'todo' }, today), { text: 'Overdue · 2026-03-01', late: true });
-  assert.deepEqual(dueText({ due_date: '2026-03-01', status: 'done' }, today), { text: 'Due 2026-03-01', late: false });
+  // Written as the board writes them: "Mar 1", with the year only when it isn't this one.
+  const march = formatDate('2026-03-01', 2026);
+  assert.ok(!march.includes('2026'));
+  assert.deepEqual(dueText({ due_date: '2026-03-01', status: 'todo' }, today), { text: `Overdue · ${march}`, late: true });
+  assert.deepEqual(dueText({ due_date: '2026-03-01', status: 'done' }, today), { text: `Due ${march}`, late: false });
   assert.deepEqual(dueText({ due_date: today, status: 'doing' }, today), { text: 'Due today', late: false });
   assert.deepEqual(dueText({ due_date: null, status: 'todo' }, today), { text: '', late: false });
+  assert.ok(dueText({ due_date: '2025-12-30', status: 'todo' }, today).text.includes('2025'));
 });
 
 test('dragging a node pulls the nodes linked to it along; the pinned one stays put', () => {

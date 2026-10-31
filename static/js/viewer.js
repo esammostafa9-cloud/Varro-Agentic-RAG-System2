@@ -1,4 +1,4 @@
-/* Sentinel RAG: source viewer. Shows the cited page with the passage highlighted. */
+/* Varro RAG: source viewer. Shows the cited page with the passage highlighted. */
 import { api } from './api.js';
 
 const $ = (id) => document.getElementById(id);

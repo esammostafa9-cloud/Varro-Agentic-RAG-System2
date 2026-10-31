@@ -136,6 +136,9 @@ def _user(row) -> dict:
 # sign in (its password hash is not a hash) and its address can't be typed (no dot after the @).
 # It is never listed, counted as an admin, offered as an assignee or changed by an admin.
 LOCAL_OWNER_EMAIL = "owner@localhost"
+# Nobody may take the agent's name (tasks.AGENT_NAME), nor its name from before the app was
+# renamed, which old tasks still carry until the next start migrates them (db._migrate).
+AGENT_NAMES = frozenset({"varro agent", "sentinel agent"})
 _NO_PASSWORD = "!"  # noqa: S105 - deliberately not a valid hash: nobody can sign in with it
 
 
@@ -242,7 +245,7 @@ def _real_person(user_id: str) -> dict:
 def _check_name_free(name: str, except_id: str | None = None) -> None:
     """Names pick people (the agent assigns by name), so two people can't share one."""
     wanted = " ".join(name.split()).casefold()
-    if wanted == "sentinel agent":
+    if wanted in AGENT_NAMES:
         raise ConflictError("That name is the agent's. Choose another.")
     with db.connect() as conn:
         rows = conn.execute("SELECT id, name FROM users WHERE id != ?", (except_id or "",)).fetchall()

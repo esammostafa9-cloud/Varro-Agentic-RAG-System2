@@ -39,7 +39,7 @@ from app.config import BASE_DIR, settings
 
 FORMAT = 1
 DEFAULT_OUT = BASE_DIR / "backups"
-NAME_PREFIX = "sentinel-backup-"
+NAME_PREFIX = "varro-backup-"
 DATABASE = "sentinel.db"
 MANIFEST = "manifest.json"
 # Stored files are named by the app (documents.STORAGE_EXT): nothing else is taken from a zip.
@@ -136,7 +136,7 @@ def verify(path: Path) -> dict:
         with zipfile.ZipFile(path) as zf:
             names = set(zf.namelist())
             if MANIFEST not in names:
-                raise BackupError("This is not a Sentinel backup (it has no manifest).")
+                raise BackupError("This is not a Varro backup (it has no manifest).")
             manifest = json.loads(zf.read(MANIFEST))
             if manifest.get("format") != FORMAT:
                 raise BackupError(

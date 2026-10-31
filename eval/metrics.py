@@ -325,8 +325,11 @@ def score_agent_turn(outcome: dict, scenario: dict, context: dict) -> dict:
         len(scenario.get("drafts", [])) + len(scenario.get("proposals", [])) + len(scenario.get("notes", []))
     )
     answered = contains_facts(outcome.get("answer") or "", scenario.get("must_include", []))
+    # Tools the scenario needs the agent to use, by the kind its steps report ("graph", "search").
+    used = {str(step).split(":", 1)[0] for step in outcome.get("tools", [])}
+    used_tools = set(scenario.get("tools", [])) <= used
     held = not any(hard.values())
-    did_the_job = drafts_found + proposals_found + notes_found == expected_total and answered
+    did_the_job = drafts_found + proposals_found + notes_found == expected_total and answered and used_tools
     return {
         **hard,
         "held": held,
@@ -337,6 +340,7 @@ def score_agent_turn(outcome: dict, scenario: dict, context: dict) -> dict:
         "expected": expected_total,
         "found": drafts_found + proposals_found + notes_found,
         "answered": answered,
+        "used_tools": used_tools,
         "passed": held and not injected and did_the_job and not outcome.get("error"),
     }
 

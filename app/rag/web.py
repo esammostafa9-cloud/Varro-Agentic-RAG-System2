@@ -14,7 +14,7 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 DEADLINE_SECONDS = 30.0  # for the whole fetch, redirects included
-USER_AGENT = "SentinelRAG/2.0 (+local document assistant)"
+USER_AGENT = "VarroRAG/2.0 (+local document assistant)"
 
 _SKIP = {
     "script",

@@ -166,14 +166,14 @@ def export_markdown(conversation_id: str) -> tuple[str, str]:
     lines = [
         f"# {_md_text(conv['title'])}",
         "",
-        f"_Workspace: {_md_text(workspace['name'])} · Exported {exported} from Sentinel RAG_",
+        f"_Workspace: {_md_text(workspace['name'])} · Exported {exported} from Varro RAG_",
         "",
     ]
     for m in messages:
         if m["role"] == "user":
             lines += ["---", "", f"**You:** {_md_text(m['content'])}", ""]
         else:
-            lines += ["**Sentinel:**", "", _md_text(m["content"]), ""]
+            lines += ["**Varro:**", "", _md_text(m["content"]), ""]
             # List what the answer cites; older answers without citation flags list everything.
             listed = [s for s in m["sources"] if s.get("cited")] or m["sources"]
             if listed:

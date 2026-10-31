@@ -420,14 +420,14 @@ def test_unauthenticated_requests_are_refused(anon_client):
 
 class TestTheAgentsOwnTasks:
     def _given(self, c, workspace_id, **fields):
-        return _task(c, workspace_id, title="Summarise the lease terms", assignee="Sentinel agent", **fields)
+        return _task(c, workspace_id, title="Summarise the lease terms", assignee="Varro agent", **fields)
 
     def test_anyone_who_keeps_a_task_can_give_it_to_the_agent(self, team, workspace_id):
         _, member = team
         task = self._given(member, workspace_id)
         assert (
             task["agent_assigned"] is True
-            and task["assignee"] == "Sentinel agent"
+            and task["assignee"] == "Varro agent"
             and task["assignee_id"] is None
         )
         back = member.patch(f"/api/tasks/{task['id']}", json={"assignee": ""}).json()
@@ -562,12 +562,12 @@ class TestOverview:
         stuck = _task(admin, workspace_id, title="Stuck", assignee_id=member.member_id)
         member.patch(f"/api/tasks/{stuck['id']}", json={"status": "blocked"})
         _task(admin, workspace_id, title="Nobody's")
-        _task(admin, workspace_id, title="Agent's", assignee="Sentinel agent")
+        _task(admin, workspace_id, title="Agent's", assignee="Varro agent")
         view = admin.get(f"/api/workspaces/{workspace_id}/overview").json()
         people = {p["person"]: p for p in view["people"]}
         assert people["Max Member"]["open"] == 2 and people["Max Member"]["overdue"] == 1
         assert people["Max Member"]["waiting"] == 1
-        assert {"Nobody", "Sentinel agent"} <= set(people)
+        assert {"Nobody", "Varro agent"} <= set(people)
         assert {a["title"] for a in view["attention"]} == {"Late", "Stuck"}
         assert view["open"] == 4 and view["done"] == 0
         # Members don't get the overview.
@@ -732,7 +732,7 @@ class TestFinalReviewFixes:
         from app.services.agent import runner
 
         upload(workspace_id, "lease.txt", b"A lease.")
-        task = _task(client, workspace_id, title="Summarise", assignee="Sentinel agent")
+        task = _task(client, workspace_id, title="Summarise", assignee="Varro agent")
         assert runner._runs.acquire(blocking=False) and runner._runs.acquire(blocking=False)
         try:
             resp = client.post(f"/api/tasks/{task['id']}/run")
@@ -745,7 +745,7 @@ class TestFinalReviewFixes:
     def test_a_result_is_not_posted_if_the_task_changed_meanwhile(self, team, workspace_id, upload, fake_llm):
         admin, member = team
         upload(workspace_id, "lease.txt", b"A lease.")
-        task = _task(member, workspace_id, title="Summarise", assignee="Sentinel agent")
+        task = _task(member, workspace_id, title="Summarise", assignee="Varro agent")
 
         def demote(kind):
             if kind == "agent":
@@ -762,12 +762,18 @@ class TestFinalReviewFixes:
 
     def test_the_agents_name_is_reserved(self, client):
         body = {
-            "name": "Sentinel Agent",
+            "name": "Varro Agent",
             "email": "x@example.com",
             "password": "another-password-123",
             "role": "member",
         }
         assert client.post("/api/admin/users", json=body).status_code == 409
+        # The old name too: tasks still carry it until the next start renames them.
+        old = {**body, "name": "sentinel  AGENT", "email": "y@example.com"}
+        assert client.post("/api/admin/users", json=old).status_code == 409
+        from app.services import accounts, tasks
+
+        assert tasks.AGENT_NAME.casefold() in accounts.AGENT_NAMES
 
     def test_a_non_manager_learns_nothing_about_other_peoples_emails(
         self, client, member_client, workspace_id
@@ -815,3 +821,18 @@ class TestFinalReviewFixes:
             f"/api/documents/{doc['id']}/version", files={"file": ("p3.txt", b"Third.", "text/plain")}
         )
         assert again.status_code == 409 and "could not be read" in again.json()["detail"]
+
+
+def test_tasks_given_to_the_agent_before_the_rename_keep_working(client, workspace_id):
+    """The app was called Sentinel: its agent's tasks move to the new name at the next start."""
+    from app import db
+    from app.services import tasks
+
+    task = _task(client, workspace_id, title="Summarise the lease terms", assignee=tasks.AGENT_NAME)
+    with db.connect() as conn:
+        conn.execute("UPDATE tasks SET assignee = 'Sentinel agent' WHERE id = ?", (task["id"],))
+    db.init_db()
+    db.init_db()  # running it again changes nothing
+    board = client.get(f"/api/workspaces/{workspace_id}/tasks").json()["tasks"]
+    moved = next(t for t in board if t["id"] == task["id"])
+    assert moved["assignee"] == "Varro agent" and moved["agent_assigned"] is True

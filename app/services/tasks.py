@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 MAX_TASKS_PER_WORKSPACE = 2000
 MAX_AGENT_DRAFTS = 50  # one person's agent drafts waiting for review, in one workspace
-AGENT_NAME = "Sentinel agent"  # the assignee name that gives a task to the agent
+AGENT_NAME = "Varro agent"  # the assignee name that gives a task to the agent
 MAX_DRAFT_PASSAGES = 12  # read in one model call: about 3,500 tokens of passages
 FOCUS_PASSAGES = 8  # passages found for a focus, searched across the whole document
 EXCERPT_CHARS = 280

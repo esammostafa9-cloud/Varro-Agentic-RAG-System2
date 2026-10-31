@@ -1,4 +1,4 @@
-/* Sentinel RAG: a small, safe Markdown renderer.
+/* Varro RAG: a small, safe Markdown renderer.
  *
  * Model output is untrusted, so this never uses innerHTML. It builds DOM nodes for the
  * subset answers actually use (paragraphs, lists, headings, code, bold, italic) and turns

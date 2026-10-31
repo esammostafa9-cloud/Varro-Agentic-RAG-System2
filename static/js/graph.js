@@ -1,4 +1,4 @@
-/* Sentinel RAG: the workspace graph on the documents page.
+/* Varro RAG: the workspace graph on the documents page.
  *
  * Documents and notes, your conversations, the tasks and the people they are with, linked by
  * what they cite, came from or are assigned to, and documents linked to related documents. The
@@ -86,14 +86,48 @@ export function layout(nodes, edges, { width = WIDTH, height = HEIGHT, iteration
       p.y = Math.max(24, Math.min(height - 24, p.y));
     }
   }
-  return new Map([...pos].map(([id, p]) => [id, { x: p.x, y: p.y }]));
+  return fit(new Map([...pos].map(([id, p]) => [id, { x: p.x, y: p.y }])), width, height);
+}
+
+/**
+ * Spread a settled layout over the canvas. Many "related content" links pull a workspace into
+ * a tight ball that fills a third of the space with its labels on top of each other, so the
+ * layout is scaled up (never down, at most MAX_SPREAD times) and centred, leaving room at the
+ * sides for labels. Labels are wide, so the canvas's spare width is used too: one direction may
+ * stretch up to MAX_STRETCH times more than the other.
+ */
+const MAX_SPREAD = 2.5;
+const MAX_STRETCH = 1.6;
+export function fit(pos, width, height) {
+  if (pos.size < 2) return pos;
+  const xs = [...pos.values()].map((p) => p.x);
+  const ys = [...pos.values()].map((p) => p.y);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const marginX = Math.min(110, width * 0.15);
+  const marginY = Math.min(40, height * 0.1);
+  let sx = Math.max(1, Math.min(MAX_SPREAD, (width - 2 * marginX) / Math.max(1, maxX - minX)));
+  let sy = Math.max(1, Math.min(MAX_SPREAD, (height - 2 * marginY) / Math.max(1, maxY - minY)));
+  [sx, sy] = [Math.min(sx, sy * MAX_STRETCH), Math.min(sy, sx * MAX_STRETCH)];
+  if (sx === 1 && sy === 1) return pos;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const fitted = new Map([...pos].map(([id, p]) => [id, {
+    x: width / 2 + (p.x - cx) * sx,
+    y: height / 2 + (p.y - cy) * sy,
+  }]));
+  fitted.scale = { x: sx, y: sy }; // relax() works in the unstretched layout's units
+  return fitted;
 }
 
 /**
  * One step of the live layout: linked nodes pull together, near ones push apart, and every node
  * but the pinned ones moves a little. Returns how much moved, to know when it has settled.
+ * Distances are measured in the layout's units before fit() stretched it, so a drag doesn't pull
+ * the spread-out graph back into a ball.
  */
-export function relax(pos, edges, pinned, { width = WIDTH, height = HEIGHT } = {}) {
+export function relax(pos, edges, pinned, { width = WIDTH, height = HEIGHT, scale = pos.scale } = {}) {
+  const sx = scale?.x || 1;
+  const sy = scale?.y || 1;
   const ids = [...pos.keys()];
   const k = Math.sqrt((width * height) / Math.max(1, ids.length)) * 0.55;
   const force = new Map(ids.map((id) => [id, { x: 0, y: 0 }]));
@@ -101,8 +135,8 @@ export function relax(pos, edges, pinned, { width = WIDTH, height = HEIGHT } = {
     const a = pos.get(ids[i]);
     for (let j = i + 1; j < ids.length; j++) {
       const b = pos.get(ids[j]);
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
+      const dx = (b.x - a.x) / sx;
+      const dy = (b.y - a.y) / sy;
       const d2 = dx * dx + dy * dy || 0.01;
       if (d2 > k * k * 9) continue; // far apart: no push worth computing
       const d = Math.sqrt(d2);
@@ -117,8 +151,8 @@ export function relax(pos, edges, pinned, { width = WIDTH, height = HEIGHT } = {
     const a = pos.get(e.source);
     const b = pos.get(e.target);
     if (!a || !b) continue;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
+    const dx = (b.x - a.x) / sx;
+    const dy = (b.y - a.y) / sy;
     const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
     const pull = (d - k * (e.kind === 'related' ? 0.9 : 0.5)) * 0.08;
     force.get(e.source).x += (dx / d) * pull;
@@ -132,8 +166,8 @@ export function relax(pos, edges, pinned, { width = WIDTH, height = HEIGHT } = {
     const p = pos.get(id);
     const mx = Math.max(-8, Math.min(8, f.x));
     const my = Math.max(-8, Math.min(8, f.y));
-    p.x = Math.max(24, Math.min(width - 24, p.x + mx));
-    p.y = Math.max(24, Math.min(height - 24, p.y + my));
+    p.x = Math.max(24, Math.min(width - 24, p.x + mx * sx));
+    p.y = Math.max(24, Math.min(height - 24, p.y + my * sy));
     moved += Math.abs(mx) + Math.abs(my);
   }
   return moved;
@@ -193,6 +227,10 @@ export function createGraph({ el, toast, plural, getWorkspaceId, openNode }) {
     if (!data) return;
     const { nodes, edges } = visible(data, filters);
     $('lib-graph-empty').hidden = edges.length > 0 || nodes.length === 0;
+    const capped = $('lib-graph-capped');
+    capped.hidden = !(data.documents_total > data.documents_shown);
+    capped.textContent = capped.hidden ? ''
+      : `Showing the ${data.documents_shown} newest of ${data.documents_total} documents, so the graph stays readable. The table lists them all.`;
     if (!nodes.length) {
       canvas.replaceChildren();
       info.textContent = 'No documents yet.';

@@ -1,4 +1,4 @@
-/* Sentinel RAG: the tasks board, drafting tasks from a document, and reviewing the drafts.
+/* Varro RAG: the tasks board, drafting tasks from a document, and reviewing the drafts.
  *
  * Drafts come from the model and stay drafts until the person adds them here. Task text is
  * written by people or by the model, so it is only ever set with textContent or .value.
@@ -26,7 +26,7 @@ const ICON_CALENDAR = 'M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 
 const ICON_SOURCE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5';
 
 const FIELD_NAME = { title: 'the title', details: 'the details', due_date: 'the due date' };
-export const AGENT_NAME = 'Sentinel agent'; // the assignee that gives a task to the agent (see app/services/tasks.py)
+export const AGENT_NAME = 'Varro agent'; // the assignee that gives a task to the agent (see app/services/tasks.py)
 
 /** Whether this person can have the agent do this task now. */
 export function runnable(task) {
@@ -56,10 +56,11 @@ function todayIso() {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 }
 
-function formatDate(iso) {
+/** "Mar 1", with the year only when it isn't this one. */
+export function formatDate(iso, thisYear = new Date().getFullYear()) {
   const [y, m, d] = iso.split('-').map(Number);
   const opts = { day: 'numeric', month: 'short' };
-  if (y !== new Date().getFullYear()) opts.year = 'numeric';
+  if (y !== thisYear) opts.year = 'numeric';
   return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
 }
 
@@ -340,7 +341,7 @@ export function createTasks({
     if (r.capped) notes.push(`The model found more than ${found} tasks here. Draft with a focus to get the rest.`);
     if (r.truncated) notes.push('The model ran out of room, so tasks near the end may be missing. Draft with a focus to read less at once.');
     if (r.instructions_found) {
-      notes.push('This part of the document contains text addressed to AI assistants. Sentinel doesn’t follow it; any draft that comes from it is flagged and left unticked.');
+      notes.push('This part of the document contains text addressed to AI assistants. Varro doesn’t follow it; any draft that comes from it is flagged and left unticked.');
     }
     if (r.next_start != null) notes.push('The rest of the document hasn’t been read yet.');
     const actions = [];
@@ -462,7 +463,7 @@ export function createTasks({
             })),
           fieldset,
           el('div', { class: 'drafts-actions' }, discard, add),
-          waiting ? el('p', { class: 'drafts-sub', text: `${plural(waiting, 'other draft')} for other people wait for a manager to review.` }) : null,
+          ...(waiting ? [el('p', { class: 'drafts-sub', text: `${plural(waiting, 'other draft')} for other people wait for a manager to review.` })] : []),
         );
       } else if (waiting) {
         box.replaceChildren(el('div', { class: 'drafts-head' },
@@ -810,7 +811,7 @@ export function createTasks({
       if (e.kind === 'comment') {
         const byAgent = e.detail && e.detail.origin === 'agent';
         return el('li', { class: `task-event comment${byAgent ? ' agent' : ''}` },
-          el('span', { class: 'task-event-who', text: byAgent ? `Sentinel agent, run by ${e.user_name || 'someone'}` : e.user_name || 'Someone' }),
+          el('span', { class: 'task-event-who', text: byAgent ? `Varro agent, run by ${e.user_name || 'someone'}` : e.user_name || 'Someone' }),
           ' · ', when,
           el('p', { class: 'task-event-body', text: e.body }),
           // Every result is the agent's work, checked by a person; one that read text speaking to

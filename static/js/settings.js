@@ -1,4 +1,4 @@
-/* Sentinel RAG: the settings page.
+/* Varro RAG: the settings page.
  *
  * Models: set up a provider by pasting its key (tested with the provider before it is saved,
  * stored encrypted on the server and never sent back), choose the model, and switch providers.

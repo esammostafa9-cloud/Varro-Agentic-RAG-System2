@@ -103,7 +103,7 @@ class TestVerify:
         other = tmp_path / "other.zip"
         with zipfile.ZipFile(other, "w") as zf:
             zf.writestr("readme.txt", "hello")
-        with pytest.raises(backup.BackupError, match="not a Sentinel backup"):
+        with pytest.raises(backup.BackupError, match="not a Varro backup"):
             backup.verify(other)
         (tmp_path / "broken.zip").write_bytes(b"not a zip")
         with pytest.raises(backup.BackupError, match="can't be read"):

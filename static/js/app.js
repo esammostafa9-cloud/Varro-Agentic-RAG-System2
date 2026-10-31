@@ -1,4 +1,4 @@
-/* Sentinel RAG: application controller. */
+/* Varro RAG: application controller. */
 import { createAdmin } from './admin.js';
 import { api, ApiError, streamMessage, uploadFile } from './api.js';
 import { createBackground } from './background.js';
@@ -103,36 +103,44 @@ const ICON_CHECK = 'M5 12.5l4.5 4.5L19 7.5';
 const ICON_TASKS = 'M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5';
 const ICON_CHAT = 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z';
 const ICON_COPY = 'M9 9h10v10H9zM5 15V5h10';
-const ICON_PAGE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4';
-const ICON_GLOBE = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z';
 const ICON_EYE = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
 const ICON_RETRY = 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5';
 const ICON_UP = 'M7 10v11M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z';
 const ICON_DOWN = 'M17 14V3M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z';
 
-/** A small file icon, tinted by document type (like a file browser, not a coloured label). */
-function fileIcon(kind, size = 16) {
-  return el('span', { class: `file-icon kind-${kind}`, title: KIND_NAME[kind] || 'Document', 'aria-hidden': 'true' },
-    svgIcon(kind === 'url' ? ICON_GLOBE : ICON_PAGE, size));
+const KIND_TAG = { pdf: 'PDF', docx: 'DOC', txt: 'TXT', md: 'MD', url: 'WEB' };
+
+/** A document's type as a small monospace label ("PDF"). With `page`, where there is room, also a
+ * drawn page with the type on a coloured band: styles.css shows the page in the light theme and
+ * the label in the dark one. */
+function fileIcon(kind, { page = false } = {}) {
+  const tag = KIND_TAG[kind] || 'DOC';
+  const parts = [el('span', { class: 'file-tag', text: tag })];
+  if (page) parts.push(el('span', { class: 'file-page' }, el('i'), el('i'), el('i'), el('i'), el('b', { text: tag })));
+  return el('span', {
+    class: `file-icon kind-${kind}${page ? ' with-page' : ''}`, title: KIND_NAME[kind] || 'Document', 'aria-hidden': 'true',
+  }, ...parts);
 }
 
-/** The Sentinel mark: a phrase under the viewer's yellow highlighter. */
+/** The Varro mark (static/favicon.svg): a V over a highlighter stroke, on a dark tile. */
+const LOGO_PARTS = [
+  ['rect', { width: '64', height: '64', rx: '14.5', fill: '#1b1d22' }],
+  ['path', { d: 'M8.5 30.5c9-1.2 31-2.1 47.4-.6l-.7 11.4c-16.9-1.1-37.9-.5-46.5.8Z', fill: '#c99a12' }],
+  ['path', { d: 'M12 16h11.5L32 34.6 40.5 16H52L37.4 48H26.6Z', fill: '#f3f2ec' }],
+];
+
 function logoMark(size = 14) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('viewBox', '0 0 64 64');
   svg.setAttribute('width', size);
   svg.setAttribute('height', size);
   svg.setAttribute('aria-hidden', 'true');
-  const mark = document.createElementNS(ns, 'rect');
-  const markAttrs = { class: 'brand-highlight', x: '8.6', y: '8.4', width: '13.4', height: '7.2', rx: '1.6' };
-  for (const [name, value] of Object.entries(markAttrs)) mark.setAttribute(name, value);
-  const lines = document.createElementNS(ns, 'path');
-  const lineAttrs = {
-    d: 'M3 5.5h18M3 12h3.2M11 12h8.6M3 18.5h11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round',
-  };
-  for (const [name, value] of Object.entries(lineAttrs)) lines.setAttribute(name, value);
-  svg.append(mark, lines);
+  for (const [tag, attrs] of LOGO_PARTS) {
+    const part = document.createElementNS(ns, tag);
+    for (const [name, value] of Object.entries(attrs)) part.setAttribute(name, value);
+    svg.append(part);
+  }
   return svg;
 }
 
@@ -252,7 +260,7 @@ function renderModels() {
     dot.className = 'dot error';
     label.textContent = 'Server offline';
     banner.hidden = false;
-    banner.textContent = 'Cannot reach the Sentinel server. Make sure it is running, then reload this page.';
+    banner.textContent = 'Cannot reach the Varro server. Make sure it is running, then reload this page.';
     menu.replaceChildren();
     settings.renderModels();
     return;
@@ -355,6 +363,15 @@ function syncWorkspaceLabels() {
   $('documents-crumb-workspace').textContent = name;
   settings.renderWorkspace();
   $('ws-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'W';
+  if (state.teamMode && state.me) $('user-role').textContent = roleLabel();
+}
+
+/** What the signed-in person is here: Admin everywhere, else their role in this workspace. */
+function roleLabel() {
+  if (state.me?.role === 'admin') return 'Admin';
+  const ws = state.workspaces.find((w) => w.id === state.workspaceId);
+  if (!ws?.role) return ''; // not loaded yet: workspaceRole() would say "admin" until it is
+  return ws.role.charAt(0).toUpperCase() + ws.role.slice(1);
 }
 
 async function loadWorkspaces(preferId) {
@@ -591,10 +608,9 @@ function docMeta(doc) {
   const reading = readingText(doc);
   if (reading) {
     return el('div', { class: 'doc-meta' },
-      el('span', { text: kindName(doc) }),
       el('span', { class: doc.status === 'failed' ? 'failed' : 'pending', text: reading }));
   }
-  const parts = [kindName(doc)];
+  const parts = []; // the type is on the mark beside the name
   if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
   parts.push(plural(doc.chunk_count, 'passage'));
   const meta = el('div', { class: 'doc-meta' }, ...parts.map((p) => el('span', { text: p })));
@@ -1199,7 +1215,7 @@ function sourceCard(source, cited) {
   el('span', { class: 'sr-only', text: 'Open source ' }),
   el('span', { class: 'source-head' },
     el('span', { class: 'source-n', text: String(source.n) }),
-    fileIcon(source.kind, 13),
+    fileIcon(source.kind),
     el('span', { class: 'source-file', text: source.filename }),
     source.flagged ? el('span', { class: 'source-flag', title: FLAG_TEXT, text: 'Speaks to an AI' }) : null,
     source.page ? el('span', { class: 'source-page', text: `p. ${source.page}` }) : null),
@@ -1230,7 +1246,7 @@ function assistantMessage() {
   const draftsEl = el('div', { class: 'proposals', hidden: true, 'aria-label': 'Tasks the agent drafted' });
   const proposalsEl = el('div', { class: 'proposals', hidden: true });
   const root = el('article', { class: 'msg msg-assistant' },
-    el('div', { class: 'msg-head' }, avatar, el('span', { text: 'Sentinel' })),
+    el('div', { class: 'msg-head' }, avatar, el('span', { text: 'Varro' })),
     steps, body, flagSlot, draftsEl, proposalsEl, sourcesBlock, tools);
   $('messages').appendChild(root);
   let text = '';
@@ -1646,9 +1662,8 @@ function renderWelcome() {
 
 function renderDocCards(docs) {
   const shown = docs.slice(0, 4);
-  $('welcome-docs').style.setProperty('--cols', String(shown.length === 4 ? 2 : shown.length));
   $('welcome-docs').replaceChildren(...shown.map((d) => {
-    const parts = [kindName(d)];
+    const parts = []; // the type is on the mark beside it
     if (d.page_count) parts.push(plural(d.page_count, 'page'));
     if (isReady(d)) parts.push(plural(d.chunk_count, 'passage'));
     if (d.ocr_pages) parts.push('OCR');
@@ -1663,11 +1678,11 @@ function renderDocCards(docs) {
       disabled: !isReady(d),
       onclick: () => previewDocument(d),
     },
-    el('span', { class: 'doc-card-head' },
-      fileIcon(d.kind),
-      el('span', { class: 'doc-card-name', title: d.filename, text: d.filename })),
-    el('span', { class: 'doc-card-meta', text: parts.join(' · ') }),
-    el('span', { class: 'doc-card-summary', text: summary }));
+    fileIcon(d.kind, { page: true }),
+    el('span', { class: 'doc-card-text' },
+      el('span', { class: 'doc-card-name', title: d.filename, text: d.filename }),
+      el('span', { class: 'doc-card-meta', text: parts.join(' · ') || kindName(d) }),
+      el('span', { class: 'doc-card-summary', text: summary })));
   }));
 }
 
@@ -2429,7 +2444,7 @@ function applyRole() {
   $('foot-local').hidden = state.teamMode;
   if (state.teamMode && me) {
     $('user-name').textContent = me.name;
-    $('user-role').textContent = me.role === 'admin' ? 'Admin' : 'Member';
+    $('user-role').textContent = roleLabel();
     $('user-avatar').textContent = me.name.trim().charAt(0).toUpperCase() || '?';
   }
   // Only admins delete workspaces (it removes everyone's documents and conversations in it).
@@ -2442,7 +2457,7 @@ function showAuth(setup) {
   const screen = $('auth-screen');
   screen.hidden = false;
   $('shell').setAttribute('inert', '');
-  $('auth-title').textContent = setup ? 'Set up Sentinel' : 'Sign in to Sentinel';
+  $('auth-title').textContent = setup ? 'Set up Varro' : 'Sign in to Varro';
   $('auth-sub').textContent = setup
     ? 'Create the first admin account. Admins add everyone else from People and access.'
     : 'Use the email and password your admin gave you.';

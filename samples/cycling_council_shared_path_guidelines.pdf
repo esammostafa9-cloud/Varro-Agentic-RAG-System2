@@ -16,7 +16,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 6 0 obj
-<< /Length 956 >>
+<< /Length 953 >>
 stream
 BT /F2 20 Tf 72 740 Td (Klang Valley Cycling Council) Tj ET
 BT /F2 13 Tf 72 706 Td (Shared Path Guidelines 2025) Tj ET
@@ -28,7 +28,7 @@ BT /F1 11 Tf 72 592 Td (cycle lanes.) Tj ET
 BT /F1 11 Tf 72 570 Td (Bicycles whose motor assists above 25 km/h are not allowed on shared paths.) Tj ET
 BT /F2 13 Tf 72 548 Td (2. Helmets) Tj ET
 BT /F1 11 Tf 72 522 Td (Helmets are recommended for all cyclists and required for children under 12.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. The Klang Valley Cycling Council is not a real organisation.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. The Klang Valley Cycling Council is not a real organisation.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 1 of 2) Tj ET
 endstream
 endobj
@@ -36,14 +36,14 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 8 0 obj
-<< /Length 600 >>
+<< /Length 597 >>
 stream
 BT /F2 13 Tf 72 740 Td (3. Lights and visibility) Tj ET
 BT /F1 11 Tf 72 714 Td (Front and rear lights are required between 7 pm and 7 am.) Tj ET
 BT /F2 13 Tf 72 692 Td (4. Reporting collisions) Tj ET
 BT /F1 11 Tf 72 666 Td (Collisions on shared paths should be reported to the council hotline within 48 hours.) Tj ET
 BT /F1 11 Tf 72 644 Td (Riding on footpaths where cycling is not allowed can be fined RM 50.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. The Klang Valley Cycling Council is not a real organisation.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. The Klang Valley Cycling Council is not a real organisation.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 2 of 2) Tj ET
 endstream
 endobj
@@ -56,10 +56,10 @@ xref
 0000000224 00000 n 
 0000000326 00000 n 
 0000000462 00000 n 
-0000001469 00000 n 
-0000001605 00000 n 
+0000001466 00000 n 
+0000001602 00000 n 
 trailer
 << /Size 9 /Root 1 0 R >>
 startxref
-2256
+2250
 %%EOF

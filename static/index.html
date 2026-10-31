@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Sentinel RAG: ask questions about your documents and get answers with cited sources.">
+<meta name="description" content="Varro RAG: ask questions about your documents and get answers with cited sources.">
 <meta name="color-scheme" content="light dark">
-<title>Sentinel RAG</title>
+<title>Varro RAG</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <!-- Fonts are served by the app itself; the body text face is fetched early to avoid a flash. -->
 <link rel="preload" href="/static/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,9 +21,9 @@
   <!-- ===================== Sidebar ===================== -->
   <aside class="sidebar" id="sidebar" aria-label="Workspace, library and conversations">
     <div class="sidebar-top">
-      <a class="brand" href="/" aria-label="Sentinel RAG home">
-        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect class="brand-highlight" x="8.6" y="8.4" width="13.4" height="7.2" rx="1.6" stroke="none"/><path d="M3 5.5h18M3 12h3.2M11 12h8.6M3 18.5h11"/></svg></span>
-        <span class="brand-name">Sentinel</span>
+      <a class="brand" href="/" aria-label="Varro RAG home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="24" height="24"><rect width="64" height="64" rx="14.5" fill="#1b1d22"/><path d="M8.5 30.5c9-1.2 31-2.1 47.4-.6l-.7 11.4c-16.9-1.1-37.9-.5-46.5.8Z" fill="#c99a12"/><path d="M12 16h11.5L32 34.6 40.5 16H52L37.4 48H26.6Z" fill="#f3f2ec"/></svg></span>
+        <span class="brand-name">Varro</span>
       </a>
     </div>
 
@@ -389,6 +389,7 @@
             <button class="btn btn-quiet" type="button" id="lib-graph-reset">Rearrange</button>
           </div>
           <div class="graph-canvas" id="lib-graph-canvas"></div>
+          <p class="graph-info" id="lib-graph-capped" role="note" hidden></p>
           <p class="graph-empty" id="lib-graph-empty" hidden>Nothing is linked yet. Links appear as answers cite documents and tasks are drafted from them.</p>
           <p class="graph-info" id="lib-graph-info" role="status"></p>
         </section>
@@ -696,8 +697,8 @@
 
 <div class="auth-screen" id="auth-screen" hidden>
   <form class="auth-card" id="auth-form" autocomplete="on" novalidate>
-    <span class="auth-brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect class="brand-highlight" x="8.6" y="8.4" width="13.4" height="7.2" rx="1.6" stroke="none"/><path d="M3 5.5h18M3 12h3.2M11 12h8.6M3 18.5h11"/></svg></span>
-    <h1 class="auth-title" id="auth-title">Sign in to Sentinel</h1>
+    <span class="auth-brand" aria-hidden="true"><svg viewBox="0 0 64 64" width="40" height="40"><rect width="64" height="64" rx="14.5" fill="#1b1d22"/><path d="M8.5 30.5c9-1.2 31-2.1 47.4-.6l-.7 11.4c-16.9-1.1-37.9-.5-46.5.8Z" fill="#c99a12"/><path d="M12 16h11.5L32 34.6 40.5 16H52L37.4 48H26.6Z" fill="#f3f2ec"/></svg></span>
+    <h1 class="auth-title" id="auth-title">Sign in to Varro</h1>
     <p class="auth-sub" id="auth-sub"></p>
     <label class="field" id="auth-name-field" hidden><span class="field-label">Your name</span><input class="input" id="auth-name" autocomplete="name" maxlength="80"></label>
     <label class="field"><span class="field-label">Email</span><input class="input" id="auth-email" type="email" autocomplete="username" maxlength="254" required></label>
@@ -740,7 +741,7 @@
 <dialog class="dialog" id="draft-dialog" aria-labelledby="draft-dialog-title" aria-describedby="draft-dialog-body">
   <form class="dialog-form" id="draft-form" autocomplete="off">
     <h3 class="dialog-title" id="draft-dialog-title">Draft tasks from a document</h3>
-    <p class="dialog-body" id="draft-dialog-body">Sentinel reads the document and proposes tasks, each linked to the passage it came from. Nothing is added until you review it.</p>
+    <p class="dialog-body" id="draft-dialog-body">Varro reads the document and proposes tasks, each linked to the passage it came from. Nothing is added until you review it.</p>
     <label class="field">
       <span class="field-label">Document</span>
       <select class="input" id="draft-doc" required></select>

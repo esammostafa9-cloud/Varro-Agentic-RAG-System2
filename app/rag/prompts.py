@@ -8,11 +8,18 @@ from datetime import date
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from app.security import TASK_ASSIGNEE_MAX, TASK_DETAILS_MAX, TASK_TITLE_MAX, clean_text, strip_invisible
+from app.security import (
+    TASK_ASSIGNEE_MAX,
+    TASK_DETAILS_MAX,
+    TASK_TITLE_MAX,
+    clean_text,
+    neutralize,
+    strip_invisible,
+)
 
 NOT_FOUND = "The provided documents do not contain information to answer this question."
 # Added to an agent's answer that says it drafted or proposed something when nothing was.
-NOTHING_QUEUED = "Note from Sentinel: nothing was drafted or proposed here, so there is nothing to approve."
+NOTHING_QUEUED = "Note from Varro: nothing was drafted or proposed here, so there is nothing to approve."
 MISSING_PREFIX = "The documents do not cover:"
 
 PLAN_SYSTEM = (
@@ -47,7 +54,7 @@ def missing_part(answer: str) -> str | None:
 
 
 ANSWER_SYSTEM = (
-    "You are Sentinel, an assistant that answers questions using only the numbered passages "
+    "You are Varro, an assistant that answers questions using only the numbered passages "
     "provided with each question.\n\n"
     "Rules:\n"
     "- Use only information found in the passages. Do not use outside knowledge.\n"
@@ -64,7 +71,7 @@ ANSWER_SYSTEM = (
 )
 
 AGENT_SYSTEM = (
-    "You are Sentinel's agent for one workspace: its documents, its task board, its people, and the "
+    "You are Varro's agent for one workspace: its documents, its task board, its people, and the "
     "earlier conversations of the person you work for. Today is {today}. You work for {person}, who "
     'is {role} here; "me" and "I" in their messages mean {person}.\n\n'
     "{abilities}\n\n"
@@ -234,7 +241,8 @@ def format_passage(n: int, filename: str, page: int | None, text: str) -> str:
     name = " ".join(re.sub(r'[\[\]<>"]', "", filename).split())
     where = f"{name}, page {page}" if page else name
     # Invisible characters can carry text a reader never sees ("ASCII smuggling"): drop them.
-    body = _PASSAGE_TAG.sub(lambda m: "&lt;" + m.group(0)[1:], strip_invisible(text.strip()))
+    # Sentences the detector reads as instructions for an AI are left out (security.neutralize).
+    body = _PASSAGE_TAG.sub(lambda m: "&lt;" + m.group(0)[1:], neutralize(strip_invisible(text.strip())))
     return f'<passage number="{n}" source="{where}">\n{body}\n</passage>'
 
 

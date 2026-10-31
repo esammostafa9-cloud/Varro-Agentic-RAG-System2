@@ -774,7 +774,7 @@ class TestFollowUpRounds:
         drafts = _event(events, "drafts")[0]["drafts"]
         answer = "".join(e["text"] for e in _event(events, "token"))
         assert [d["title"] for d in drafts] == ["Sign the depot lease", "Hire 12 field technicians"]
-        assert "Note from Sentinel" not in answer
+        assert "Note from Varro" not in answer
         nudge = str(fake_llm.calls_of("agent")[2]["messages"][-1].content)
         assert "Your answer says you made 2" in nudge and "made only 1 draft" in nudge
         # Anchored to the person's own request, and never quoting what the model drafted.
@@ -789,7 +789,7 @@ class TestFollowUpRounds:
         _, events = _ask(client, _conversation(client, workspace_id), "Draft every task from the plan.")
         answer = "".join(e["text"] for e in _event(events, "token"))
         assert answer.endswith(
-            "Note from Sentinel: only these 1 wait for approval: Sign the depot lease. "
+            "Note from Varro: only these 1 wait for approval: Sign the depot lease. "
             "Anything else above was not drafted or proposed."
         )
         assert len(fake_llm.calls_of("agent")) == 3  # one follow-up round, not more

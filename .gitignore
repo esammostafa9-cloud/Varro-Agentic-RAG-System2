@@ -38,8 +38,13 @@ data/chroma_db/*
 !data/uploads/.gitkeep
 !data/chroma_db/.gitkeep
 
+# The demo's own data folder (python -m app.demo)
+demo-data/
+
 # Backups hold everything in data/ (python -m app.backup)
 backups/
+varro-backup-*.zip
+varro-backup-*.zip.part
 sentinel-backup-*.zip
 sentinel-backup-*.zip.part
 

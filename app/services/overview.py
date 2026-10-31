@@ -23,7 +23,7 @@ def team(workspace_id: str) -> dict:
     week_ago = (date.today() - timedelta(days=7)).isoformat()
     with db.connect() as conn:
         rows = conn.execute(
-            """SELECT CASE WHEN t.agent_assigned = 1 THEN 'Sentinel agent'
+            """SELECT CASE WHEN t.agent_assigned = 1 THEN 'Varro agent'
                            ELSE COALESCE(u.name, NULLIF(t.assignee, ''), 'Nobody') END AS person,
                       SUM(t.status IN ('todo', 'doing', 'blocked', 'review')) AS open,
                       SUM(t.status IN ('todo', 'doing', 'blocked') AND t.due_date < :today) AS overdue,

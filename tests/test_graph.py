@@ -134,6 +134,14 @@ class TestGraphEndpoint:
         nodes = client.get(f"/api/workspaces/{workspace_id}/graph").json()["nodes"]
         assert sum(n["kind"] == "task" for n in nodes) == 3
 
+    def test_a_capped_graph_says_how_many_documents_it_shows(self, client, workspace_id, upload, monkeypatch):
+        monkeypatch.setattr(graph, "MAX_DOCUMENTS", 2)
+        for n in range(3):
+            upload(workspace_id, f"note{n}.txt", f"Station {n} opens in May.".encode())
+        g = client.get(f"/api/workspaces/{workspace_id}/graph").json()
+        assert (g["documents_shown"], g["documents_total"]) == (2, 3)
+        assert sum(n["kind"] == "document" for n in g["nodes"]) == 2
+
 
 class TestTheBrain:
     """People, notes, drafted-in and similar-conversation links, and the agent following them."""
@@ -204,7 +212,7 @@ class TestTheBrain:
         client.post(f"/api/conversations/{conv}/messages", json={"query": "When does the depot open?"})
         client.post(
             f"/api/workspaces/{workspace_id}/tasks",
-            json={"title": "Order helmets", "assignee": "Sentinel agent"},
+            json={"title": "Order helmets", "assignee": "Varro agent"},
         )
         conv2 = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
         fake_llm.agent = [

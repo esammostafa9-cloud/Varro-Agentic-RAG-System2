@@ -1,4 +1,4 @@
-/* Sentinel RAG
+/* Varro RAG
  * Layout: sidebar (workspace, library, conversations) | conversation | source viewer.
  * Neutral cool greys, one cobalt accent, yellow highlighter for cited passages.
  * Light by default; dark follows the system or the saved choice (data-theme). */
@@ -79,6 +79,7 @@
     --kind-docx-fg: #93b0f8;
     --kind-text-fg: #b3b8c3;
     --kind-url-fg: #6fd0ae;
+    --mark-page: none; --mark-tag: inline; /* file marks: the label, not the drawn page */
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
     --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.3), 0 20px 48px rgba(0, 0, 0, 0.5);
@@ -100,6 +101,7 @@
   --kind-docx-fg: #93b0f8;
   --kind-text-fg: #b3b8c3;
   --kind-url-fg: #6fd0ae;
+  --mark-page: none; --mark-tag: inline;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.3), 0 20px 48px rgba(0, 0, 0, 0.5);
@@ -180,12 +182,35 @@ a:hover { text-decoration: underline; }
 .dot.warn { background: var(--warning); }
 .dot.error { background: var(--danger); }
 
-/* File-type icons: a tinted page or globe, as in a file browser. */
-.file-icon { display: inline-grid; place-items: center; flex-shrink: 0; color: var(--kind-text-fg); }
-.file-icon.kind-pdf { color: var(--kind-pdf-fg); }
-.file-icon.kind-docx { color: var(--kind-docx-fg); }
-.file-icon.kind-url { color: var(--kind-url-fg); }
-.doc-row .file-icon { width: 28px; height: 28px; border-radius: 7px; background: var(--bg-hover); }
+/* A document's type: a small monospace label ("PDF"), or, where there is room, a drawn page with
+   the type on a coloured band. The light theme shows the page, the dark theme the label (its page
+   would read as a grey block): --mark-page and --mark-tag, set with the dark colours. */
+.file-icon { --k: var(--kind-text-fg); display: inline-flex; align-items: center; flex-shrink: 0; color: var(--k); }
+.file-icon.kind-pdf { --k: var(--kind-pdf-fg); }
+.file-icon.kind-docx { --k: var(--kind-docx-fg); }
+.file-icon.kind-url { --k: var(--kind-url-fg); }
+.file-tag { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.06em; }
+.file-page {
+  display: none; position: relative; width: 26px; height: 33px; background: var(--bg-raised);
+  border: 1px solid var(--border-strong); clip-path: polygon(0 0, 72% 0, 100% 22%, 100% 100%, 0 100%);
+}
+.file-page::before { /* the folded corner */
+  content: ""; position: absolute; top: -1px; right: -1px; width: 30%; height: 24%;
+  background: var(--border-strong); clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
+.file-page i { position: absolute; left: 17%; height: 1.5px; border-radius: 1px; background: var(--border-strong); }
+.file-page i:nth-child(1) { top: 24%; width: 40%; }
+.file-page i:nth-child(2) { top: 35%; width: 64%; }
+.file-page i:nth-child(3) { top: 46%; width: 52%; }
+.file-page i:nth-child(4) { top: 57%; width: 58%; }
+.file-page b {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 3px; text-align: center;
+  font: 500 7.5px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--bg-raised); background: var(--k);
+}
+.file-icon.with-page { justify-content: center; }
+.file-icon.with-page .file-page { display: var(--mark-page, block); }
+.file-icon.with-page .file-tag { display: var(--mark-tag, none); }
+.doc-row .file-icon { width: 30px; }
 
 /* ---------- Menus ---------- */
 .menu {
@@ -222,7 +247,6 @@ a:hover { text-decoration: underline; }
 .brand:hover { text-decoration: none; }
 /* The mark is a phrase under the same highlighter the source viewer uses for cited passages. */
 .brand-mark { width: 24px; height: 24px; display: grid; place-items: center; color: var(--text); }
-.brand-highlight { fill: var(--highlight-solid); }
 .brand-name { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 
 .workspace-picker { position: relative; display: flex; align-items: center; gap: 4px; margin: 0 10px; padding: 4px 4px 4px 6px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-raised); box-shadow: var(--shadow-sm); }
@@ -407,14 +431,22 @@ a:hover { text-decoration: underline; }
 .example-chip:hover { background: var(--bg-tint); color: var(--accent-text); }
 
 /* Column count follows the number of cards (set by app.js), so no card sits alone on a row. */
-.doc-cards { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 8px; }
-.doc-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 13px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-raised); min-width: 0; text-align: left; transition-property: border-color, box-shadow; transition-duration: 120ms; }
-.doc-card:hover:not(:disabled) { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+/* The workspace's documents, as catalogue rows in the same hand as the questions above. */
+.doc-cards { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.doc-card {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 14px; align-items: start;
+  padding: 13px 4px; border-bottom: 1px solid var(--border); text-align: left; min-width: 0;
+  transition-property: background-color; transition-duration: 120ms;
+}
+.doc-card:hover:not(:disabled) { background: var(--bg-tint); }
+.doc-card:hover:not(:disabled) .doc-card-name { color: var(--accent-text); }
 .doc-card:disabled { cursor: default; }
-.doc-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.doc-card-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.doc-card-meta { font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.doc-card-summary { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.doc-card .file-icon { padding-top: 3px; }
+.doc-card .file-page { width: 32px; height: 41px; }
+.doc-card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.doc-card-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); transition: color 120ms; }
+.doc-card-meta { font: 500 11px var(--font-mono); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.doc-card-summary { margin-top: 3px; font-size: 13px; color: var(--text-muted); line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
 
 /* Messages */
 .msg { display: flex; flex-direction: column; gap: 10px; animation: msg-in 200ms ease-out; }
@@ -686,7 +718,7 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .lib-name-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; text-align: left; border-radius: var(--r-sm); }
 .lib-chevron { display: inline-grid; flex-shrink: 0; color: var(--text-faint); transition-property: transform; transition-duration: 150ms; }
 .lib-name-btn[aria-expanded="true"] .lib-chevron { transform: rotate(90deg); }
-.lib-name-btn .file-icon { width: 28px; height: 28px; border-radius: var(--r-sm); background: var(--bg-hover); }
+.lib-name-btn .file-icon { width: 30px; }
 .lib-name-text { display: flex; flex-direction: column; min-width: 0; }
 .lib-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
 .lib-name-btn:hover .lib-name { color: var(--accent-text); }
@@ -1029,7 +1061,7 @@ body[data-workspace-role="member"] .needs-manager { display: none !important; }
   .composer { padding: 8px 12px 12px; }
   .composer-hint { display: none; }
   .banner { margin: 10px 16px 0; }
-  .steps, .examples, .doc-cards { grid-template-columns: minmax(0, 1fr); }
+  .steps, .examples { grid-template-columns: minmax(0, 1fr); }
   .welcome-title { font-size: 21px; }
   .msg-assistant .msg-body, .sources-block { padding-left: 0; }
   .msg-tools { padding-left: 0; margin-left: -8px; }

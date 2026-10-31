@@ -203,7 +203,7 @@ class DocumentUsageOut(BaseModel):
 
 
 class GraphNodeOut(BaseModel):
-    id: str  # "d:", "c:", "t:" or "p:" and the item's id ("p:agent" for the Sentinel agent)
+    id: str  # "d:", "c:", "t:" or "p:" and the item's id ("p:agent" for the Varro agent)
     kind: Literal["document", "note", "conversation", "task", "person"]
     ref: str
     label: str
@@ -221,6 +221,8 @@ class GraphEdgeOut(BaseModel):
 class GraphOut(BaseModel):
     nodes: list[GraphNodeOut]
     edges: list[GraphEdgeOut]
+    documents_shown: int = 0  # at most graph.MAX_DOCUMENTS, the newest
+    documents_total: int = 0  # every document that has been read
 
 
 class DocumentUsageList(BaseModel):
@@ -504,7 +506,7 @@ class TaskOut(BaseModel):
     approved_by_name: str | None = None
     approved_at: str | None = None
     can: Literal["all", "progress", "read"] = "read"  # what the person asking may change
-    agent_assigned: bool = False  # given to the Sentinel agent, which can run it
+    agent_assigned: bool = False  # given to the Varro agent, which can run it
     source_changed: bool = False  # a new version of its document says something else now
     new_excerpt: str = ""  # what it says now (empty when the passage is gone)
     created_at: str

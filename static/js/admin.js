@@ -1,4 +1,4 @@
-/* Sentinel RAG: the People and access page, for admins in team mode.
+/* Varro RAG: the People and access page, for admins in team mode.
  *
  * People (add, change role, reset a password, deactivate), who can open each workspace, and
  * the activity log. Names, emails and log details are set with textContent only.
@@ -8,7 +8,7 @@ import { api } from './api.js';
 const $ = (id) => document.getElementById(id);
 
 const ACTION_TEXT = {
-  'auth.setup': 'Set up Sentinel',
+  'auth.setup': 'Set up Varro',
   'auth.login': 'Signed in',
   'auth.login_failed': 'A sign-in failed',
   'auth.logout': 'Signed out',

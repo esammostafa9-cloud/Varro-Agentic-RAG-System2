@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     message_id       INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     approved_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
     approved_at      TEXT,
-    agent_assigned   INTEGER NOT NULL DEFAULT 0,  -- given to the Sentinel agent, which can run it
+    agent_assigned   INTEGER NOT NULL DEFAULT 0,  -- given to the Varro agent, which can run it
     -- A new version of its document no longer says what the excerpt says: shown with the new
     -- wording (new_excerpt, empty when the passage is gone) until someone marks it reviewed.
     source_changed   INTEGER NOT NULL DEFAULT 0,
@@ -359,6 +359,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE tasks SET origin = 'document' WHERE document_id IS NOT NULL")
     if "agent_assigned" not in _columns(conn, "tasks"):
         conn.execute("ALTER TABLE tasks ADD COLUMN agent_assigned INTEGER NOT NULL DEFAULT 0")
+    # The app was called Sentinel: tasks given to its agent keep working under the new name.
+    conn.execute(
+        "UPDATE tasks SET assignee = 'Varro agent' WHERE agent_assigned = 1 AND assignee = 'Sentinel agent'"
+    )
     if "source_changed" not in _columns(conn, "tasks"):
         conn.execute("ALTER TABLE tasks ADD COLUMN source_changed INTEGER NOT NULL DEFAULT 0")
     if "new_excerpt" not in _columns(conn, "tasks"):

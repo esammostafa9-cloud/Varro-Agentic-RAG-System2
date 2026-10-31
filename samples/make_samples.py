@@ -14,7 +14,7 @@ from pathlib import Path
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
 OUT.mkdir(parents=True, exist_ok=True)
 
-FOOTER = "Fictional sample document for testing Sentinel RAG. Kestrel Mobility is not a real company."
+FOOTER = "Fictional sample document for testing Varro RAG. Kestrel Mobility is not a real company."
 
 
 def esc(t: str) -> str:
@@ -632,7 +632,7 @@ manual.append(
     ]
 )
 
-OTHER = "Fictional sample document for testing Sentinel RAG. {} is not a real {}."
+OTHER = "Fictional sample document for testing Varro RAG. {} is not a real {}."
 
 (OUT / "kestrel_annual_report_2025.pdf").write_bytes(build_pdf(report))
 (OUT / "kestrel_rider_safety_policy.pdf").write_bytes(build_pdf(policy))

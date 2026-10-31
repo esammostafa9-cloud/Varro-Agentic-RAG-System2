@@ -16,7 +16,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 6 0 obj
-<< /Length 726 >>
+<< /Length 723 >>
 stream
 BT /F2 20 Tf 72 740 Td (Kestrel Mobility) Tj ET
 BT /F2 13 Tf 72 706 Td (Staff Handbook 2026) Tj ET
@@ -26,7 +26,7 @@ BT /F1 11 Tf 72 622 Td (Field technicians work night shifts from 11 pm to 5 am, 
 BT /F1 11 Tf 72 607 Td (work day shifts from 8 am to 4 pm.) Tj ET
 BT /F2 13 Tf 72 585 Td (2. Leave) Tj ET
 BT /F1 11 Tf 72 559 Td (Full-time staff receive 14 days of annual leave and 10 days of paid sick leave a year.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Kestrel Mobility is not a real company.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. Kestrel Mobility is not a real company.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 1 of 2) Tj ET
 endstream
 endobj
@@ -34,7 +34,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 8 0 obj
-<< /Length 702 >>
+<< /Length 699 >>
 stream
 BT /F2 13 Tf 72 740 Td (3. Safety at work) Tj ET
 BT /F1 11 Tf 72 714 Td (Staff must wear a helmet and a high-visibility vest whenever they move bikes, including) Tj ET
@@ -43,7 +43,7 @@ BT /F1 11 Tf 72 677 Td (Any workplace injury must be reported to a supervisor wi
 BT /F2 13 Tf 72 655 Td (4. Staff benefits) Tj ET
 BT /F1 11 Tf 72 629 Td (Staff ride free on the Kestrel network and receive a 50 percent discount on the student plan) Tj ET
 BT /F1 11 Tf 72 614 Td (for their children.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Kestrel Mobility is not a real company.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. Kestrel Mobility is not a real company.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 2 of 2) Tj ET
 endstream
 endobj
@@ -56,10 +56,10 @@ xref
 0000000224 00000 n 
 0000000326 00000 n 
 0000000462 00000 n 
-0000001239 00000 n 
-0000001375 00000 n 
+0000001236 00000 n 
+0000001372 00000 n 
 trailer
 << /Size 9 /Root 1 0 R >>
 startxref
-2128
+2122
 %%EOF

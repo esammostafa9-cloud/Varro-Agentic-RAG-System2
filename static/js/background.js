@@ -1,4 +1,4 @@
-/* Sentinel RAG: a quiet animated "retrieval field" behind the conversation.
+/* Varro RAG: a quiet animated "retrieval field" behind the conversation.
  *
  * A grid of faint dots drifts in a slow wave. Every few seconds a search pulse ripples out
  * and four dots light up in the accent colour, echoing how each question retrieves four

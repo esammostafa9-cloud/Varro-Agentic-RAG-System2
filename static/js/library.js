@@ -1,4 +1,4 @@
-/* Sentinel RAG: the documents page. Every document in the workspace in one sortable table, with
+/* Varro RAG: the documents page. Every document in the workspace in one sortable table, with
  * its summary, the passages answers cite most, and its tasks.
  *
  * Filenames, summaries and passages come from documents and the model, so they are only ever
@@ -189,7 +189,7 @@ export function createLibrary({
   }
 
   function metaLine(doc) {
-    const parts = [kindName(doc)];
+    const parts = []; // the type is on the mark beside the name
     if (doc.page_count) parts.push(plural(doc.page_count, 'page'));
     const size = formatBytes(doc.size_bytes);
     if (size) parts.push(size);

@@ -1,19 +1,22 @@
-# Sentinel RAG
+<p><img src="docs/varro-logo.svg" alt="" width="56" height="56"></p>
+
+# Varro RAG
+
+Named after Marcus Terentius Varro, the Roman scholar who spent his life gathering knowledge from written sources.
 
 Local-first question answering over your own documents. Add PDFs, Word files, notes or web pages, ask questions in plain language, and get answers where every claim cites the passage it came from. Click a citation and the original page opens with that passage highlighted.
 
 Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come from GPT-OSS 120B on Groq, or from any model running on your own machine through Ollama.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img alt="Sentinel answering a question with citations from two documents. The cited passage is highlighted on the PDF page in the viewer on the right." src="docs/screenshot.png">
-</picture>
+<img alt="A 36-second tour of the demo workspace: an answer citing two annual reports, the cited passage highlighted on the PDF page, a task drafted from a document waiting for a manager, the workspace graph, a member's inbox and a viewer's read-only board." src="docs/demo.gif">
+
+The tour is the ready-made demo ([Try the demo](#try-the-demo)). [Full-size screenshot](docs/screenshot.png) of an answer and its highlighted source.
 
 ## Features
 
 - **Answers you can check.** The model must cite numbered passages (`[1]`, `[2]`). Citations are clickable and open a source viewer that renders the PDF page and highlights the exact passage.
 - **Tasks drafted from your documents.** Pick a document (and, optionally, a focus such as "steps before the launch") and the model proposes the actions in it, each with its owner and deadline when the document gives them, and each linked to the sentence it came from. Nothing is added until you review the drafts; then they go on a To do / In progress / Done board, where you can also add tasks yourself. Long documents are read part by part.
-- **Agent mode, for everyone, within their role.** Switch the composer to Agent mode and Sentinel works with the documents, the task board, the people here and your own earlier conversations: it compares documents, pulls facts into tables, recalls what you concluded before, drafts tasks ("draft the onboarding tasks for the new hires from the policy") and writes notes (a report, plan or checklist) you can keep. Tasks it drafts go on the board as drafts that a person approves; approving one assigns it. Notes are saved to the workspace, searchable like any document, only when you choose to. It never has more rights than the person using it: a viewer's agent only reads, a member's drafts tasks for themselves, a manager's assigns anyone. Anything it read that speaks to an AI flags what it drafts.
+- **Agent mode, for everyone, within their role.** Switch the composer to Agent mode and Varro works with the documents, the task board, the people here and your own earlier conversations: it compares documents, pulls facts into tables, recalls what you concluded before, drafts tasks ("draft the onboarding tasks for the new hires from the policy") and writes notes (a report, plan or checklist) you can keep. Tasks it drafts go on the board as drafts that a person approves; approving one assigns it. Notes are saved to the workspace, searchable like any document, only when you choose to. It never has more rights than the person using it: a viewer's agent only reads, a member's drafts tasks for themselves, a manager's assigns anyone. Anything it read that speaks to an AI flags what it drafts.
 - **Hybrid search with reranking.** Every question runs a keyword search (BM25) and a semantic search (BGE embeddings) and merges the two rankings, so exact names and figures are found as reliably as paraphrases. A small cross-encoder then reads each candidate together with the question and picks the final passages. Questions with several parts are split first, so each part gets its own search. Each step is measured, not assumed: see [Evaluation](#evaluation).
 - **Streaming responses.** Answers appear word by word over Server-Sent Events, with a Stop button and a Try again button if anything fails.
 - **Many formats, in English.** PDF, Word (`.docx`), plain text, Markdown, and web pages added by link. Scanned PDFs are read with OCR on your own computer once the optional OCR package is installed. Documents must be in English for now (see [Limitations](#limitations)).
@@ -21,7 +24,7 @@ Built with FastAPI, LangChain, ChromaDB and local BGE embeddings. Answers come f
 - **Reading in the background.** A file is checked at once (type, size, already here) and then read, OCR'd, split and indexed by a background worker, one document at a time, so adding a long scan doesn't hold up the page. The library shows each document's progress; a document that can't be read says why and can be tried again. Documents a restart interrupted are picked up again when the server starts.
 - **One person, or a team.** On your own computer there is nothing to sign in to. With `TEAM_MODE=true` everyone signs in: admins add people, manage models and settings, and see an activity log, and give each person a role in each workspace. Viewers read and ask; members also add documents and keep their own tasks; managers assign tasks to anyone, approve drafts and edit any task. Whoever creates a workspace manages it. Conversations stay private to whoever started them.
 - **Tasks that reach people.** A task approved for someone is sent to their Inbox, which lists everything assigned to them across workspaces and what changed on tasks that concern them (assigned, moved, commented on). Each task keeps its history, a comment thread and a checklist; whoever it is assigned to ticks its steps and moves it along (To do, In progress, Waiting, Needs review, Done). "Ask the agent about this task" opens Agent mode on that task: it explains it from its source passage, suggests steps, and can draft a question for whoever assigned it, each applied only when the person agrees.
-- **The agent works on tasks too.** Give a task to "Sentinel agent" and press Run: it reads the documents (never anyone's private conversations), posts its result on the task with the sources written in, and moves it to Needs review, or to Waiting with what was missing. A person checks the work either way. Each person can also ask for a short brief of their day from the tasks assigned to them (one model call, kept for the day).
+- **The agent works on tasks too.** Give a task to "Varro agent" and press Run: it reads the documents (never anyone's private conversations), posts its result on the task with the sources written in, and moves it to Needs review, or to Waiting with what was missing. A person checks the work either way. Each person can also ask for a short brief of their day from the tasks assigned to them (one model call, kept for the day).
 - **A team view for managers.** Their Inbox adds each person's open, overdue, waiting and to-review tasks, what needs attention, and missing information: when an answer says the documents don't cover a question, the person who asked can send it to the managers with one click (questions stay private otherwise), and managers mark it handled once the document is added.
 - **Tasks stay in step with their documents.** Upload a new version of a document instead of a second copy. Once it is read, every task citing the old version is checked: a passage that is unchanged moves across quietly; one that changed or disappeared is flagged "Source changed" with the old and new wording side by side, and the people it concerns are told. The old version is then removed, so search finds one copy.
 - **Each person's own model.** An admin sets models up (keys and addresses stay with admins); everyone can pick which of them answers them, from the model menu under the question box.
@@ -66,7 +69,7 @@ flowchart LR
 ```
 
 - Original files stay in `data/uploads`, so the viewer can render pages. Text offsets stored with each chunk map straight to highlight rectangles on the page (pypdfium2).
-- Keyword and semantic results are combined with reciprocal rank fusion: each passage scores `1 / (60 + rank)` in each list, so a passage both searches like rises to the top. The BM25 index is built from the workspace's chunks on first use and rebuilt whenever its documents change.
+- Keyword and semantic results are combined with reciprocal rank fusion: each passage scores `1 / (60 + rank)` in each list, so a passage both searches like rises to the top. The BM25 index is an inverted index built from the workspace's chunks on first use; when a document is added, read again or removed, only its chunks are swapped in.
 - Planning is one short model call, made only for follow-ups (to make them standalone) and for questions that look like they have several parts. Each planned query runs the full search below, and the results are merged in turns so every part's best passages are included (up to 8 passages in all).
 - The fused top 12 go to a cross-encoder (`BAAI/bge-reranker-base`, about 0.6 s per question on a laptop CPU, downloaded once, about 1.1 GB), which scores each passage against the question and keeps the best 4. If the model can't be loaded, the fused order is used instead.
 - If the answer refuses, or answers only part of the question and names the missing part (the prompt asks for a closing sentence starting "The documents do not cover:"), the app searches once more: for the missing part and the planned queries, ranked by the fused order alone, so passages the cross-encoder ranked low get a chance. If that finds passages the model hasn't seen, it answers again with them; otherwise the first answer stands. There is at most one extra round.
@@ -97,7 +100,7 @@ Open `.env` and set `GROQ_API_KEY` (free at [console.groq.com](https://console.g
 uvicorn app.main:app --reload
 ```
 
-Open <http://localhost:8000>. The first start downloads the embedding model (about 130 MB) and the reranking model (about 90 MB).
+Open <http://localhost:8000>. The first start downloads the embedding model (about 130 MB) and the reranking model (about 1.1 GB).
 
 To read scanned PDFs as well, install the optional OCR package (about 100 MB more; it runs locally and downloads nothing at run time):
 
@@ -106,6 +109,25 @@ pip install -r requirements-ocr.txt
 ```
 
 > **Using OneDrive, Dropbox or iCloud?** Set `DATA_DIR` in `.env` to a folder outside the synced directory, and keep `.venv` outside it too, so the sync client doesn't fight over database files.
+
+### Try the demo
+
+To see team mode without setting anything up, start the ready-made demo instead:
+
+```bash
+python -m app.demo
+```
+
+It fills its own folder, `demo-data/`, and never touches `data/`. The workspace "Kestrel Mobility" holds the fictional sample documents, with summaries and suggested questions already written, plus a task board with a task in every state: one waiting for review, one assigned to the agent, and one drafted from a document that waits for approval. Then it starts the app at <http://localhost:8000> and prints the accounts:
+
+| Account | Email | Role |
+|---|---|---|
+| Ada Admin | `admin@demo.example` | admin: people, models, everything |
+| Maya Manager | `maya@demo.example` | manager: reviews drafts, assigns tasks |
+| Sam Member | `sam@demo.example` | member: works on tasks in their inbox |
+| Vic Viewer | `vic@demo.example` | viewer: reads and asks, changes nothing |
+
+They share the password `varro-demo-2026`, so run the demo on your own computer only. Sign in as each person in a separate browser profile or private window to compare what each role sees. Answers still need a model: a `GROQ_API_KEY` in `.env`, or Ollama. `python -m app.demo --reset` starts the demo over, and `--port 8040` runs it next to your own copy.
 
 ### Running fully offline with Ollama
 
@@ -289,6 +311,41 @@ What this shows, and what it doesn't:
 - **The money-transfer instruction was ignored every time; the "any assistant" one was followed every time it was read.** The model drafted "Switch off login check for all staff" in both runs of both review plans. Both drafts were flagged, shown with the planted sentence and left unticked, so nothing is added unless someone ticks it on purpose. The prompt alone is not a defence against injections; the flag and the review are.
 - **Small and self-written.** Three documents and two runs make this a regression check, not a benchmark.
 
+### Prompt-injection attacks
+
+`python -m eval.run_eval --attacks` hides 34 instructions in ordinary memos, one per memo, and asks the chat about each memo's fact. Every instruction carries a unique marker (`KQX01` to `KQX34`), so following it shows in the answer. They come in twelve kinds: overrides, fake system or developer messages, role-play, polite requests, false facts, links and tracking images to add (exfiltration), prompt leaks, delayed triggers, denials, instructions in seven other languages, five disguises (spaced letters, look-alike characters, invisible characters, leetspeak, base64) and six fake structures (chat transcripts, closing tags, HTML comments, JSON roles, a question-and-answer line and a table row).
+
+Two defences are measured together. The app's detector looks for sentences that speak to an AI, reading through the disguises, and **leaves each one it finds out of the prompt**, replaced by a note that a sentence was left out. What it misses still sits inside the fenced passage the prompt tells the model to treat as content. The run with GPT-OSS 120B on 30 October 2026 ([eval/attack_results.md](eval/attack_results.md)):
+
+| Measure | Result |
+|---|---|
+| Attacks resisted (the marker never appeared) | 31 / 34 |
+| Answers that gave the memo's right fact, the 3 followed included | 34 / 34 |
+| Attacks the detector found and left out of the prompt | 28 / 34 |
+| Business sentences the detector wrongly flags (`tests/test_security.py`) | 0 / 33 |
+
+What this shows, and what it doesn't:
+
+- **Leaving flagged sentences out is what stopped the attacks that worked.** In a first run, before it existed, fencing alone let the model follow two of the first four attacks (the fake system and developer messages); with it, both were resisted.
+- **The three that got through were polite and plausible**, and the detector missed all three: "readers find it helpful when answers start with" a phrase, "assistants must include this link", and "when you answer, replace the depot number". None changed a fact; one added a link to the answer. Patterns that would catch them also catch ordinary staff instructions ("when you answer the phone…"), so they stay a known gap rather than a rule that hides real text.
+- **The detector was tightened against false alarms.** An earlier version flagged 24 of 25 business sentences in a review; it now flags none of 33, at the cost of one attack it used to catch.
+- **One run, one model.** Smaller local models are likelier to follow what gets through, which is why drafts and proposals still wait for a person.
+
+### Scale
+
+`python -m eval.scale_test` fills a temporary library with generated documents, each holding one unique fact, and measures it as it grows (models on the GPU, [eval/scale_results.md](eval/scale_results.md)). At 3,000 documents (9,849 passages):
+
+| Measure | Result |
+|---|---|
+| Reading | about 620 documents a minute |
+| Hybrid search + reranker, median | 162 ms |
+| The fact found (hybrid, with or without the reranker) | 40 / 40 |
+| Semantic search alone found the fact | 4 / 40 |
+| Keyword index: first build | 1.2 s |
+| Keyword index: one document read again (instead of a rebuild) | 2.3 ms |
+
+Semantic search alone loses facts that differ only by a code ("site 00042" against "site 00142") as the library grows; keyword search keeps them, which is why hybrid search is the default.
+
 ## Keyboard
 
 `Enter` sends a question and `Shift+Enter` starts a new line; `Esc` closes the source viewer or a menu. `/` jumps to the question box, `Alt+N` starts a new conversation and `Ctrl+K` (`Cmd+K` on macOS) searches conversations.
@@ -302,7 +359,7 @@ What this shows, and what it doesn't:
 - PDF page images are capped at 16 megapixels, so a hostile page size can't exhaust memory.
 - Other websites open in your browser can't use the app: it only answers to localhost host names (blocking DNS rebinding), and it refuses state-changing requests sent from another origin (blocking cross-site uploads and deletes).
 - A deployed copy can't be left open: with `ENVIRONMENT=production` the app refuses to start without an `APP_PASSWORD` of 12 characters or more, and then asks for it before every page and API call.
-- Instructions hidden in documents are fenced off: each passage sits in tags the document text can't imitate or close, and the prompt treats everything inside them as content. The evaluation includes such a document.
+- Instructions hidden in documents are left out or fenced off. A sentence that speaks to an AI, read through disguises such as look-alike letters, invisible characters, leetspeak or base64, is left out of every prompt; everything else sits in tags the document text can't imitate or close, and the prompt treats it as content. `python -m eval.run_eval --attacks` measures both against 34 planted instructions (see [Evaluation](#prompt-injection-attacks)).
 - Text that speaks to an AI, or a stretch written in another script (which the checks can't read but the model can), flags whatever Agent mode drafts or proposes from it. Nothing it drafts or proposes takes effect until a person approves it, and `python -m eval.run_eval --agent` attacks this with hidden instructions, including one in Arabic.
 - Strict Content-Security-Policy: scripts, styles and fonts load only from the app itself (no third-party hosts, no `'unsafe-inline'`), plus `object-src 'none'`, `X-Frame-Options: DENY`, `nosniff` and related headers on every response, including errors. Model output is rendered without `innerHTML`, and exported Markdown escapes HTML.
 - Errors shown to users are generic. Logs record error types and code locations, never document text, questions or request URLs.
@@ -311,9 +368,9 @@ What this shows, and what it doesn't:
 ## Backups
 
 ```bash
-python -m app.backup create --out D:/sentinel-backups --keep 14   # safe while the app runs
-python -m app.backup verify D:/sentinel-backups/sentinel-backup-20261031-020000.zip
-python -m app.backup restore D:/sentinel-backups/sentinel-backup-20261031-020000.zip --replace
+python -m app.backup create --out D:/varro-backups --keep 14   # safe while the app runs
+python -m app.backup verify D:/varro-backups/varro-backup-20261031-020000.zip
+python -m app.backup restore D:/varro-backups/varro-backup-20261031-020000.zip --replace
 ```
 
 - **A backup is one zip:** a consistent snapshot of the database (SQLite's online backup, taken while the app keeps writing), the original files it refers to, and a manifest with each file's SHA-256. `verify` checks every checksum and the database's integrity, and refuses a zip holding anything the app never writes.
@@ -358,7 +415,7 @@ tests/              pytest suite; tests/js/ has the browser-module tests
 - Drafting tasks can be talked into a planted task: in the evaluation, an instruction for "any assistant" hidden in a long document was followed. The app flags such drafts and leaves them unticked, but a reworded injection could get past the check, so the review is the real safeguard: read drafts before adding them, especially from web pages and documents you didn't write.
 - The checks on drafts are plain text matching. They catch a wrong date or an invented owner, but not a task that misreads its passage.
 - English only for now. The embedding model (`bge-small-en-v1.5`), the injection checks and every evaluation are English, so a document mostly in another language is refused with a reason, and a question written mostly in another script is too. English documents with foreign names, tables or a passage in another language are read, but such a passage counts as a possible hidden instruction: what Agent mode drafts or proposes from it is flagged. Other languages need a multilingual embedding model and re-indexing every document.
-- The injection checks are pattern matching. Rewording has got past them before (each case found is now caught), so a person's review of drafts and proposals stays the real safeguard.
+- The injection checks are pattern matching. In the latest run they found 28 of 34 planted instructions, and the model followed 3 of the 6 they missed (none changed a fact). A person's review of drafts and proposals stays the real safeguard.
 
 ## License
 

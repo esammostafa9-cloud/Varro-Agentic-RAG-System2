@@ -138,7 +138,7 @@ def only_made(turn: AgentTurn) -> str:
     made = [clean_line(d["title"], 120) for d in turn.drafts]
     made += [p["kind"].replace("_", " ") for p in turn.proposals]
     return (
-        f"Note from Sentinel: only these {len(made)} wait for approval: {'; '.join(made)}. "
+        f"Note from Varro: only these {len(made)} wait for approval: {'; '.join(made)}. "
         "Anything else above was not drafted or proposed."
     )
 

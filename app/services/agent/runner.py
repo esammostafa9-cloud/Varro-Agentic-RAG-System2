@@ -29,7 +29,7 @@ _runs = threading.BoundedSemaphore(2)
 def run_task(task_id: str, user: dict) -> dict:
     task = tasks.get_task(task_id, user)
     if not task["agent_assigned"]:
-        raise ValidationError("Give the task to the Sentinel agent first.")
+        raise ValidationError("Give the task to the Varro agent first.")
     if task["can"] != "all":
         raise ForbiddenError("Only whoever keeps this task, or a manager, can run it.")
     if task["status"] in ("draft", "done"):

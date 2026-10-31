@@ -62,7 +62,7 @@ API_DOCS_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sentinel RAG API</title>
+<title>Varro RAG API</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/vendor/swagger-ui/swagger-ui.css">
 </head>
@@ -152,7 +152,7 @@ class PasswordMiddleware:
     """
 
     OPEN_PATHS = frozenset({"/api/health"})
-    CHALLENGE = 'Basic realm="Sentinel RAG", charset="UTF-8"'
+    CHALLENGE = 'Basic realm="Varro RAG", charset="UTF-8"'
 
     def __init__(self, app: ASGIApp, password: str) -> None:
         self.app = app
@@ -362,7 +362,7 @@ async def _rate_limited(request: Request, exc: RateLimitExceeded) -> JSONRespons
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="Sentinel RAG",
+        title="Varro RAG",
         description="Local-first, citation-grounded question answering over your documents",
         version=__version__,
         docs_url=None,  # FastAPI's page loads Swagger UI from a CDN with an inline script; see below

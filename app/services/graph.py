@@ -4,7 +4,7 @@ people they are with, and what links them. Everything is read from stored data, 
 - a conversation links to each document its answers cited (weighted by how often), and to the
   person's other conversations about the same thing (their first questions share most words);
 - a task links to the document it was drafted or proposed from, to the conversation the agent
-  drafted it in, and to whoever it is assigned to (a person, or the Sentinel agent);
+  drafted it in, and to whoever it is assigned to (a person, or the Varro agent);
 - a note links to the documents it cites (their names are written in it);
 - two documents are "related" when their average passage embeddings are close, compared with
   how close the workspace's documents are to each other (a fixed cut-off would link everything
@@ -24,7 +24,7 @@ MAX_DOCUMENTS = 150
 MAX_NOTES = 30  # notes whose sources are looked up
 NOTE_CHUNKS = 20  # of each note's passages
 SIMILAR = 0.4  # share of their words two conversations' first questions have in common
-AGENT_LABEL = "Sentinel agent"
+AGENT_LABEL = "Varro agent"
 MAX_CONVERSATIONS = 75
 MAX_TASKS = 100
 RELATED_PER_DOCUMENT = 2
@@ -75,8 +75,8 @@ def _related(workspace_id: str, docs: list[dict]) -> list[tuple[str, str, float]
 def build(workspace_id: str, user_id: str) -> dict:
     workspaces.get_workspace(workspace_id)
     # Only documents that have been read: the others have no passages to link by yet.
-    docs = [d for d in documents.list_documents(workspace_id) if d["status"] == "ready"]
-    docs = sorted(docs, key=lambda d: d["created_at"], reverse=True)[:MAX_DOCUMENTS]
+    ready = [d for d in documents.list_documents(workspace_id) if d["status"] == "ready"]
+    docs = sorted(ready, key=lambda d: d["created_at"], reverse=True)[:MAX_DOCUMENTS]
     doc_ids = {d["id"] for d in docs}
     nodes = [
         {
@@ -154,7 +154,8 @@ def build(workspace_id: str, user_id: str) -> dict:
         nodes.append({"id": f"p:{person_id}", "kind": "person", "ref": person_id, "label": name})
     for a, b, similarity in _related(workspace_id, docs):
         edges.append({"source": f"d:{a}", "target": f"d:{b}", "kind": "related", "weight": similarity})
-    return {"nodes": nodes, "edges": edges}
+    # A large workspace shows its newest documents: the page says so rather than leave the rest out quietly.
+    return {"nodes": nodes, "edges": edges, "documents_shown": len(docs), "documents_total": len(ready)}
 
 
 def _similar_conversations(conversations: list) -> list[dict]:

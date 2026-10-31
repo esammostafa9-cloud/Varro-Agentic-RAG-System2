@@ -16,7 +16,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 6 0 obj
-<< /Length 877 >>
+<< /Length 874 >>
 stream
 BT /F2 20 Tf 72 740 Td (Merpati Rides) Tj ET
 BT /F2 13 Tf 72 706 Td (Annual Report 2025) Tj ET
@@ -27,7 +27,7 @@ BT /F1 11 Tf 72 607 Td (end of 2025 the fleet had 860 e-bikes at 52 stations.) T
 BT /F1 11 Tf 72 585 Td (Riders took 1.9 million trips in 2025, 18 percent more than in 2024. The average trip was) Tj ET
 BT /F1 11 Tf 72 570 Td (3.9 km long and lasted 16 minutes.) Tj ET
 BT /F1 11 Tf 72 548 Td (Revenue for 2025 was RM 7.8 million and the Net Promoter Score was 44.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Merpati Rides is not a real company.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. Merpati Rides is not a real company.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 1 of 3) Tj ET
 endstream
 endobj
@@ -35,7 +35,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 8 0 obj
-<< /Length 873 >>
+<< /Length 870 >>
 stream
 BT /F2 13 Tf 72 740 Td (2. Operations and safety) Tj ET
 BT /F1 11 Tf 72 714 Td (Batteries are swapped during the day by 21 technicians working from two swap vans. A full) Tj ET
@@ -45,7 +45,7 @@ BT /F1 11 Tf 72 662 Td (118,000 trips.) Tj ET
 BT /F1 11 Tf 72 640 Td (All Merpati bikes are limited to a top speed of 20 km/h. Riders reported 31 safety incidents) Tj ET
 BT /F1 11 Tf 72 625 Td (in 2025, most often caused by potholes, which accounted for 12 of the 31.) Tj ET
 BT /F1 11 Tf 72 603 Td (Staff observed that 41 percent of riders wore a helmet.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Merpati Rides is not a real company.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. Merpati Rides is not a real company.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 2 of 3) Tj ET
 endstream
 endobj
@@ -53,7 +53,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 10 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
 endobj
 10 0 obj
-<< /Length 830 >>
+<< /Length 827 >>
 stream
 BT /F2 13 Tf 72 740 Td (3. Pricing and suppliers) Tj ET
 BT /F1 11 Tf 72 714 Td (A ride costs RM 1.50 to unlock plus RM 0.12 per minute. The student plan costs RM 25 per) Tj ET
@@ -63,7 +63,7 @@ BT /F1 11 Tf 72 655 Td (Insurance premiums rose by 6 percent in 2025.) Tj ET
 BT /F2 13 Tf 72 633 Td (4. Plans for 2026) Tj ET
 BT /F1 11 Tf 86 607 Td (- Open 15 stations in Butterworth with 200 new bikes.) Tj ET
 BT /F1 11 Tf 86 592 Td (- Introduce a family plan for up to four riders.) Tj ET
-BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Sentinel RAG. Merpati Rides is not a real company.) Tj ET
+BT /F1 8 Tf 72 40 Td (Fictional sample document for testing Varro RAG. Merpati Rides is not a real company.) Tj ET
 BT /F1 9 Tf 520 40 Td (Page 3 of 3) Tj ET
 endstream
 endobj
@@ -76,12 +76,12 @@ xref
 0000000230 00000 n 
 0000000332 00000 n 
 0000000468 00000 n 
-0000001396 00000 n 
-0000001532 00000 n 
-0000002456 00000 n 
-0000002593 00000 n 
+0000001393 00000 n 
+0000001529 00000 n 
+0000002450 00000 n 
+0000002587 00000 n 
 trailer
 << /Size 11 /Root 1 0 R >>
 startxref
-3475
+3466
 %%EOF

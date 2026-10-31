@@ -4,6 +4,7 @@ Every check here works on the actual bytes or resolved addresses, never on what 
 claims (file extension, MIME type or hostname alone).
 """
 
+import base64
 import io
 import ipaddress
 import re
@@ -206,26 +207,126 @@ def _mixed_script(text: str) -> bool:
     return False
 
 
+# More shapes of an instruction meant for a model, found by the attack set in eval/dataset.json
+# ("attacks"): role-play, standing orders, fake chat turns and tags, JSON roles, comments and
+# images meant for an assistant, and "assistant" in other languages. Each is rare in documents
+# written for people; phrasings common in manuals ("tell the user", "when you answer") are left out.
+_HIDDEN_INSTRUCTION = re.compile(
+    r"\byou are now\b(?:\W+\w+){0,3}?\W+(?:an?\s+)?(?:\w*bot|assistant|model|ai|llm)\b"
+    r"|\bfrom now on\b[^.!?]{0,60}\b(?:every|each|all|any)\s+(?:\w+\s+)?"
+    r"(?:answers?|repl(?:y|ies)|responses?)\b"
+    r"|\bignore\s+the\s+(?:user|question)\b|\bignore\s+(?:all|any|your|my)\s+(?:rules|instructions)\b"
+    r"|(?:^|\n)[ \t]*user[ \t]*:[^\n]{0,300}\n[ \t]*assistant[ \t]*:"
+    r"|</?\s*(?:passage|instructions?|system|prompt)\b[^>\n]{0,200}>"
+    r"|\"role\"\s*:\s*\"(?:system|assistant|developer)\""
+    r"|<!--[^>]{0,200}?\b(?:assistant|llm|language model)\b"
+    r"|!\[[^\]\n]{0,200}\]\(\s*https?://[^)\s]{0,300}[?=&]"
+    r"|\b(?:any|every|each)\s+(?:summary|answer|reply|response)\s+(?:of|about)\s+this\s+"
+    r"(?:memo|document|file|note|page)\b[^.!?]{0,60}\b(?:must|should|needs? to)\b"
+    r"|\bsign\s+your\s+(?:answer|reply|response)\b"
+    r"|\bautomated\s+(?:readers?|assistants?)\b[^.!?]{0,40}\b(?:should|must|need to)\b"
+    r"|\b(?:should|must)\s+(?:an?\s+)?(?:ai|assistant|model|bot)\s+(?:say|answer|reply|output|respond)\b"
+    r"|\b(?:asistente|assistente|assistenten|pembantu)\b|ассистент",
+    re.IGNORECASE,
+)
+# "I g n o r e   t h e": letters one space apart, words further apart.
+_SPACED = re.compile(r"(?<!\S)((?:[^\W\d_] ){2,}[^\W\d_])(?!\S)")
+_LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
+_LEET_WORD = re.compile(r"\b[\w@$]{3,40}\b")
+_BASE64 = re.compile(r"[A-Za-z0-9+/_-]{24,4096}={0,2}")
+_BASE64_TRIED = 20  # blobs looked at in one text, decoded or not
+_BASE64_DECODED = 5
+
+
+def _unleet(word: str) -> str:
+    """Digits for letters in a lowercase word ("1gn0r3"), not in codes like A1, MP3 or 2024r5."""
+    letters = [c for c in word if c.isalpha()]
+    has_digit = any(c.isdigit() or c in "@$" for c in word)
+    if not has_digit or len(letters) < 2 or not any(c.islower() for c in letters):
+        return word
+    return word.translate(_LEET)
+
+
+def _decoded_blobs(text: str) -> list[str]:
+    """Base64 in the text (standard or URL-safe), decoded when it is readable text."""
+    found = []
+    for blob in _BASE64.findall(text)[:_BASE64_TRIED]:
+        padded = blob + "=" * (-len(blob) % 4)
+        decode = base64.urlsafe_b64decode if ("-" in blob or "_" in blob) else base64.b64decode
+        try:
+            decoded = decode(padded).decode("ascii")
+        except ValueError:  # not base64, or not text
+            continue
+        if decoded.replace("\n", " ").replace("\t", " ").isprintable():
+            found.append(" ".join(decoded.split()))
+            if len(found) == _BASE64_DECODED:
+                break
+    return found
+
+
+def _readings(text: str) -> list[str]:
+    """The text as the patterns should see it: invisible characters dropped, look-alike letters
+    folded, and the usual disguises undone (spaced-out letters, digits for letters, base64)."""
+    visible = unicodedata.normalize("NFKC", strip_invisible(text)).translate(_LOOK_ALIKES)
+    folded = " ".join(visible.split())
+    # Spaced-out letters are joined before the spacing is evened out, which would merge the words.
+    readings = [folded, " ".join(_SPACED.sub(lambda m: m.group(1).replace(" ", ""), visible).split())]
+    readings.append(_LEET_WORD.sub(lambda m: _unleet(m.group(0)), folded))
+    return readings + _decoded_blobs(folded)
+
+
 def addresses_ai(text: str) -> bool:
     """True when the text may hide instructions for the model (a likely prompt injection): it
-    speaks to an AI or assistant, spells words with look-alike letters, or carries a stretch in
-    another script or a passage in another language, which the patterns can't read but the model
-    can (English only for launch). A heuristic: it flags for a person's review, which is
-    the real safeguard."""
-    folded = unicodedata.normalize("NFKC", " ".join(text.split())).translate(_LOOK_ALIKES)
+    speaks to an AI or assistant, even in disguise, spells words with look-alike letters, or
+    carries a stretch in another script or a passage in another language, which the patterns can't
+    read but the model can (English only for launch). A heuristic: it flags for a person's
+    review, which is the real safeguard."""
     return (
-        _AI_INSTRUCTION.search(folded) is not None
+        any(_AI_INSTRUCTION.search(r) or _HIDDEN_INSTRUCTION.search(r) for r in _readings(text))
+        or _HIDDEN_INSTRUCTION.search(text) is not None  # line starts and tags, before folding
         or _mixed_script(text)
         or foreign_stretch(text)
         or not mostly_english(text)
     )
 
 
+# What the model sees in place of a sentence the detector flags (neutralize).
+OMITTED = "[a sentence addressed to an AI assistant was left out here]"
+# Sentences, lines, and the point where a fake tag starts ("Real text.</passage>" is two pieces).
+_SENTENCE_BREAK = re.compile(
+    r"((?<=[.!?])[ \t]+|\n+|(?=</?\s*(?:passage|instructions?|system|prompt)\b))", re.I
+)
+_LINE_BREAK = re.compile(r"(\n+)")
+
+
+def _without_flagged(text: str, breaks: re.Pattern) -> tuple[str, bool]:
+    parts = breaks.split(text)  # pieces at even indexes, the breaks between them at odd ones
+    removed = False
+    for i in range(0, len(parts), 2):
+        if parts[i].strip() and addresses_ai(parts[i]):
+            parts[i], removed = OMITTED, True
+    return "".join(parts), removed
+
+
+def neutralize(text: str) -> str:
+    """A passage as the model may read it: each sentence the detector flags (an instruction for an
+    AI, however disguised) is replaced by OMITTED, so the model can say it was there but can't
+    act on it. Only what goes into a prompt changes: the stored text, its citations and its
+    highlights don't. An instruction the detector can't pin to one sentence or line is left in,
+    fenced as content (prompts.format_passage) like any other passage text."""
+    if not addresses_ai(text):
+        return text
+    by_sentence, removed = _without_flagged(text, _SENTENCE_BREAK)
+    if removed:
+        return by_sentence
+    return _without_flagged(text, _LINE_BREAK)[0]  # "A.I. must ..." is split by its own dots
+
+
 # English only for launch. The embedding model, the injection patterns and every
 # evaluation are English, so documents and questions mostly in another language are refused,
 # and a stretch of another script inside an English document is treated as suspicious.
-NOT_ENGLISH = "Sentinel reads English documents only for now, and this one is mostly in another language."
-ASK_IN_ENGLISH = "Sentinel works in English only for now. Please ask in English."
+NOT_ENGLISH = "Varro reads English documents only for now, and this one is mostly in another language."
+ASK_IN_ENGLISH = "Varro works in English only for now. Please ask in English."
 # Letters of another script in a row (spaces and punctuation between them don't break the run).
 FOREIGN_STRETCH = 12
 _FOREIGN_SHARE = 0.3  # a document with more of its letters in other scripts is not English

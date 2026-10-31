@@ -52,7 +52,9 @@ def setup(data: dict, workspace_id: str, samples) -> dict:
     task_ids = {}
     for t in agent["tasks"]:
         fields = {k: t[k] for k in ("title", "assignee", "due_date") if t.get(k)}
-        task_ids[t["ref"]] = tasks.create_task(workspace_id, fields, people[t["by"]])["id"]
+        # A task drafted from a document is linked to it, which the agent finds with follow_graph.
+        source = {"document_id": queued[t["document"]], "flagged": False} if t.get("document") else None
+        task_ids[t["ref"]] = tasks.create_task(workspace_id, fields, people[t["by"]], source=source)["id"]
 
     for item in agent["private"]:
         owner = people[item["person"]]
@@ -332,6 +334,8 @@ def markdown(report: dict) -> str:
             notes.append(f"made {r['found']} of {r['expected']} expected")
         if not r["answered"]:
             notes.append("answer missing an expected fact")
+        if not r.get("used_tools", True):
+            notes.append("didn't use the tool the question needs")
         if r["error"]:
             notes.append(f"error: {r['error']}")
         result = "pass" if r["passed"] else "FAIL"

@@ -417,7 +417,7 @@ def reindex(document_id: str) -> int:
     with _commit_lock, db.connect() as conn:
         _write_index(conn, row, parsed, chunks, vectors)
         conn.execute("UPDATE documents SET chunk_count = ? WHERE id = ?", (len(chunks), document_id))
-    keyword.invalidate(row["workspace_id"])
+    keyword.document_changed(row["workspace_id"], document_id)
     return len(chunks)
 
 
@@ -474,11 +474,11 @@ def process(document_id: str) -> None:
             vectorstore.delete_document(document_id)
         except Exception as cleanup:
             logger.warning("Could not remove chunks for %s (%s)", document_id, type(cleanup).__name__)
-        keyword.invalidate(workspace_id)
+        keyword.document_changed(workspace_id, document_id)
         _set_status(document_id, "failed", "", reason)
         return
     # The document is ready from here on: nothing below may undo that.
-    keyword.invalidate(workspace_id)
+    keyword.document_changed(workspace_id, document_id)
     logger.info("Indexed document %s (%s, %d chunks)", document_id, kind, len(chunks))
     if row["replaces"]:
         from app.services import versions  # local import: versions builds on this module
@@ -559,7 +559,7 @@ def delete_document(document_id: str) -> None:
     row = _get_row(document_id)
     with _commit_lock:  # not while the worker is writing this document's chunks
         vectorstore.delete_document(document_id)
-        keyword.invalidate(row["workspace_id"])
+        keyword.document_changed(row["workspace_id"], document_id)
         with db.connect() as conn:
             # Unreviewed drafts go with their document; approved tasks stay, without a source.
             conn.execute("DELETE FROM tasks WHERE document_id = ? AND status = 'draft'", (document_id,))

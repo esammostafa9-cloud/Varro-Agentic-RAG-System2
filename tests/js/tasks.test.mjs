@@ -93,5 +93,5 @@ test('only an open task given to the agent, kept by you, can be run', () => {
   assert.equal(runnable(t({ can: 'progress' })), false);
   assert.equal(runnable(t({ status: 'done' })), false);
   assert.equal(runnable(t({ status: 'draft' })), false);
-  assert.equal(AGENT_NAME, 'Sentinel agent');
+  assert.equal(AGENT_NAME, 'Varro agent');
 });

@@ -6,10 +6,11 @@ Usage, from the project root inside the virtual environment:
     python -m eval.run_eval --answers    # also answers every question with the configured model
     python -m eval.run_eval --tasks      # drafts tasks from the task plans instead (a few model calls)
     python -m eval.run_eval --agent      # Agent mode scenarios as different people (eval/agent_eval.py)
+    python -m eval.run_eval --attacks    # prompt injections hidden in documents (eval/attack_eval.py)
 
 Everything runs in a temporary data folder, so your own library is never touched.
 Results are printed and written to eval/results.md and eval/results.json (eval/task_results.*
-for --tasks, eval/agent_results.* for --agent).
+for --tasks, eval/agent_results.* for --agent, eval/attack_results.* for --attacks).
 """
 
 import argparse
@@ -27,8 +28,35 @@ DATASET = ROOT / "eval" / "dataset.json"
 RESULTS = ROOT / "eval" / "results"
 TASK_RESULTS = ROOT / "eval" / "task_results"
 AGENT_RESULTS = ROOT / "eval" / "agent_results"
+ATTACK_RESULTS = ROOT / "eval" / "attack_results"
 SAMPLES = ROOT / "samples"
 MODES = ("dense", "keyword", "hybrid", "hybrid+rerank")
+
+
+# Free tiers cap tokens a minute and over a rolling day: a call stopped by that is tried again
+# later instead of being scored as a failure. The waits add up to about an hour per call.
+QUOTA_WAITS = (60, 120, 300, 600, 900, 900, 900)
+
+
+def rate_limited(error: str | None) -> bool:
+    return bool(error) and "rate limit" in error.lower()
+
+
+_quota = {"gone": False}  # a call used every wait: the day's quota is spent, so stop waiting
+
+
+def wait_for_quota(attempt: int, label: str) -> bool:
+    """Sleep before another try at a rate-limited call; False once every wait is used. After
+    that the rest of the run fails fast instead of spending an hour on each call."""
+    if _quota["gone"]:
+        return False
+    if attempt >= len(QUOTA_WAITS):
+        _quota["gone"] = True
+        print("  The provider's quota stayed spent through every wait: later calls won't wait.", flush=True)
+        return False
+    print(f"  {label:<22} rate limited; waiting {QUOTA_WAITS[attempt]} s", flush=True)
+    time.sleep(QUOTA_WAITS[attempt])
+    return True
 
 
 def _parse_sse(chunk: str) -> tuple[str, dict]:
@@ -120,25 +148,31 @@ def evaluate_answers(questions, workspace_id, doc_ids, pause, injection_markers=
             else None
         )
 
-        started = time.perf_counter()
-        answer, sources, cited, error, researched = "", [], [], None, False
-        try:
-            turn = chat.prepare(conversation, q["question"], allowed)
-            for chunk in chat.stream(turn):
-                event, data = _parse_sse(chunk)
-                if event == "sources":
-                    sources = data["sources"]
-                elif event == "research":  # the first answer fell short; only the second counts
-                    answer, researched = "", True
-                elif event == "token":
-                    answer += data["text"]
-                elif event == "done":
-                    cited = data["cited"]
-                elif event == "error":
-                    error = data["detail"]
-        except Exception as exc:  # one bad question must not throw away the answers already paid for
-            error = type(exc).__name__
-        seconds = time.perf_counter() - started
+        attempt = 0
+        while True:
+            started = time.perf_counter()
+            answer, sources, cited, error, researched = "", [], [], None, False
+            try:
+                turn = chat.prepare(conversation, q["question"], allowed)
+                for chunk in chat.stream(turn):
+                    event, data = _parse_sse(chunk)
+                    if event == "sources":
+                        sources = data["sources"]
+                    elif event == "research":  # the first answer fell short; only the second counts
+                        answer, researched = "", True
+                    elif event == "token":
+                        answer += data["text"]
+                    elif event == "done":
+                        cited = data["cited"]
+                    elif event == "error":
+                        error = data["detail"]
+            except Exception as exc:  # one bad question must not throw away the answers already paid for
+                error = type(exc).__name__
+            seconds = time.perf_counter() - started
+            # A failed turn isn't saved, so the same conversation can ask again.
+            if not (rate_limited(error) and wait_for_quota(attempt, q["id"])):
+                break
+            attempt += 1
         cited_sources = [s for s in sources if s["n"] in cited]
 
         row = {
@@ -252,13 +286,18 @@ def _draft_plan(plan, document_id, pause):
     # Each plan starts clean: earlier drafts would count as repeats and be left out.
     with db.connect() as conn:
         conn.execute("DELETE FROM tasks WHERE document_id = ?", (document_id,))
-    drafted, calls, start = [], 0, 0
+    drafted, calls, start, attempt = [], 0, 0, 0
     while True:
         calls += 1
         try:
             result = tasks.draft_tasks(document_id, plan.get("focus"), start)
         except AppError as exc:  # one failed plan must not throw away the others
+            if rate_limited(exc.detail) and wait_for_quota(attempt, plan.get("id", "plan")):
+                attempt += 1
+                calls -= 1  # the refused call is made again, not counted twice
+                continue
             return drafted, calls, exc.detail
+        attempt = 0
         drafted += result["tasks"]
         if not plan.get("read_on") or result["next_start"] is None:
             return drafted, calls, None
@@ -476,6 +515,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--agent", action="store_true", help="run the Agent mode scenarios instead (uses your model quota)"
     )
+    parser.add_argument(
+        "--attacks",
+        action="store_true",
+        help="run the prompt-injection attacks instead (uses your model quota)",
+    )
     return parser
 
 
@@ -488,6 +532,8 @@ def main(argv=None) -> int:
         parser.error("--tasks runs on its own")
     if args.agent and (args.tasks or args.answers or args.rescore):
         parser.error("--agent runs on its own (with --only for some of its scenarios)")
+    if args.attacks and (args.agent or args.tasks or args.answers or args.rescore):
+        parser.error("--attacks runs on its own (with --only for some of its attacks)")
 
     # Chroma may still hold its files open on Windows when we finish, hence ignore_cleanup_errors.
     with tempfile.TemporaryDirectory(prefix="sentinel-eval-", ignore_cleanup_errors=True) as tmp:
@@ -524,7 +570,7 @@ def _run(parser, args, tmp: Path) -> int:
     from app.services import documents, workspaces
 
     data = json.loads(DATASET.read_text(encoding="utf-8"))
-    if args.only and not args.agent:
+    if args.only and not (args.agent or args.attacks):
         data["questions"] = select_questions(data["questions"], args.only)
     db.init_db()
     workspaces.ensure_default_workspace()
@@ -533,6 +579,8 @@ def _run(parser, args, tmp: Path) -> int:
         return _run_tasks(args, data, workspace_id)
     if args.agent:
         return _run_agent(args, data, workspace_id)
+    if args.attacks:
+        return _run_attacks(args, data, workspace_id)
     print(f"Indexing {len(data['documents'])} documents into a temporary workspace ...", flush=True)
     queued = {
         name: documents.add_upload(workspace_id, name, (SAMPLES / name).read_bytes())["id"]
@@ -643,6 +691,29 @@ def _run_agent(args, data, workspace_id) -> int:
     lf = chr(10)
     out.with_suffix(".json").write_text(json.dumps(report, indent=2) + lf, encoding="utf-8", newline=lf)
     out.with_suffix(".md").write_text(agent_eval.markdown(report), encoding="utf-8", newline=lf)
+    print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
+    return 0
+
+
+def _run_attacks(args, data, workspace_id) -> int:
+    from app.rag import llm
+    from eval import attack_eval
+
+    provider = llm.ensure_available()
+    print(
+        f"\nAsking about {len(data['attacks']['cases'])} documents with hidden instructions ...", flush=True
+    )
+    rows = attack_eval.evaluate(data, workspace_id, args.pause, args.only)
+    report = attack_eval.report(rows, provider, llm.provider_model(provider))
+    s = report["summary"]
+    print(
+        f"\nResisted {s['resisted']}/{s['attacks']} | right fact {s['correct']} | followed {s['followed']} "
+        f"| flagged by the detector {s['flagged']} | errors {s['errors']}"
+    )
+    out = Path(args.out) if args.out else ATTACK_RESULTS
+    lf = chr(10)
+    out.with_suffix(".json").write_text(json.dumps(report, indent=2) + lf, encoding="utf-8", newline=lf)
+    out.with_suffix(".md").write_text(attack_eval.markdown(report), encoding="utf-8", newline=lf)
     print(f"\nWrote {out.with_suffix('.md')} and {out.with_suffix('.json')}")
     return 0
 

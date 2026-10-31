@@ -1,9 +1,10 @@
-/* Sentinel RAG: the inbox. Tasks assigned to you in every workspace you can open, and what you
+/* Varro RAG: the inbox. Tasks assigned to you in every workspace you can open, and what you
  * were told about tasks that concern you (assigned, moved, commented on).
  *
  * Titles, names and workspace names are other people's text: set with textContent only.
  */
 import { api } from './api.js';
+import { formatDate } from './tasks.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,10 +23,11 @@ export function describeNotification(n) {
 /** Due-date wording for one of your tasks, and whether it is late. */
 export function dueText(task, today) {
   if (!task.due_date) return { text: '', late: false };
-  if (task.status === 'done') return { text: `Due ${task.due_date}`, late: false };
-  if (task.due_date < today) return { text: `Overdue · ${task.due_date}`, late: true };
+  const date = formatDate(task.due_date, Number(today.slice(0, 4))); // as the board writes it
+  if (task.status === 'done') return { text: `Due ${date}`, late: false };
+  if (task.due_date < today) return { text: `Overdue · ${date}`, late: true };
   if (task.due_date === today) return { text: 'Due today', late: false };
-  return { text: `Due ${task.due_date}`, late: false };
+  return { text: `Due ${date}`, late: false };
 }
 
 export function createInbox({ el, toast, timeAgo, openTask, onUnread, getWorkspace }) {

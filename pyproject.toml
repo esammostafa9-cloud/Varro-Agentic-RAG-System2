@@ -1,5 +1,5 @@
 [project]
-name = "sentinel-rag"
+name = "varro-rag"
 version = "2.0.0"
 description = "Local-first, citation-grounded question answering over your documents."
 requires-python = ">=3.11"

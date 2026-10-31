@@ -1,4 +1,4 @@
-/* Sentinel RAG: API client. All network access goes through this module. */
+/* Varro RAG: API client. All network access goes through this module. */
 
 export class ApiError extends Error {
   constructor(message, status, code = '') {

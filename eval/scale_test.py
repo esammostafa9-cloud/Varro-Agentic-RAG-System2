@@ -1,4 +1,4 @@
-"""How Sentinel holds up with thousands of documents: reading speed, search accuracy and the
+"""How Varro holds up with thousands of documents: reading speed, search accuracy and the
 time the pages and searches take as the library grows.
 
 Usage, from the project root inside the virtual environment:
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "eval" / "scale_results"
 QUERIES_PER_STAGE = 40
 BUILD = "keyword index build + first search"
+CHANGE = "keyword index after one document changes"
 
 TOPICS = {
     "fleet": ["bikes", "batteries", "docks", "chargers", "depots", "riders", "repairs", "tyres"],
@@ -219,6 +220,13 @@ def measure(client, workspace_id: str, facts: list[dict], data_dir: Path, rng: r
     keyword.invalidate(workspace_id)
     ms, _ = _timed(lambda: keyword.search(sample[0]["question"], workspace_id, None, 4))
     search = {BUILD: round(ms, 1)}
+    from app import db
+
+    with db.connect() as conn:
+        changed = conn.execute("SELECT id FROM documents WHERE workspace_id = ? LIMIT 1", (workspace_id,))
+        document_id = changed.fetchone()["id"]
+    ms, _ = _timed(lambda: keyword.document_changed(workspace_id, document_id), repeat=3)
+    search[CHANGE] = round(ms, 1)
     for mode, rerank in (("keyword", False), ("dense", False), ("hybrid", False), ("hybrid", True)):
         label = f"{mode}{' + rerank' if rerank else ''}"
         times, hits = [], 0
@@ -267,6 +275,7 @@ def write_report(results: dict) -> None:
             "| Search | median ms | p95 ms | found the fact |",
             "|---|---|---|---|",
             f"| keyword index build + first search | {m['search'][BUILD]} | | |",
+            f"| {CHANGE} | {m['search'].get(CHANGE, '')} | | |",
             *[
                 f"| {k} | {v['median ms']} | {v['p95 ms']} | {v['found the fact']} |"
                 for k, v in m["search"].items()

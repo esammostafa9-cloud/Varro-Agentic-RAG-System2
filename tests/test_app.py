@@ -70,7 +70,7 @@ class TestHealthAndHeaders:
             "/static/js/api-docs.js",
         ):
             assert client.get(asset).status_code == 200, asset
-        assert client.get("/api/openapi.json").json()["info"]["title"] == "Sentinel RAG"
+        assert client.get("/api/openapi.json").json()["info"]["title"] == "Varro RAG"
 
     def test_api_docs_are_off_in_production(self, app_env, monkeypatch):
         import base64

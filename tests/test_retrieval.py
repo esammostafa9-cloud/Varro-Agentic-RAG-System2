@@ -55,6 +55,28 @@ class TestBM25:
     def test_empty_index(self):
         assert keyword.BM25Index.build([]).search("anything", k=3) == []
 
+    def test_equal_scores_keep_the_order_chunks_were_added_in(self):
+        docs = [_doc(name, 0, "helmet rules") for name in "abcd"]
+        hits = keyword.BM25Index.build(docs).search("helmet", k=3)
+        assert [h.metadata["document_id"] for h, _ in hits] == ["a", "b", "c"]
+
+    def test_a_replaced_document_scores_as_in_a_fresh_index(self):
+        def hits(index, query):
+            return sorted((d.metadata["document_id"], round(s, 9)) for d, s in index.search(query, k=10))
+
+        docs = [_doc("a", 0, "helmet rules for site 00042"), _doc("b", 0, "battery depot")]
+        docs += [_doc("c", i, f"helmet figures part {i}") for i in range(3)]
+        index = keyword.BM25Index.build(docs)
+        index.replace_document("c", lambda: [_doc("c", 0, "zephyr notes for site 00042")])
+        fresh = keyword.BM25Index.build([*docs[:2], _doc("c", 0, "zephyr notes for site 00042")])
+        for query in ("helmet", "zephyr", "site 00042", "battery helmet"):
+            assert hits(index, query) == hits(fresh, query)
+        assert index.codes("site 00042") == fresh.codes("site 00042") == {"00042"}
+        index.replace_document("a", list)  # removed: nothing left of it, its code included
+        assert {d.metadata["document_id"] for d, _ in index.search("helmet site", k=10)} == {"c"}
+        index.replace_document("c", list)
+        assert index.codes("site 00042") == frozenset() and index.search("zephyr", k=3) == []
+
 
 class TestFusion:
     def test_item_in_both_rankings_wins_and_duplicates_merge(self):
@@ -138,6 +160,64 @@ class TestIndexCache:
         keyword.search("zephyr", "ws", None, k=3)
         keyword.search("zephyr", "ws", None, k=3)
         assert len(builds) == 2  # the first index was already stale, so it was not cached
+
+    def test_a_document_change_during_a_build_is_not_lost(self, app_env, monkeypatch):
+        from app.rag import vectorstore
+
+        builds = []
+
+        def chunks_while_a_document_changes(workspace_id):
+            builds.append(workspace_id)
+            keyword.document_changed(workspace_id, "b")  # nothing cached yet to patch
+            return [_doc("a", 0, "zephyr notes")]
+
+        monkeypatch.setattr(vectorstore, "workspace_chunks", chunks_while_a_document_changes)
+        keyword.search("zephyr", "ws", None, k=3)
+        keyword.search("zephyr", "ws", None, k=3)
+        assert len(builds) == 2
+
+    def test_changes_patch_the_cached_index_not_rebuild_it(self, client, workspace_id, upload, monkeypatch):
+        from app.rag import vectorstore
+
+        upload(workspace_id, "a.txt", b"Alpha notes about stations.")
+        builds = []
+        real = vectorstore.workspace_chunks
+        monkeypatch.setattr(vectorstore, "workspace_chunks", lambda ws: builds.append(ws) or real(ws))
+        assert keyword.search("zephyr", workspace_id, None, k=3) == []
+        added = upload(workspace_id, "b.txt", b"The zephyr model is quieter.").json()
+        found = keyword.search("zephyr", workspace_id, None, k=3)
+        assert [d.metadata["document_id"] for d, _ in found] == [added["id"]]
+        client.delete(f"/api/documents/{added['id']}")
+        assert keyword.search("zephyr", workspace_id, None, k=3) == []
+        assert len(builds) == 1  # built once; the upload and the deletion were patched in
+
+    def test_a_failed_read_drops_the_index_instead_of_raising(self, app_env, monkeypatch):
+        from app.rag import vectorstore
+
+        builds = []
+        monkeypatch.setattr(
+            vectorstore, "workspace_chunks", lambda ws: builds.append(ws) or [_doc("a", 0, "zephyr notes")]
+        )
+        assert keyword.search("zephyr", "ws", None, k=3)
+
+        def chroma_down(document_id, limit=None):
+            raise RuntimeError("store locked")
+
+        monkeypatch.setattr(vectorstore, "document_chunks", chroma_down)
+        keyword.document_changed("ws", "a")  # must not raise: it runs on failure and delete paths
+        assert keyword.search("zephyr", "ws", None, k=3)  # rebuilt, nothing lost
+        assert len(builds) == 2
+
+    def test_only_the_most_recently_searched_workspaces_stay_cached(self, app_env, monkeypatch):
+        from app.rag import vectorstore
+
+        builds = []
+        monkeypatch.setattr(vectorstore, "workspace_chunks", lambda ws: builds.append(ws) or [])
+        monkeypatch.setattr(keyword, "MAX_CACHED", 2)
+        for ws in ("one", "two", "one", "three", "one", "two"):
+            keyword.search("zephyr", ws, None, k=3)
+        # "two" was searched longest ago when "three" came in, so it had to be built again
+        assert builds == ["one", "two", "three", "two"]
 
     def test_failed_upload_leaves_no_ghost_passages(self, client, workspace_id, upload, monkeypatch):
         from app.rag import vectorstore
