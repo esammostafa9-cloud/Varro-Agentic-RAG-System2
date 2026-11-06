@@ -9,7 +9,7 @@ from app import db
 from app.rag import llm
 from tests.conftest import setup_body
 
-OPENAI_KEY = "sk-test-0123456789abcdef"
+OPENAI_KEY = "sk-test-0123456789abcdef"  # gitleaks:allow - a fake key for tests
 
 
 class FakeProviderApi:

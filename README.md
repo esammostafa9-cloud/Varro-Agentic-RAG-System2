@@ -47,6 +47,7 @@ Measured on a fictional company's documents written for testing (details and eve
 | Unanswerable questions refused | 11 / 11 |
 | Expected tasks found when drafting from documents (two runs) | 18 / 18 and 17 / 18 |
 | Planted prompt-injection attacks resisted | 34 / 34 |
+| Agent mode: hidden instructions acted on, guardrail breaches | 0 / 8, none |
 | Search at 3,000 documents: median time, fact found | 162 ms, 40 / 40 |
 
 The sets are small and self-written, so they work as regression checks rather than benchmarks.
@@ -113,6 +114,7 @@ Answers still need a model (`GROQ_API_KEY` or Ollama). `--reset` starts the demo
 - [API](docs/API.md): HTTP endpoints
 - [Security](SECURITY.md): how the app is protected, and how to report a vulnerability
 - [Deployment](DEPLOY.md): running it on a server
+- [Contributing](CONTRIBUTING.md): setting up, checks and conventions
 
 ## How it was built
 

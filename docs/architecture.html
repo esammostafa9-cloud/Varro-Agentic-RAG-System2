@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Varro RAG system architecture</title>
+<style>
+  @font-face { font-family: Plex; src: url("../static/fonts/IBMPlexSans-Regular.woff2"); font-weight: 400; }
+  @font-face { font-family: Plex; src: url("../static/fonts/IBMPlexSans-SemiBold.woff2"); font-weight: 600; }
+  @font-face { font-family: PlexMono; src: url("../static/fonts/IBMPlexMono-Medium.woff2"); font-weight: 500; }
+  html, body { margin: 0; background: #0b0c0f; }
+  svg { display: block; }
+  .t { font-family: Plex, sans-serif; font-weight: 600; font-size: 17px; fill: #ececea; }
+  .s { font-family: Plex, sans-serif; font-size: 13.5px; fill: #a3a39d; }
+  .h { font-family: Plex, sans-serif; font-weight: 600; font-size: 19px; fill: #ececea; }
+  .k { font-family: PlexMono, monospace; font-weight: 500; font-size: 12.5px; letter-spacing: 1.4px; fill: #c99a12; }
+  .e { font-family: PlexMono, monospace; font-weight: 500; font-size: 12px; fill: #8d93a0; }
+  .er { font-family: PlexMono, monospace; font-weight: 500; font-size: 12px; fill: #7ba2f6; }
+  .box { fill: #171a20; stroke: #3a404b; stroke-width: 1.3; }
+  .store { fill: #14171c; stroke: #3a404b; stroke-width: 1.3; }
+  .guard { fill: #171a20; stroke: #c99a12; stroke-width: 1.3; }
+  .remote { fill: rgba(123,162,246,0.07); stroke: #7ba2f6; stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .app { fill: #101217; stroke: #2c313a; stroke-width: 1.3; }
+  .machine { fill: none; stroke: #3a404b; stroke-width: 1.3; stroke-dasharray: 8 6; }
+  .a { fill: none; stroke: #8d93a0; stroke-width: 1.6; }
+  .ar { fill: none; stroke: #7ba2f6; stroke-width: 1.6; }
+</style>
+</head>
+<body>
+<svg width="1640" height="960" viewBox="0 0 1640 960" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8d93a0"/>
+    </marker>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7ba2f6"/>
+    </marker>
+  </defs>
+
+  <!-- title -->
+  <text x="40" y="58" class="h" style="font-size:26px">Varro <tspan fill="#c99a12">RAG</tspan><tspan fill="#a3a39d" font-weight="400">  ·  system architecture</tspan></text>
+
+  <!-- your machine -->
+  <rect x="40" y="96" width="1262" height="836" rx="18" class="machine"/>
+  <text x="64" y="126" class="k">YOUR MACHINE</text>
+
+  <!-- browser -->
+  <rect x="80" y="372" width="190" height="160" rx="10" class="box"/>
+  <text x="100" y="404" class="t">Browser</text>
+  <text x="100" y="430" class="s">Varro UI, no build step</text>
+  <text x="100" y="454" class="s">chat · source viewer</text>
+  <text x="100" y="476" class="s">tasks · documents · graph</text>
+  <text x="100" y="498" class="s">Agent mode</text>
+
+  <!-- FastAPI app -->
+  <rect x="330" y="150" width="930" height="570" rx="14" class="app"/>
+  <text x="354" y="182" class="t">FastAPI app</text>
+  <text x="1236" y="182" class="e" text-anchor="end">CSP · trusted hosts · same-origin writes · accounts and roles</text>
+
+  <!-- lane A: adding a document -->
+  <text x="370" y="226" class="k">ADDING A DOCUMENT · BACKGROUND WORKER</text>
+  <rect x="370" y="240" width="160" height="74" rx="9" class="box"/>
+  <text x="388" y="270" class="t">Validate</text><text x="388" y="294" class="s">type · size · duplicates</text>
+  <rect x="570" y="240" width="160" height="74" rx="9" class="box"/>
+  <text x="588" y="270" class="t">Extract</text><text x="588" y="294" class="s">text per page · OCR</text>
+  <rect x="770" y="240" width="160" height="74" rx="9" class="box"/>
+  <text x="788" y="270" class="t">Chunk</text><text x="788" y="294" class="s">1,000 chars + offsets</text>
+  <rect x="970" y="240" width="160" height="74" rx="9" class="box"/>
+  <text x="988" y="270" class="t">Embed</text><text x="988" y="294" class="s">BGE-small, local</text>
+  <path d="M530,272 H568" class="a" marker-end="url(#m)"/>
+  <path d="M730,272 H768" class="a" marker-end="url(#m)"/>
+  <path d="M930,272 H968" class="a" marker-end="url(#m)"/>
+
+  <!-- lane B: asking a question -->
+  <text x="370" y="396" class="k">ASKING A QUESTION</text>
+  <rect x="370" y="410" width="160" height="74" rx="9" class="box"/>
+  <text x="388" y="440" class="t">Plan</text><text x="388" y="464" class="s">standalone queries</text>
+  <rect x="570" y="410" width="160" height="74" rx="9" class="box"/>
+  <text x="588" y="440" class="t">Hybrid search</text><text x="588" y="464" class="s">BM25 + vectors, fused</text>
+  <rect x="770" y="410" width="160" height="74" rx="9" class="box"/>
+  <text x="788" y="440" class="t">Rerank</text><text x="788" y="464" class="s">cross-encoder, top 4</text>
+  <rect x="970" y="410" width="160" height="74" rx="9" class="guard"/>
+  <text x="988" y="440" class="t">Guard</text><text x="988" y="464" class="s">planted text left out</text>
+  <path d="M530,447 H568" class="a" marker-end="url(#m)"/>
+  <path d="M730,447 H768" class="a" marker-end="url(#m)"/>
+  <path d="M930,447 H968" class="a" marker-end="url(#m)"/>
+
+  <!-- lane C: agent and tasks -->
+  <text x="370" y="566" class="k">AGENT AND TASKS</text>
+  <rect x="370" y="580" width="160" height="74" rx="9" class="box"/>
+  <text x="388" y="610" class="t">Agent</text><text x="388" y="634" class="s">drafts tasks to review</text>
+  <rect x="570" y="580" width="160" height="74" rx="9" class="box"/>
+  <text x="588" y="610" class="t">Tasks and inbox</text><text x="588" y="634" class="s">review · assign · notify</text>
+  <rect x="770" y="580" width="160" height="74" rx="9" class="box"/>
+  <text x="788" y="610" class="t">Backups</text><text x="788" y="634" class="s">snapshot · verify</text>
+
+  <!-- browser to the app -->
+  <path d="M175,372 V272 H368" class="a" marker-end="url(#m)"/>
+  <text x="190" y="262" class="e">upload · link</text>
+  <path d="M272,447 H368" class="a" marker-start="url(#m)" marker-end="url(#m)"/>
+  <text x="282" y="437" class="e">question</text>
+  <text x="282" y="468" class="e">answer</text>
+  <path d="M175,532 V617 H368" class="a" marker-end="url(#m)"/>
+  <text x="190" y="607" class="e">request</text>
+
+  <!-- the answering model, outside -->
+  <rect x="1340" y="392" width="270" height="116" rx="12" class="remote"/>
+  <text x="1360" y="424" class="t">Answering model</text>
+  <text x="1360" y="450" class="s">GPT-OSS 120B on Groq,</text>
+  <text x="1360" y="472" class="s">or any OpenAI-compatible API</text>
+  <text x="1360" y="494" class="er">or Ollama, on this machine</text>
+  <path d="M1132,447 H1338" class="ar" marker-start="url(#mb)" marker-end="url(#mb)"/>
+  <text x="1236" y="437" class="er" text-anchor="middle">passages + question</text>
+  <text x="1236" y="468" class="er" text-anchor="middle">answer with [n]</text>
+
+  <!-- storage -->
+  <text x="80" y="814" class="k">STORAGE</text><text x="80" y="836" class="e">on local disk</text>
+  <rect x="370" y="774" width="160" height="96" rx="9" class="store"/>
+  <text x="388" y="804" class="t">SQLite</text><text x="388" y="828" class="s">accounts · tasks</text><text x="388" y="849" class="s">conversations</text>
+  <rect x="570" y="774" width="160" height="96" rx="9" class="store"/>
+  <text x="588" y="804" class="t">Original files</text><text x="588" y="828" class="s">pages to render</text><text x="588" y="849" class="s">and highlight</text>
+  <rect x="770" y="774" width="360" height="96" rx="9" class="store"/>
+  <text x="788" y="804" class="t">Chroma, embedded</text><text x="788" y="828" class="s">passage vectors with page and</text><text x="788" y="849" class="s">text offsets for highlights</text>
+
+  <!-- writes and reads -->
+  <path d="M450,654 V772" class="a" marker-end="url(#m)"/>
+  <path d="M530,302 H550 V745 H650 V772" class="a" marker-end="url(#m)"/>
+  <path d="M1050,314 V340 H950 V772" class="a" marker-end="url(#m)"/>
+  <path d="M730,466 H750 V738 H880 V772" class="a" marker-end="url(#m)"/>
+  <text x="958" y="705" class="e">write</text>
+  <text x="758" y="705" class="e">read</text>
+  <text x="558" y="705" class="e">store</text>
+</svg>
+</body>
+</html>
