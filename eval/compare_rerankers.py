@@ -49,6 +49,9 @@ def main(argv=None) -> int:
         os.environ["AUTO_SUMMARIES"] = "false"
         os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
         sys.path.insert(0, str(ROOT))
+        from app.config import require_data_dir
+
+        require_data_dir(Path(tmp) / "data")
         _run(args.split)
     return 0
 

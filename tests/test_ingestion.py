@@ -97,6 +97,21 @@ class TestParse:
         (box,) = ocr.find_highlights(parsed.ocr_lines[1], 0, self.SCANNED_LINES[0])
         assert box.y > 0.5
 
+    def test_real_ocr_reads_a_jpeg_compressed_scan(self, tmp_path):
+        """Scanners save pages as JPEG. Without the sharpening in ocr._read, this page reads
+        "Ridersmustwear ahelmet": words run together. Runs only where OCR is installed."""
+        import io
+
+        from PIL import Image
+
+        pytest.importorskip("rapidocr_onnxruntime")
+        text_pdf = _write(tmp_path, "text.pdf", make_pdf([list(self.SCANNED_LINES)]))
+        image = Image.open(io.BytesIO(pdf.render_page_png(text_pdf, 1, width=1700))).convert("RGB")
+        scan = io.BytesIO()
+        image.save(scan, format="PDF", resolution=200, quality=40)  # 200 dpi, visibly compressed
+        parsed = ingestion.parse("pdf", _write(tmp_path, "scan.pdf", scan.getvalue()))
+        assert parsed.pages[0].text.splitlines() == list(self.SCANNED_LINES)
+
     def test_corrupt_pdf_is_rejected(self, tmp_path):
         path = _write(tmp_path, "bad.pdf", b"%PDF-1.4\n" + b"garbage" * 40)
         with pytest.raises(ValidationError, match="could not be read"):

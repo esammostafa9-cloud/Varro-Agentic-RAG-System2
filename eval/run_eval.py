@@ -567,8 +567,10 @@ def _run(parser, args, tmp: Path) -> int:
     sys.path.insert(0, str(ROOT))
 
     from app import db
+    from app.config import require_data_dir
     from app.services import documents, workspaces
 
+    require_data_dir(tmp / "data")
     data = json.loads(DATASET.read_text(encoding="utf-8"))
     if args.only and not (args.agent or args.attacks):
         data["questions"] = select_questions(data["questions"], args.only)

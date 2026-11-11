@@ -1,4 +1,6 @@
-"""Signing in and out, the first admin, and changing your own password."""
+"""Signing in and out, the first admin, changing your own password, and your own data."""
+
+import json
 
 from fastapi import APIRouter, Request, Response
 
@@ -104,6 +106,25 @@ def logout(request: Request) -> Response:
     if user:
         audit.record("auth.logout", user_id=user["id"], target_type="user", target_id=user["id"])
     return response
+
+
+def export_response(data: dict, filename: str) -> Response:
+    """A person's data as a JSON file to save, never cached."""
+    return Response(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+@router.get("/account/export")
+@limiter.limit("10/minute")
+def export_own_data(request: Request, user: CurrentUser) -> Response:
+    """Everything the app holds about you, as a JSON file: your account, conversations, tasks,
+    comments, questions sent to managers, notifications and activity."""
+    data = accounts.export_person(user["id"])
+    audit.record("account.exported", user_id=user["id"], target_type="user", target_id=user["id"])
+    return export_response(data, "varro-my-data.json")
 
 
 @router.post("/auth/password", status_code=204)

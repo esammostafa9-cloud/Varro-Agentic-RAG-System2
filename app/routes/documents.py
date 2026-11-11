@@ -173,7 +173,8 @@ def get_file(document_id: DocumentIdPath) -> FileResponse:
 
 
 @router.get("/documents/{document_id}/pages/{page}/image")
-def get_page_image(document_id: DocumentIdPath, page: PageNumber) -> Response:
+@limiter.limit("240/minute")  # rendering holds the PDF lock: one person can't hog it
+def get_page_image(request: Request, document_id: DocumentIdPath, page: PageNumber) -> Response:
     png = documents.page_image(document_id, page)
     return Response(
         content=png,

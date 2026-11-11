@@ -81,6 +81,8 @@ export const api = {
   users: () => request('/api/admin/users'),
   createUser: (body) => request('/api/admin/users', { method: 'POST', body }),
   updateUser: (id, changes) => request(`/api/admin/users/${enc(id)}`, { method: 'PATCH', body: changes }),
+  deleteUser: (id) => request(`/api/admin/users/${enc(id)}`, { method: 'DELETE' }),
+  userExportUrl: (id) => `/api/admin/users/${enc(id)}/export`,
   people: (ws) => request(`/api/workspaces/${enc(ws)}/people`),
   addMember: (ws, user, role = 'member') => request(`/api/admin/workspaces/${enc(ws)}/members/${enc(user)}`, {
     method: 'PUT', body: { role },

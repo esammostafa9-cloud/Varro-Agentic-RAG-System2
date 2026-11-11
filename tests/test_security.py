@@ -99,6 +99,9 @@ class TestValidatePublicUrl:
             "example.com": "93.184.215.14",
             "internal.test": "10.0.0.5",
             "metadata.test": "169.254.169.254",
+            # Global-looking IPv6 that a NAT64 or 6to4 gateway turns into 10.0.0.5.
+            "nat64.test": "64:ff9b::a00:5",
+            "sixtofour.test": "2002:a00:5::1",
         }
 
         def fake_getaddrinfo(host, port, *args, **kwargs):
@@ -123,6 +126,8 @@ class TestValidatePublicUrl:
             "http://[::1]/",
             "http://internal.test/",
             "http://metadata.test/latest/meta-data",
+            "http://nat64.test/",
+            "http://sixtofour.test/",
             "http://10.1.2.3/",
             "https://no-such-host.invalid/",
             "not a url",

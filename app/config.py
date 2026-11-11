@@ -215,3 +215,15 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def require_data_dir(expected: Path) -> None:
+    """For scripts that point the app at a data folder of their own (the evaluations, the demo):
+    stop unless the app really uses it. DATA_DIR only counts when it is set before the app is
+    first imported; set later, the script would write its test people, documents and tasks
+    into the real data folder, and the evaluations delete drafts as they go."""
+    if settings.data_dir.resolve() != Path(expected).resolve():
+        raise SystemExit(
+            f"Stopping: the app is using {settings.data_dir}, not {expected}. "
+            "It was imported before DATA_DIR was set; nothing was written."
+        )

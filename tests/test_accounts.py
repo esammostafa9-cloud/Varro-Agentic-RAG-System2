@@ -375,6 +375,161 @@ class TestAuditLog:
         assert entry["detail"] == {"name": "ok", "fields": ["a"]}
 
 
+class TestYourData:
+    """Export what the app holds about a person; erase a person on request."""
+
+    def _activity(self, client, member_client, workspace_id) -> dict:
+        """The member asks, comments, sends a question to managers and is given a task."""
+        from app.services import conversations
+
+        client.put(f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}")
+        conv = member_client.post(
+            f"/api/workspaces/{workspace_id}/conversations", json={"title": "Mine"}
+        ).json()
+        source = {"n": 1, "filename": "plan.pdf", "page": 2, "snippet": "Opens in May.", "cited": True}
+        conversations.add_exchange(conv["id"], "When does the depot open?", "In May [1].", [source])
+        task = client.post(
+            f"/api/workspaces/{workspace_id}/tasks",
+            json={"title": "Check tyres", "assignee_id": member_client.member_id},
+        ).json()
+        member_client.post(f"/api/tasks/{task['id']}/comments", json={"body": "On it this week."})
+        member_client.post(
+            f"/api/workspaces/{workspace_id}/info-requests", json={"question": "Who signs the lease?"}
+        )
+        # The admin names them in the activity log by giving them access.
+        return {"conversation": conv["id"], "task": task["id"]}
+
+    def test_you_can_download_your_own_data(self, client, member_client, workspace_id):
+        made = self._activity(client, member_client, workspace_id)
+        resp = member_client.get("/api/account/export")
+        assert resp.status_code == 200
+        assert resp.headers["content-disposition"] == 'attachment; filename="varro-my-data.json"'
+        assert resp.headers["cache-control"] == "no-store"
+        data = resp.json()
+        assert data["format"] == "varro-account-export/1"
+        assert data["person"]["email"] == MEMBER["email"] and "password_hash" not in str(data)
+        assert [w["role"] for w in data["workspaces"]] == ["member"]
+        (conv,) = data["conversations"]
+        assert conv["id"] == made["conversation"]
+        assert [m["content"] for m in conv["messages"]] == ["When does the depot open?", "In May [1]."]
+        assert conv["messages"][1]["sources"] == [
+            {"n": 1, "filename": "plan.pdf", "page": 2, "snippet": "Opens in May.", "cited": True}
+        ]
+        (task,) = data["tasks"]
+        assert task["title"] == "Check tyres" and task["yours_because"] == ["assigned"]
+        assert [c["body"] for c in data["comments"]] == ["On it this week."]
+        assert [q["question"] for q in data["questions_sent_to_managers"]] == ["Who signs the lease?"]
+        assert any(a["action"] == "auth.login" for a in data["activity"])
+        # Only their own: nothing of the admin's.
+        assert ADMIN["email"] not in resp.text
+
+    def test_an_admin_can_export_someone_and_it_is_logged(self, client, member_client, workspace_id):
+        self._activity(client, member_client, workspace_id)
+        resp = client.get(f"/api/admin/users/{member_client.member_id}/export")
+        assert resp.status_code == 200 and resp.json()["person"]["name"] == MEMBER["name"]
+        assert client.get("/api/admin/audit", params={"action": "user.exported"}).json()["entries"]
+        # Members can't export other people.
+        me = client.get("/api/auth/me").json()["user"]["id"]
+        assert member_client.get(f"/api/admin/users/{me}/export").status_code == 403
+
+    def test_deleting_someone_erases_them_and_keeps_the_workspace_records(
+        self, client, member_client, workspace_id
+    ):
+        from app import db
+
+        made = self._activity(client, member_client, workspace_id)
+        person = member_client.member_id
+        # Deactivating comes first.
+        assert client.delete(f"/api/admin/users/{person}").status_code == 400
+        client.patch(f"/api/admin/users/{person}", json={"active": False})
+        assert client.delete(f"/api/admin/users/{person}").status_code == 204
+
+        anon = f"Deleted person {person[:6]}"
+        assert all(p["id"] != person for p in client.get("/api/admin/users").json()["users"])
+        with db.connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (person,)).fetchone()
+            assert row["name"] == anon and row["email"].endswith("@deleted.invalid")
+            assert row["password_hash"] == "!" and not row["active"] and row["deleted_at"]
+            for table in ("conversations", "info_requests", "notifications", "sessions", "workspace_members"):
+                count = f"SELECT COUNT(*) FROM {table} WHERE user_id = ?"  # noqa: S608 - fixed names
+                assert conn.execute(count, (person,)).fetchone()[0] == 0, table
+            assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+            everything = " ".join(
+                str(tuple(r))
+                for t in ("users", "tasks", "audit_log")
+                for r in conn.execute(f"SELECT * FROM {t}")  # noqa: S608
+            )
+        assert MEMBER["name"] not in everything and MEMBER["email"] not in everything
+        # The task and the comment stay, under the new name.
+        task = client.get(f"/api/tasks/{made['task']}/activity")
+        assert task.status_code == 200
+        assert client.get(f"/api/workspaces/{workspace_id}/tasks").json()["tasks"][0]["assignee"] == anon
+        assert "On it this week." in task.text
+        # Gone for good: no sign-in, no changes, no second delete, no export.
+        assert _login(TestClient(client.app), MEMBER["email"], MEMBER["password"]).status_code == 401
+        assert client.patch(f"/api/admin/users/{person}", json={"active": True}).status_code == 404
+        assert client.delete(f"/api/admin/users/{person}").status_code == 404
+        assert client.get(f"/api/admin/users/{person}/export").status_code == 404
+        deleted = client.get("/api/admin/audit", params={"action": "user.deleted"}).json()["entries"]
+        assert deleted[0]["target_id"] == person and deleted[0]["detail"] == {}
+
+    def test_your_own_download_leaves_out_workspaces_you_were_removed_from(
+        self, client, member_client, workspace_id
+    ):
+        self._activity(client, member_client, workspace_id)
+        client.delete(f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}")
+        mine = member_client.get("/api/account/export").json()
+        for key in ("workspaces", "conversations", "tasks", "comments", "questions_sent_to_managers"):
+            assert mine[key] == [], key
+        # An admin answering a request to see their data still gets all of it.
+        full = client.get(f"/api/admin/users/{member_client.member_id}/export").json()
+        assert full["conversations"] and full["tasks"] and full["comments"]
+
+    def test_a_name_in_any_alphabet_is_erased_from_the_log(self, client, member_client, workspace_id):
+        from app import db
+
+        person = member_client.member_id
+        client.patch(f"/api/admin/users/{person}", json={"name": "Zoë Ölmez علي"})
+        client.put(f"/api/admin/workspaces/{workspace_id}/members/{person}")  # logs {"user": name}
+        client.patch(f"/api/admin/users/{person}", json={"active": False})
+        assert client.delete(f"/api/admin/users/{person}").status_code == 204
+        with db.connect() as conn:
+            log = " ".join(r["detail"] for r in conn.execute("SELECT detail FROM audit_log"))
+        assert "Zoë" not in log and "علي" not in log and f"Deleted person {person[:6]}" in log
+
+    def test_a_deleted_person_cannot_be_changed_by_a_second_admin_racing(
+        self, client, member_client, monkeypatch
+    ):
+        from app.services import accounts
+
+        person = member_client.member_id
+        before = accounts.get_user(person)
+        client.patch(f"/api/admin/users/{person}", json={"active": False})
+        admin = client.get("/api/auth/me").json()["user"]["id"]
+        accounts.delete_person(person, acting_user_id=admin)
+        # A second admin's change passed its first check just before the delete committed.
+        monkeypatch.setattr(accounts, "_real_person", lambda _id: before)
+        with pytest.raises(accounts.NotFoundError):
+            accounts.update_user(
+                person, {"active": True, "password": "a-new-password-1"}, acting_user_id=admin
+            )
+        assert accounts.get_user(person)["active"] is False
+
+    def test_nobody_deletes_themselves_or_the_local_owner(self, client, member_client):
+        from app.services import accounts
+
+        me = client.get("/api/auth/me").json()["user"]["id"]
+        assert client.delete(f"/api/admin/users/{me}").status_code == 400
+        assert client.delete(f"/api/admin/users/{accounts.local_owner()['id']}").status_code == 404
+        client.patch(f"/api/admin/users/{member_client.member_id}", json={"role": "admin"})
+        # Another admin can't delete an active admin either: deactivating comes first.
+        assert member_client.delete(f"/api/admin/users/{me}").status_code == 400
+
+    def test_members_cannot_delete_people(self, client, member_client):
+        me = client.get("/api/auth/me").json()["user"]["id"]
+        assert member_client.delete(f"/api/admin/users/{me}").status_code == 403
+
+
 class TestPasswords:
     def test_hashes_are_salted_and_verify(self):
         from app.services import accounts

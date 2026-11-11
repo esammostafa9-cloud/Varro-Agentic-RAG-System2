@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from app.config import settings
 from app.errors import ValidationError
@@ -16,6 +16,7 @@ from app.models.schemas import (
     UserOut,
     UserUpdateIn,
 )
+from app.routes.auth import export_response
 from app.routes.deps import AdminUser, CurrentUser, UserIdPath, WorkspaceId
 from app.services import access, accounts, audit
 
@@ -55,6 +56,25 @@ def update_user(request: Request, user_id: UserIdPath, body: UserUpdateIn, admin
         "user.updated", user_id=admin["id"], target_type="user", target_id=user_id, detail={"fields": fields}
     )
     return UserOut(**user)
+
+
+@router.get("/admin/users/{user_id}/export")
+@limiter.limit("30/minute")
+def export_user(request: Request, user_id: UserIdPath, admin: AdminUser) -> Response:
+    """Everything the app holds about one person, as a JSON file: for a request to see their data."""
+    data = accounts.export_person(user_id, open_only=False)
+    audit.record("user.exported", user_id=admin["id"], target_type="user", target_id=user_id)
+    return export_response(data, f"varro-person-{user_id[:6]}.json")
+
+
+@router.delete("/admin/users/{user_id}", status_code=204)
+@limiter.limit("30/minute")
+def delete_user(request: Request, user_id: UserIdPath, admin: AdminUser) -> Response:
+    """Erase a deactivated person (accounts.delete_person says what goes and what stays)."""
+    accounts.delete_person(user_id, acting_user_id=admin["id"])
+    # The name is gone from the log too: only the account's id is recorded.
+    audit.record("user.deleted", user_id=admin["id"], target_type="user", target_id=user_id)
+    return Response(status_code=204)
 
 
 @router.get("/workspaces/{workspace_id}/people", response_model=MemberList)

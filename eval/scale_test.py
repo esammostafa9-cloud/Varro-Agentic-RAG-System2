@@ -303,8 +303,11 @@ def main() -> None:
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient
 
+    from app.config import require_data_dir
     from app.main import create_app
     from app.rag import embeddings
+
+    require_data_dir(data_dir)
 
     rng = random.Random(args.seed)  # noqa: S311 - repeatable test data, not secrets
     docs = [make_document(i, rng) for i in range(args.docs)]

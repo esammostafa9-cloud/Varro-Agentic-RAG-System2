@@ -32,7 +32,8 @@ def list_workspaces(user: CurrentUser) -> WorkspaceList:
 
 
 @router.post("/workspaces", response_model=WorkspaceOut, status_code=status.HTTP_201_CREATED)
-def create_workspace(body: WorkspaceIn, user: CurrentUser) -> WorkspaceOut:
+@limiter.limit("20/minute")
+def create_workspace(request: Request, body: WorkspaceIn, user: CurrentUser) -> WorkspaceOut:
     ws = workspaces.create_workspace(body.name, user["id"])
     audit.record(
         "workspace.created",

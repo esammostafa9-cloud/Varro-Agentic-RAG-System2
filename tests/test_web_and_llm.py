@@ -63,6 +63,50 @@ class TestFetchPage:
         assert page.title == "Guide"
         assert "Retrieval augmented generation explained." in page.text
 
+    def test_a_compressed_page_is_unpacked(self, serve):
+        import gzip
+
+        body = gzip.compress(HTML.encode())
+        serve(
+            lambda req: httpx.Response(
+                200,
+                headers={"content-type": "text/html", "content-encoding": "gzip"},
+                stream=httpx.ByteStream(body),
+            )
+        )
+        assert "Retrieval augmented generation explained." in web.fetch_page("https://example.com/guide").text
+
+    def test_a_gzip_bomb_is_stopped_while_unpacking(self, serve):
+        import gzip
+
+        bomb = gzip.compress(b"<p>" + b"a" * (60 * 1024 * 1024))  # 60 MB of text in about 60 KB
+        assert len(bomb) < 200_000
+        serve(
+            lambda req: httpx.Response(
+                200,
+                headers={"content-type": "text/html", "content-encoding": "gzip"},
+                stream=httpx.ByteStream(bomb),
+            )
+        )
+        with pytest.raises(ValidationError, match="too large"):
+            web.fetch_page("https://example.com/bomb")
+
+    def test_asks_for_an_uncompressed_page_and_refuses_unknown_packing(self, serve):
+        seen = {}
+
+        def handler(req):
+            seen["accept"] = req.headers.get("accept-encoding")
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html", "content-encoding": "br"},
+                stream=httpx.ByteStream(b"x"),
+            )
+
+        serve(handler)
+        with pytest.raises(ValidationError, match="compressed"):
+            web.fetch_page("https://example.com/guide")
+        assert seen["accept"] == "identity"
+
     def test_fetches_plain_text(self, serve):
         serve(
             lambda req: httpx.Response(200, headers={"content-type": "text/plain"}, text="Plain notes " * 5)

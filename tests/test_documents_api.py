@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from app import db
 from app.rag import vectorstore
 from tests.builders import make_docx, make_pdf
@@ -669,3 +671,13 @@ class TestEnglishOnlyDocuments:
         doc = upload(workspace_id, "plan.txt", text.encode()).json()
         listed = client.get(f"/api/workspaces/{workspace_id}/documents").json()["documents"]
         assert next(d for d in listed if d["id"] == doc["id"])["status"] == "ready"
+
+
+def test_a_stored_file_name_from_the_database_is_checked():
+    """A database restored from a tampered backup can't make the app read outside its upload folder."""
+    from app.services import documents
+
+    assert documents._store_path("0123456789abcdef0123456789abcdef.pdf").name.endswith(".pdf")
+    for bad in ("../../app/config.py", r"..\x.pdf", "0123456789abcdef0123456789abcdef.exe", ""):
+        with pytest.raises(ValueError):
+            documents._store_path(bad)

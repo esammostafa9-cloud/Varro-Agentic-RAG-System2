@@ -8,7 +8,10 @@ Interactive docs (Swagger UI, served by the app itself) are at `/api/docs` when 
 | GET | `/api/auth/me` | Who is signed in, and whether setup is needed |
 | POST | `/api/auth/setup`, `/api/auth/login`, `/api/auth/logout` | First admin, sign in, sign out (team mode) |
 | POST | `/api/auth/password` | Change your own password |
+| GET | `/api/account/export` | Download everything the app holds about you, as JSON (from the workspaces you can open) |
 | GET, POST, PATCH | `/api/admin/users`, `/api/admin/users/{id}` | People: list, add, change role, reset password, deactivate (admins) |
+| GET | `/api/admin/users/{id}/export` | Download everything the app holds about one person, as JSON (admins) |
+| DELETE | `/api/admin/users/{id}` | Delete a deactivated person for good: their account, conversations and notifications go; tasks and comments stay under "Deleted person" (admins) |
 | PUT, DELETE | `/api/admin/workspaces/{id}/members/{user}` | Who can open a workspace, and their role there: `{"role": "viewer" \| "member" \| "manager"}` (admins) |
 | GET | `/api/workspaces/{id}/people` | Everyone who can open a workspace |
 | GET | `/api/admin/audit` | The activity log, newest first (admins) |

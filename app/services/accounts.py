@@ -183,7 +183,8 @@ def local_owner() -> dict:
 def list_users() -> list[dict]:
     with db.connect() as conn:
         rows = conn.execute(
-            f"SELECT {_USER_FIELDS} FROM users WHERE email != ? ORDER BY name COLLATE NOCASE",  # noqa: S608
+            f"SELECT {_USER_FIELDS} FROM users WHERE email != ? AND deleted_at IS NULL "  # noqa: S608
+            "ORDER BY name COLLATE NOCASE",
             (LOCAL_OWNER_EMAIL,),
         ).fetchall()
     return [_user(r) for r in rows]
@@ -235,9 +236,13 @@ def set_preference(user_id: str, key: str, value: str | None) -> dict:
 
 
 def _real_person(user_id: str) -> dict:
-    """A person an admin may manage: never the hidden local owner."""
+    """A person an admin may manage: never the hidden local owner, nor someone deleted."""
     user = get_user(user_id)
-    if user["email"] == LOCAL_OWNER_EMAIL:
+    with db.connect() as conn:
+        deleted = conn.execute("SELECT deleted_at FROM users WHERE id = ?", (user_id,)).fetchone()[
+            "deleted_at"
+        ]
+    if user["email"] == LOCAL_OWNER_EMAIL or deleted:
         raise NotFoundError("Person not found")
     return user
 
@@ -346,6 +351,9 @@ def update_user(user_id: str, changes: dict, *, acting_user_id: str) -> dict:
             raise ValidationError("Only an admin can do this.")
         if user_id == acting_user_id and (fields.get("role") == "member" or fields.get("active") == 0):
             raise ValidationError("You can't remove your own admin access. Ask another admin.")
+        # Deleted by another admin a moment ago: it must stay deleted (no password, no sign-in).
+        if conn.execute("SELECT deleted_at FROM users WHERE id = ?", (user_id,)).fetchone()["deleted_at"]:
+            raise NotFoundError("Person not found")
         assignments = ", ".join(f"{k} = ?" for k in fields)
         conn.execute(f"UPDATE users SET {assignments} WHERE id = ?", (*fields.values(), user_id))  # noqa: S608
         if _active_admins(conn) == 0:
@@ -377,6 +385,217 @@ def change_own_password(user_id: str, current: str, new: str, keep_token_hash: s
         # Other browsers signed in with the old password are signed out; this one stays.
         conn.execute(
             "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (user_id, keep_token_hash or "")
+        )
+
+
+# ---------- A person's own data: export and deletion ----------
+
+EXPORT_FORMAT = "varro-account-export/1"
+
+
+def _loads(text: str | None, default):
+    try:
+        value = json.loads(text) if text else default
+    except ValueError:
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
+def export_person(user_id: str, *, open_only: bool = True) -> dict:
+    """Everything the app holds about one person, as plain JSON: their account, the workspaces
+    they can open, their own conversations, the tasks given to them or made or approved by
+    them, their comments, the questions they sent to managers, what they were told and what
+    they did. Workspace documents are the workspace's, so only the passages their answers cited
+    are included, as shown to them.
+
+    A person downloading their own data gets what is in the workspaces they can open now: one
+    they were removed from is no longer theirs to read. An admin answering a request to see
+    someone's data passes open_only=False and gets all of it."""
+    person = get_user(user_id)
+    with db.connect() as conn:
+        if conn.execute("SELECT deleted_at FROM users WHERE id = ?", (user_id,)).fetchone()["deleted_at"]:
+            raise NotFoundError("Person not found")
+        names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM workspaces")}
+        if person["role"] == "admin":
+            workspaces = [{"id": i, "name": n, "role": "admin"} for i, n in names.items()]
+        else:
+            workspaces = [
+                {"id": r["workspace_id"], "name": names.get(r["workspace_id"], ""), "role": r["role"]}
+                for r in conn.execute(
+                    "SELECT workspace_id, role FROM workspace_members WHERE user_id = ? ORDER BY added_at",
+                    (user_id,),
+                )
+            ]
+        shown = {w["id"] for w in workspaces} if open_only else set(names)
+
+        def kept(rows):
+            return [r for r in rows if r["workspace_id"] in shown]
+
+        conversations = []
+        for c in kept(
+            conn.execute(
+                "SELECT id, workspace_id, title, created_at, updated_at FROM conversations "
+                "WHERE user_id = ? ORDER BY created_at",
+                (user_id,),
+            ).fetchall()
+        ):
+            messages = [
+                {
+                    "role": m["role"],
+                    "content": m["content"],
+                    "feedback": m["feedback"],
+                    "created_at": m["created_at"],
+                    "sources": [
+                        {k: s.get(k) for k in ("n", "filename", "page", "snippet", "cited")}
+                        for s in _loads(m["sources"], [])
+                        if isinstance(s, dict)
+                    ],
+                }
+                for m in conn.execute(
+                    "SELECT role, content, sources, feedback, created_at FROM messages "
+                    "WHERE conversation_id = ? ORDER BY id",
+                    (c["id"],),
+                )
+            ]
+            conversations.append(
+                {**dict(c), "workspace": names.get(c["workspace_id"], ""), "messages": messages}
+            )
+        tasks = [
+            {
+                **{k: t[k] for k in ("id", "title", "details", "assignee", "due_date", "status")},
+                "workspace": names.get(t["workspace_id"], ""),
+                "created_at": t["created_at"],
+                "updated_at": t["updated_at"],
+                "yours_because": [
+                    why
+                    for why, field in (
+                        ("assigned", "assignee_id"),
+                        ("created", "created_by"),
+                        ("approved", "approved_by"),
+                    )
+                    if t[field] == user_id
+                ],
+            }
+            for t in kept(
+                conn.execute(
+                    "SELECT * FROM tasks WHERE ? IN (assignee_id, created_by, approved_by) "
+                    "ORDER BY created_at",
+                    (user_id,),
+                )
+            )
+        ]
+        comments = [
+            {k: r[k] for k in ("task_id", "task_title", "body", "at")}
+            for r in kept(
+                conn.execute(
+                    "SELECT e.task_id, t.title AS task_title, t.workspace_id, e.body, e.at "
+                    "FROM task_events e JOIN tasks t ON t.id = e.task_id "
+                    "WHERE e.user_id = ? AND e.kind = 'comment' ORDER BY e.id",
+                    (user_id,),
+                )
+            )
+        ]
+        questions = [
+            {**dict(r), "workspace": names.get(r["workspace_id"], "")}
+            for r in kept(
+                conn.execute(
+                    "SELECT workspace_id, question, created_at, resolved_at FROM info_requests "
+                    "WHERE user_id = ? ORDER BY created_at",
+                    (user_id,),
+                )
+            )
+        ]
+        notifications = [
+            {k: r[k] for k in ("kind", "task_id", "created_at", "read_at")}
+            for r in kept(
+                conn.execute(
+                    "SELECT workspace_id, kind, task_id, created_at, read_at FROM notifications "
+                    "WHERE user_id = ? ORDER BY id",
+                    (user_id,),
+                )
+            )
+        ]
+        activity = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT at, action, target_type, target_id FROM audit_log WHERE user_id = ? ORDER BY id",
+                (user_id,),
+            )
+        ]
+    return {
+        "format": EXPORT_FORMAT,
+        "exported_at": db.now(),
+        "person": {k: person[k] for k in ("name", "email", "role", "active", "created_at", "last_login_at")}
+        | {"preferences": preferences(user_id)},
+        "workspaces": workspaces,
+        "conversations": conversations,
+        "tasks": tasks,
+        "comments": comments,
+        "questions_sent_to_managers": questions,
+        "notifications": notifications,
+        "activity": activity,
+    }
+
+
+def deleted_name(user_id: str) -> str:
+    return f"Deleted person {user_id[:6]}"
+
+
+def delete_person(user_id: str, *, acting_user_id: str) -> None:
+    """Erase a deactivated person, for an admin. Their account details, conversations, questions
+    to managers, notifications, sessions and access go. What the workspace needs to keep making
+    sense stays, under the name "Deleted person ...": the tasks they were given or made, their
+    comments on tasks, and the activity log's record of what they did. The account row stays
+    too, emptied, so those records still point at someone; it can never sign in again.
+
+    Only a deactivated person can be deleted (deactivating comes first, and is reversible), and
+    nobody can delete themselves."""
+    target = _real_person(user_id)
+    if user_id == acting_user_id:
+        raise ValidationError("You can't delete your own account. Ask another admin.")
+    if target["active"]:
+        raise ValidationError("Deactivate this person first. Deleting can't be undone.")
+    new_name = deleted_name(user_id)
+    with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        actor = conn.execute("SELECT role, active FROM users WHERE id = ?", (acting_user_id,)).fetchone()
+        if actor is None or actor["role"] != "admin" or not actor["active"]:
+            raise ValidationError("Only an admin can do this.")
+        row = conn.execute(
+            "SELECT name, email, active, deleted_at FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if row is None or row["deleted_at"]:
+            raise NotFoundError("Person not found")
+        if row["active"]:  # reactivated a moment ago, in another tab
+            raise ValidationError("Deactivate this person first. Deleting can't be undone.")
+        # Their own conversations (their messages, and proposals made in them, cascade).
+        conn.execute("DELETE FROM conversations WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM info_requests WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM notifications WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM workspace_members WHERE user_id = ?", (user_id,))
+        conn.execute(
+            "UPDATE tasks SET assignee = ? WHERE assignee_id = ?",
+            (new_name, user_id),
+        )
+        # The activity log names people in its details ({"user": "Sam Member"}): renamed there too.
+        # Details are stored as written (audit.record keeps non-ASCII letters), so look for that.
+        gone = {row["name"], row["email"]}
+        for entry in conn.execute(
+            "SELECT id, detail FROM audit_log WHERE instr(detail, ?) > 0 OR instr(detail, ?) > 0",
+            tuple(json.dumps(v, ensure_ascii=False)[1:-1] for v in (row["name"], row["email"])),
+        ).fetchall():
+            detail = _loads(entry["detail"], {})
+            changed = {k: (new_name if v in gone else v) for k, v in detail.items()}
+            if changed != detail:
+                conn.execute(
+                    "UPDATE audit_log SET detail = ? WHERE id = ?",
+                    (json.dumps(changed, ensure_ascii=False), entry["id"]),
+                )
+        conn.execute(
+            "UPDATE users SET email = ?, name = ?, role = 'member', password_hash = ?, active = 0, "
+            "must_change_password = 0, last_login_at = NULL, preferences = '{}', deleted_at = ? WHERE id = ?",
+            (f"deleted-{user_id}@deleted.invalid", new_name, _NO_PASSWORD, db.now(), user_id),
         )
 
 

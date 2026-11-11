@@ -1,0 +1,707 @@
+{
+  "generated": "2026-11-11 10:46 UTC",
+  "scan_dpi": 200,
+  "pages": [
+    "kestrel_annual_report_2025.pdf#2",
+    "kestrel_annual_report_2025.pdf#3",
+    "kestrel_staff_handbook_2026.pdf#2",
+    "kestrel_station_operations_review.pdf#9",
+    "kestrel_rider_safety_policy.pdf#1",
+    "kestrel_penang_launch_plan.pdf#1"
+  ],
+  "words": 691,
+  "summary": [
+    {
+      "condition": "clean",
+      "description": "A clean 200 dpi scan",
+      "word_accuracy": 0.979,
+      "worst_page_word_accuracy": 0.945,
+      "word_recall": 0.979,
+      "number_recall": 0.948,
+      "seconds_per_page": 7.1
+    },
+    {
+      "condition": "skew 2\u00b0",
+      "description": "Fed at a slight angle",
+      "word_accuracy": 0.922,
+      "worst_page_word_accuracy": 0.89,
+      "word_recall": 0.981,
+      "number_recall": 0.961,
+      "seconds_per_page": 5.1
+    },
+    {
+      "condition": "skew 5\u00b0",
+      "description": "Fed clearly crooked",
+      "word_accuracy": 0.599,
+      "worst_page_word_accuracy": 0.398,
+      "word_recall": 0.985,
+      "number_recall": 0.961,
+      "seconds_per_page": 5.9
+    },
+    {
+      "condition": "noise",
+      "description": "Speckled: grain and dust",
+      "word_accuracy": 0.951,
+      "worst_page_word_accuracy": 0.918,
+      "word_recall": 0.951,
+      "number_recall": 0.909,
+      "seconds_per_page": 5.5
+    },
+    {
+      "condition": "blur",
+      "description": "Out of focus",
+      "word_accuracy": 0.06,
+      "worst_page_word_accuracy": 0.028,
+      "word_recall": 0.06,
+      "number_recall": 0.026,
+      "seconds_per_page": 5.8
+    },
+    {
+      "condition": "poor lighting",
+      "description": "Faded, with a shadow across the page",
+      "word_accuracy": 0.891,
+      "worst_page_word_accuracy": 0.822,
+      "word_recall": 0.891,
+      "number_recall": 0.636,
+      "seconds_per_page": 5.6
+    },
+    {
+      "condition": "JPEG 25",
+      "description": "Saved with heavy compression",
+      "word_accuracy": 0.982,
+      "worst_page_word_accuracy": 0.952,
+      "word_recall": 0.982,
+      "number_recall": 0.961,
+      "seconds_per_page": 5.4
+    },
+    {
+      "condition": "fax",
+      "description": "100 dpi, black and white only",
+      "word_accuracy": 0.932,
+      "worst_page_word_accuracy": 0.889,
+      "word_recall": 0.933,
+      "number_recall": 0.896,
+      "seconds_per_page": 5.5
+    },
+    {
+      "condition": "realistic",
+      "description": "Slight skew, yellowed paper, grain, softness and JPEG together",
+      "word_accuracy": 0.924,
+      "worst_page_word_accuracy": 0.89,
+      "word_recall": 0.988,
+      "number_recall": 0.961,
+      "seconds_per_page": 4.9
+    },
+    {
+      "condition": "upside down",
+      "description": "Fed the wrong way round",
+      "word_accuracy": 0.973,
+      "worst_page_word_accuracy": 0.917,
+      "word_recall": 0.973,
+      "number_recall": 0.935,
+      "seconds_per_page": 10.2
+    }
+  ],
+  "rows": [
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "clean",
+      "seconds": 11.61
+    },
+    {
+      "word_accuracy": 0.9436619718309859,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "skew 2\u00b0",
+      "seconds": 10.93
+    },
+    {
+      "word_accuracy": 0.6338028169014085,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "skew 5\u00b0",
+      "seconds": 11.44
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "noise",
+      "seconds": 4.52
+    },
+    {
+      "word_accuracy": 0.028169014084507005,
+      "word_recall": 0.028169014084507043,
+      "number_recall": 0.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "blur",
+      "seconds": 6.04
+    },
+    {
+      "word_accuracy": 0.9154929577464789,
+      "word_recall": 0.9154929577464789,
+      "number_recall": 0.6875,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "poor lighting",
+      "seconds": 5.98
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "JPEG 25",
+      "seconds": 5.49
+    },
+    {
+      "word_accuracy": 0.9577464788732395,
+      "word_recall": 0.9647887323943662,
+      "number_recall": 0.875,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "fax",
+      "seconds": 5.54
+    },
+    {
+      "word_accuracy": 0.9436619718309859,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "realistic",
+      "seconds": 8.12
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 142,
+      "numbers": 16,
+      "page": "kestrel_annual_report_2025.pdf#2",
+      "condition": "upside down",
+      "seconds": 12.08
+    },
+    {
+      "word_accuracy": 0.9669421487603306,
+      "word_recall": 0.9669421487603306,
+      "number_recall": 0.8333333333333334,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "clean",
+      "seconds": 6.85
+    },
+    {
+      "word_accuracy": 0.9338842975206612,
+      "word_recall": 0.9586776859504132,
+      "number_recall": 0.8333333333333334,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "skew 2\u00b0",
+      "seconds": 7.11
+    },
+    {
+      "word_accuracy": 0.5123966942148761,
+      "word_recall": 0.9586776859504132,
+      "number_recall": 0.8333333333333334,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "skew 5\u00b0",
+      "seconds": 5.76
+    },
+    {
+      "word_accuracy": 0.9256198347107438,
+      "word_recall": 0.9256198347107438,
+      "number_recall": 0.75,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "noise",
+      "seconds": 5.98
+    },
+    {
+      "word_accuracy": 0.03305785123966942,
+      "word_recall": 0.03305785123966942,
+      "number_recall": 0.0,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "blur",
+      "seconds": 5.62
+    },
+    {
+      "word_accuracy": 0.9173553719008265,
+      "word_recall": 0.9173553719008265,
+      "number_recall": 0.75,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "poor lighting",
+      "seconds": 5.59
+    },
+    {
+      "word_accuracy": 0.9586776859504132,
+      "word_recall": 0.9586776859504132,
+      "number_recall": 0.8333333333333334,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "JPEG 25",
+      "seconds": 4.44
+    },
+    {
+      "word_accuracy": 0.9090909090909091,
+      "word_recall": 0.9090909090909091,
+      "number_recall": 0.75,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "fax",
+      "seconds": 5.52
+    },
+    {
+      "word_accuracy": 0.9256198347107438,
+      "word_recall": 0.9669421487603306,
+      "number_recall": 0.8333333333333334,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "realistic",
+      "seconds": 4.41
+    },
+    {
+      "word_accuracy": 0.9586776859504132,
+      "word_recall": 0.9586776859504132,
+      "number_recall": 0.8333333333333334,
+      "words": 121,
+      "numbers": 12,
+      "page": "kestrel_annual_report_2025.pdf#3",
+      "condition": "upside down",
+      "seconds": 8.93
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "clean",
+      "seconds": 4.97
+    },
+    {
+      "word_accuracy": 0.8904109589041096,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "skew 2\u00b0",
+      "seconds": 4.93
+    },
+    {
+      "word_accuracy": 0.863013698630137,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "skew 5\u00b0",
+      "seconds": 5.15
+    },
+    {
+      "word_accuracy": 0.9178082191780822,
+      "word_recall": 0.9178082191780822,
+      "number_recall": 0.8333333333333334,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "noise",
+      "seconds": 5.4
+    },
+    {
+      "word_accuracy": 0.06849315068493156,
+      "word_recall": 0.0684931506849315,
+      "number_recall": 0.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "blur",
+      "seconds": 5.0
+    },
+    {
+      "word_accuracy": 0.821917808219178,
+      "word_recall": 0.821917808219178,
+      "number_recall": 0.3333333333333333,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "poor lighting",
+      "seconds": 5.05
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "JPEG 25",
+      "seconds": 4.84
+    },
+    {
+      "word_accuracy": 0.904109589041096,
+      "word_recall": 0.9041095890410958,
+      "number_recall": 0.8333333333333334,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "fax",
+      "seconds": 3.94
+    },
+    {
+      "word_accuracy": 0.8904109589041096,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "realistic",
+      "seconds": 4.59
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 73,
+      "numbers": 6,
+      "page": "kestrel_staff_handbook_2026.pdf#2",
+      "condition": "upside down",
+      "seconds": 9.42
+    },
+    {
+      "word_accuracy": 0.962962962962963,
+      "word_recall": 0.9629629629629629,
+      "number_recall": 0.9,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "clean",
+      "seconds": 7.42
+    },
+    {
+      "word_accuracy": 0.9259259259259259,
+      "word_recall": 0.9537037037037037,
+      "number_recall": 0.9,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "skew 2\u00b0",
+      "seconds": 5.21
+    },
+    {
+      "word_accuracy": 0.39814814814814814,
+      "word_recall": 0.9629629629629629,
+      "number_recall": 0.9,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "skew 5\u00b0",
+      "seconds": 6.03
+    },
+    {
+      "word_accuracy": 0.9259259259259259,
+      "word_recall": 0.9259259259259259,
+      "number_recall": 0.8,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "noise",
+      "seconds": 4.84
+    },
+    {
+      "word_accuracy": 0.11111111111111116,
+      "word_recall": 0.1111111111111111,
+      "number_recall": 0.2,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "blur",
+      "seconds": 5.72
+    },
+    {
+      "word_accuracy": 0.962962962962963,
+      "word_recall": 0.9629629629629629,
+      "number_recall": 0.8,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "poor lighting",
+      "seconds": 7.42
+    },
+    {
+      "word_accuracy": 0.9814814814814815,
+      "word_recall": 0.9814814814814815,
+      "number_recall": 1.0,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "JPEG 25",
+      "seconds": 6.17
+    },
+    {
+      "word_accuracy": 0.8888888888888888,
+      "word_recall": 0.8888888888888888,
+      "number_recall": 0.8,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "fax",
+      "seconds": 6.32
+    },
+    {
+      "word_accuracy": 0.9166666666666666,
+      "word_recall": 0.9629629629629629,
+      "number_recall": 0.9,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "realistic",
+      "seconds": 6.02
+    },
+    {
+      "word_accuracy": 0.962962962962963,
+      "word_recall": 0.9629629629629629,
+      "number_recall": 0.9,
+      "words": 108,
+      "numbers": 10,
+      "page": "kestrel_station_operations_review.pdf#9",
+      "condition": "upside down",
+      "seconds": 10.92
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "clean",
+      "seconds": 5.5
+    },
+    {
+      "word_accuracy": 0.9215686274509804,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "skew 2\u00b0",
+      "seconds": 4.19
+    },
+    {
+      "word_accuracy": 0.5588235294117647,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "skew 5\u00b0",
+      "seconds": 6.0
+    },
+    {
+      "word_accuracy": 0.9901960784313726,
+      "word_recall": 0.9901960784313726,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "noise",
+      "seconds": 5.69
+    },
+    {
+      "word_accuracy": 0.06862745098039214,
+      "word_recall": 0.06862745098039216,
+      "number_recall": 0.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "blur",
+      "seconds": 5.96
+    },
+    {
+      "word_accuracy": 0.892156862745098,
+      "word_recall": 0.8921568627450981,
+      "number_recall": 0.5,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "poor lighting",
+      "seconds": 5.58
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "JPEG 25",
+      "seconds": 5.34
+    },
+    {
+      "word_accuracy": 0.9607843137254902,
+      "word_recall": 0.9607843137254902,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "fax",
+      "seconds": 4.9
+    },
+    {
+      "word_accuracy": 0.9215686274509804,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "realistic",
+      "seconds": 5.25
+    },
+    {
+      "word_accuracy": 1.0,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 102,
+      "numbers": 12,
+      "page": "kestrel_rider_safety_policy.pdf#1",
+      "condition": "upside down",
+      "seconds": 7.66
+    },
+    {
+      "word_accuracy": 0.9448275862068966,
+      "word_recall": 0.9448275862068966,
+      "number_recall": 0.9523809523809523,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "clean",
+      "seconds": 7.31
+    },
+    {
+      "word_accuracy": 0.9172413793103449,
+      "word_recall": 0.9724137931034482,
+      "number_recall": 1.0,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "skew 2\u00b0",
+      "seconds": 3.64
+    },
+    {
+      "word_accuracy": 0.6275862068965516,
+      "word_recall": 0.9862068965517241,
+      "number_recall": 1.0,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "skew 5\u00b0",
+      "seconds": 4.98
+    },
+    {
+      "word_accuracy": 0.9448275862068966,
+      "word_recall": 0.9448275862068966,
+      "number_recall": 0.9523809523809523,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "noise",
+      "seconds": 5.99
+    },
+    {
+      "word_accuracy": 0.0482758620689655,
+      "word_recall": 0.04827586206896552,
+      "number_recall": 0.0,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "blur",
+      "seconds": 5.93
+    },
+    {
+      "word_accuracy": 0.8344827586206897,
+      "word_recall": 0.8344827586206897,
+      "number_recall": 0.6190476190476191,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "poor lighting",
+      "seconds": 4.73
+    },
+    {
+      "word_accuracy": 0.9517241379310345,
+      "word_recall": 0.9517241379310345,
+      "number_recall": 0.9523809523809523,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "JPEG 25",
+      "seconds": 6.84
+    },
+    {
+      "word_accuracy": 0.9724137931034482,
+      "word_recall": 0.9724137931034482,
+      "number_recall": 1.0,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "fax",
+      "seconds": 6.12
+    },
+    {
+      "word_accuracy": 0.9448275862068966,
+      "word_recall": 1.0,
+      "number_recall": 1.0,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "realistic",
+      "seconds": 3.58
+    },
+    {
+      "word_accuracy": 0.9172413793103449,
+      "word_recall": 0.9172413793103448,
+      "number_recall": 0.9047619047619048,
+      "words": 145,
+      "numbers": 21,
+      "page": "kestrel_penang_launch_plan.pdf#1",
+      "condition": "upside down",
+      "seconds": 11.08
+    }
+  ]
+}

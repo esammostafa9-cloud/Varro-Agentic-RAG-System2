@@ -16,6 +16,8 @@
 </head>
 <body>
 
+<a class="skip-link" href="#query-input" id="skip-link">Skip to the page</a>
+
 <main class="shell" id="shell">
 
   <!-- ===================== Sidebar ===================== -->
@@ -302,8 +304,8 @@
           <button class="btn" type="button" id="empty-new-btn">New task</button>
         </div>
       </div>
-      <section class="draft-progress" id="draft-progress" aria-labelledby="draft-progress-title" hidden></section>
-      <section class="drafts" id="drafts" aria-labelledby="drafts-title" hidden></section>
+      <section class="draft-progress" id="draft-progress" hidden></section>
+      <section class="drafts" id="drafts" hidden></section>
       <div class="board" id="task-board" hidden></div>
     </div>
   </section>
@@ -462,6 +464,19 @@
                 <span class="set-row-note" id="set-motion-note" hidden>Off because your system asks for reduced motion</span>
               </label>
               <input type="checkbox" class="set-switch" id="set-motion" role="switch">
+            </div>
+          </div>
+        </section>
+
+        <section class="set-section" aria-labelledby="set-data-title">
+          <div class="set-intro">
+            <h2 class="set-title" id="set-data-title">Your data</h2>
+            <p class="set-desc">Everything Varro holds about you, as one JSON file.</p>
+          </div>
+          <div class="set-rows">
+            <div class="set-row">
+              <span class="set-row-label">Download your data<span class="set-row-note">Your conversations, the tasks given to you or made by you, your comments, questions you sent to managers, and what you did</span></span>
+              <a class="btn" href="/api/account/export" download>Download</a>
             </div>
           </div>
         </section>

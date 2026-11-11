@@ -24,7 +24,7 @@ The tour is the ready-made demo ([Try the demo](#try-the-demo)), animated from c
 - **Hybrid retrieval.** Keyword (BM25) and semantic (BGE) search are fused, then a cross-encoder reranks the candidates. Multi-part and follow-up questions are planned into standalone searches first.
 - **Tasks from documents.** The model drafts the actions a document gives, each with its owner, deadline and source sentence; nothing reaches the board until a person reviews it. Approved tasks go to each person's inbox, with comments, checklists and history.
 - **Agent mode.** An agent that searches and compares documents, builds tables, recalls earlier conversations, drafts tasks and writes notes. It never has more rights than the person using it, and nothing it drafts or proposes takes effect until someone approves it.
-- **Teams and roles.** Optional accounts with a role per workspace (viewer, member, manager) and an admin; conversations stay private.
+- **Teams and roles.** Optional accounts with a role per workspace (viewer, member, manager) and an admin; conversations stay private. Anyone can download their own data, and an admin can delete a person for good.
 - **Prompt-injection defence.** Sentences in a document that address an AI are detected (through disguises such as look-alike letters, invisible characters or base64) and left out of the prompt; the rest is fenced as content, and drafts from flagged text are marked for review.
 - **Many formats.** PDF, Word, plain text, Markdown and web pages, with optional local OCR for scans. Documents are read in the background; uploading a new version re-checks the tasks that cite it.
 - **Any model.** Groq, any OpenAI-compatible API, or a local model through Ollama. Embeddings and search always run locally, on a GPU when there is one.
@@ -125,9 +125,8 @@ I designed and built Varro RAG with AI-assisted development (Claude Code). I set
 - English only for now: the embedding model, the injection checks and every evaluation are English.
 - The injection checks are pattern matching: they catch 31 of the 34 planted attacks, and the model resisted the other three in testing. A new rewording could still get past them, so people review every draft and proposal.
 - Built for one machine: one server process and SQLite, with no load testing for many concurrent users.
-- On Groq's free tier, Agent mode can hit the per-minute rate limit; a paid tier or a local model removes it.
-- OCR has been measured on clean renders only, not on noisy or skewed scans.
-- Accounts can be deactivated but not yet deleted or exported.
+- On Groq's free tier, Agent mode can hit the per-minute rate limit; a paid tier or a local model removes it. Now and then Groq rejects a large drafting request from the model (one of 19 scenarios in the last run); the app says nothing was drafted, and asking again works.
+- OCR reads clean, noisy, compressed and slightly skewed scans at 0.92 to 0.98 of words right, but a clearly crooked page comes back out of order and an out-of-focus one is not read ([measurements](docs/EVALUATION.md#scanned-pages-ocr)).
 
 ## License
 

@@ -14,11 +14,14 @@ Conversations are private, so only the person's own appear. The agent follows th
 (neighbours) to find what else bears on a document.
 """
 
+import logging
 from functools import lru_cache
 
 from app import db
 from app.rag import prompts, vectorstore
 from app.services import documents, workspaces
+
+logger = logging.getLogger(__name__)
 
 MAX_DOCUMENTS = 150
 MAX_NOTES = 30  # notes whose sources are looked up
@@ -69,7 +72,12 @@ def _related(workspace_id: str, docs: list[dict]) -> list[tuple[str, str, float]
     # Recomputed only when the workspace's documents change.
     fingerprint = tuple(sorted((d["id"], d["chunk_count"]) for d in docs))
     allowed = {d["id"] for d in docs}
-    return [p for p in _related_cached(workspace_id, fingerprint) if p[0] in allowed and p[1] in allowed]
+    try:
+        pairs = _related_cached(workspace_id, fingerprint)  # a failure isn't cached: retried next time
+    except Exception as exc:  # the links between documents are extra: the graph shows without them
+        logger.warning("Related documents unavailable for the graph (%s)", type(exc).__name__)
+        return []
+    return [p for p in pairs if p[0] in allowed and p[1] in allowed]
 
 
 def build(workspace_id: str, user_id: str) -> dict:

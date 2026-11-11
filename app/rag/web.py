@@ -1,6 +1,7 @@
 """Fetch a public web page safely and reduce it to readable text."""
 
 import time
+import zlib
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urljoin
@@ -125,7 +126,14 @@ def fetch_page(url: str) -> FetchedPage:
 def _fetch(url: str) -> FetchedPage:
     deadline = time.monotonic() + DEADLINE_SECONDS
     current, ip = resolve_public_url(url)
-    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
+    # trust_env=False: a proxy set in the environment would fetch on the app's behalf, past the
+    # address checks above.
+    with httpx.Client(
+        timeout=TIMEOUT,
+        follow_redirects=False,
+        headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
+        trust_env=False,
+    ) as client:
         for _ in range(MAX_REDIRECTS + 1):
             resp = client.send(_pinned_request(client, current, ip), stream=True)
             try:
@@ -141,21 +149,50 @@ def _fetch(url: str) -> FetchedPage:
     raise ValidationError("The website redirected too many times")
 
 
+def _bounded_body(resp: httpx.Response, deadline: float) -> bytes:
+    """The page's bytes, never more than MAX_BYTES once unpacked. A compressed page is unpacked
+    here, a bounded piece at a time: a small "gzip bomb" can't fill memory before the size check."""
+    if resp.is_stream_consumed:  # already read in full (a response built in memory, as in tests)
+        if len(resp.content) > MAX_BYTES:
+            raise ValidationError("That page is too large to add (over 5 MB)")
+        if time.monotonic() >= deadline:
+            raise ValidationError("That page took too long to download")
+        return resp.content
+    encoding = resp.headers.get("content-encoding", "identity").strip().lower()
+    if encoding in ("gzip", "x-gzip", "deflate"):
+        # wbits 47 reads gzip or zlib headers alike.
+        unpack = zlib.decompressobj(47 if encoding != "deflate" else zlib.MAX_WBITS)
+    elif encoding not in ("", "identity"):
+        raise ValidationError("That page is compressed in a way that isn't supported")
+    else:
+        unpack = None
+    body = bytearray()
+    for piece in resp.iter_raw():
+        if unpack is None:
+            body += piece
+        else:
+            data = piece
+            while data:
+                room = MAX_BYTES + 1 - len(body)
+                body += unpack.decompress(data, room)
+                data = unpack.unconsumed_tail
+                if len(body) > MAX_BYTES:
+                    break
+        if len(body) > MAX_BYTES:
+            raise ValidationError("That page is too large to add (over 5 MB)")
+        # The read timeout is per chunk, so a server could otherwise drip bytes for ever.
+        if time.monotonic() >= deadline:
+            raise ValidationError("That page took too long to download")
+    return bytes(body)
+
+
 def _read_page(resp: httpx.Response, url: str, deadline: float) -> FetchedPage:
     if resp.status_code >= 400:
         raise ValidationError(f"The website returned an error ({resp.status_code})")
     content_type = resp.headers.get("content-type", "").lower()
     if not content_type.startswith(("text/html", "text/plain", "application/xhtml")):
         raise ValidationError("Only web pages (HTML or plain text) can be added from a link")
-    body = bytearray()
-    for piece in resp.iter_bytes():
-        body += piece
-        if len(body) > MAX_BYTES:
-            raise ValidationError("That page is too large to add (over 5 MB)")
-        # The read timeout is per chunk, so a server could otherwise drip bytes for ever.
-        if time.monotonic() >= deadline:
-            raise ValidationError("That page took too long to download")
-    raw = bytes(body).decode(resp.encoding or "utf-8", errors="replace")
+    raw = _bounded_body(resp, deadline).decode(resp.encoding or "utf-8", errors="replace")
     if content_type.startswith("text/plain"):
         title, text = "", raw.strip()
     else:

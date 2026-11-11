@@ -665,7 +665,8 @@ function renderDocuments() {
       dataset: { role: 'summary' },
       'aria-label': expanded ? 'Hide summary' : 'Show summary',
       'aria-expanded': String(expanded),
-      'aria-controls': summaryId,
+      // Only while the summary is shown: when hidden it isn't in the page to point at.
+      'aria-controls': expanded ? summaryId : undefined,
       onclick: () => {
         if (state.expanded.has(doc.id)) state.expanded.delete(doc.id);
         else state.expanded.add(doc.id);
@@ -2136,6 +2137,15 @@ function currentView() {
   return Object.keys(VIEWS).find((v) => !$(VIEWS[v].section).hidden) || 'chat';
 }
 
+/** The first thing a keyboard reaches: past the sidebar, to the question box or the page's title. */
+function setupSkipLink() {
+  $('skip-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    const view = currentView();
+    (view === 'chat' ? $('query-input') : $(VIEWS[view].title))?.focus();
+  });
+}
+
 /** Switch the main column between the conversation and the other pages. */
 function showView(view) {
   const target = Object.hasOwn(VIEWS, view) ? view : 'chat';
@@ -2574,6 +2584,7 @@ async function init() {
   }
   setupBackground();
   setupSections();
+  setupSkipLink();
   setupShortcuts();
   setupAccount();
   bindEvents();

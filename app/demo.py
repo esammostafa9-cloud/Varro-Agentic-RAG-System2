@@ -335,6 +335,9 @@ def main(argv=None) -> int:
     os.environ["DATA_DIR"] = str(folder)
     os.environ["TEAM_MODE"] = "true"
     os.environ["AUTO_SUMMARIES"] = "false"  # the demo's summaries are written in, not generated
+    from app.config import require_data_dir
+
+    require_data_dir(folder)
     if not ready:
         print(
             f"Filling {folder} with the demo workspace (the first time takes a few minutes) ...", flush=True

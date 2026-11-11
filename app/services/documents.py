@@ -115,6 +115,9 @@ def ids_in_workspace(workspace_id: str, document_ids: list[str]) -> bool:
 
 
 def _store_path(storage_name: str) -> Path:
+    # Always a name the app made: a database restored from a tampered backup can't point outside.
+    if not STORED_NAME.match(storage_name):
+        raise ValueError("not a stored file name")
     return settings.upload_dir / storage_name
 
 

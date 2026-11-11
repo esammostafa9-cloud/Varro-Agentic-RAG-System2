@@ -107,6 +107,15 @@ class TestFolder:
         assert demo._prepare_folder(folder, reset=False) is True  # finished: just start
         assert demo._prepare_folder(folder, reset=True) is False and not (folder / "sentinel.db").exists()
 
+    def test_nothing_is_written_when_the_app_uses_another_folder(self, app_env, tmp_path, monkeypatch):
+        # As on 11 November: a script imported the app first, so DATA_DIR came too late and an
+        # evaluation wrote its test people and documents into the real data folder.
+        for name in ("DATA_DIR", "TEAM_MODE", "AUTO_SUMMARIES"):
+            monkeypatch.setenv(name, "x")  # so what main() sets is undone after the test
+        monkeypatch.setattr(demo, "seed", lambda: pytest.fail("seeded the wrong folder"))
+        with pytest.raises(SystemExit, match="nothing was written"):
+            demo.main(["--dir", str(tmp_path / "demo"), "--no-serve"])
+
     def test_the_command_refuses_the_real_data_folder(self, capsys):
         assert demo.main(["--dir", str(demo.ROOT / "data"), "--no-serve"]) == 1
         assert "never uses data/" in capsys.readouterr().err

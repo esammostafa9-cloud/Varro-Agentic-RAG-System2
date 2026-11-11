@@ -1,6 +1,6 @@
 /* Varro RAG: the People and access page, for admins in team mode.
  *
- * People (add, change role, reset a password, deactivate), who can open each workspace, and
+ * People (add, change role, reset a password, deactivate, export, delete), who can open each workspace, and
  * the activity log. Names, emails and log details are set with textContent only.
  */
 import { api } from './api.js';
@@ -15,6 +15,9 @@ const ACTION_TEXT = {
   'auth.password_changed': 'Changed their password',
   'user.created': 'Added a person',
   'user.updated': 'Changed a person',
+  'user.exported': "Downloaded a person's data",
+  'user.deleted': 'Deleted a person',
+  'account.exported': 'Downloaded their own data',
   'workspace.created': 'Created a workspace',
   'workspace.renamed': 'Renamed a workspace',
   'workspace.deleted': 'Deleted a workspace',
@@ -54,6 +57,19 @@ export function generatePassword(length = 16, random = (n) => crypto.getRandomVa
     }
   }
   return out;
+}
+
+function downloadIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({
+    viewBox: '0 0 24 24', width: '16', height: '16', fill: 'none', stroke: 'currentColor',
+    'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+  })) svg.setAttribute(k, v);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M12 4v11M7 10l5 5 5-5M5 20h14');
+  svg.append(path);
+  return svg;
 }
 
 /** What an activity entry says, in plain words. */
@@ -132,6 +148,23 @@ export function createAdmin({ el, toast, confirmDialog, timeAgo, getMe, getWorks
     await update(person, { active }, active ? `${person.name} can sign in again` : `${person.name} was deactivated`);
   }
 
+  async function deletePerson(person) {
+    const ok = await confirmDialog({
+      title: `Delete ${person.name} for good?`,
+      body: 'Their account, conversations, questions to managers and notifications are erased. Tasks and comments stay for the workspace, under "Deleted person". This can\'t be undone: download their data first if they asked for it.',
+      okLabel: 'Delete for good',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.deleteUser(person.id);
+      toast(`${person.name} was deleted`, 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await loadPeople();
+  }
+
   function personRow(person) {
     const me = getMe();
     const isMe = person.id === me.id;
@@ -143,6 +176,16 @@ export function createAdmin({ el, toast, confirmDialog, timeAgo, getMe, getWorks
           ? el('button', { type: 'button', class: 'btn btn-quiet danger-text', text: 'Deactivate', onclick: () => setActive(person, false) })
           : el('button', { type: 'button', class: 'btn btn-quiet', text: 'Reactivate', onclick: () => setActive(person, true) }),
       );
+    }
+    actions.append(el('a', {
+      class: 'icon-btn', href: api.userExportUrl(person.id), download: '',
+      'aria-label': `Download ${person.name}'s data`, title: `Download ${person.name}'s data`,
+    }, downloadIcon()));
+    if (!isMe && !person.active) {
+      actions.append(el('button', {
+        type: 'button', class: 'btn btn-quiet danger-text', text: 'Delete',
+        'aria-label': `Delete ${person.name} for good`, onclick: () => deletePerson(person),
+      }));
     }
     return el('tr', { class: person.active ? '' : 'inactive' },
       el('td', {},

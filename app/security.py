@@ -74,8 +74,18 @@ def _validate_docx(data: bytes) -> None:
                 raise ValidationError("This Word document is too large when unpacked")
             if sum(i.file_size for i in infos) > MAX_DOCX_UNPACKED_BYTES:
                 raise ValidationError("This Word document is too large when unpacked")
-            if "word/document.xml" not in zf.namelist():
+            names = zf.namelist()
+            if "word/document.xml" not in names:
                 raise ValidationError("This file is not a valid Word document (.docx)")
+            # Code a reader's Word could run: macros (only .docm may carry them) and ActiveX
+            # controls. The text alone never needs them, and the original is offered back as a
+            # download, so such a file is refused rather than kept.
+            if any(
+                n.lower().endswith("vbaproject.bin") or n.lower().startswith("word/activex/") for n in names
+            ):
+                raise ValidationError(
+                    "This Word document contains macros or ActiveX controls, which aren't accepted"
+                )
     except zipfile.BadZipFile as exc:
         raise ValidationError("This file is not a valid Word document (.docx)") from exc
 
@@ -546,11 +556,20 @@ def resolve_public_url(url: str) -> tuple[str, str]:
 
     addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
     for ip in addresses:
-        if not ip.is_global or ip.is_multicast:
+        # NAT64 and 6to4 addresses count as global, but a gateway turns them into IPv4 ones,
+        # which can be private: refused too.
+        if not ip.is_global or ip.is_multicast or any(ip in net for net in _TRANSLATED):
             raise ValidationError("That address points to a private or local network, which is not allowed")
     if not addresses:
         raise ValidationError(f"Could not find the website {host}")
     return url, str(addresses[0])
+
+
+_TRANSLATED = (
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+    ipaddress.ip_network("2002::/16"),
+)
 
 
 def origin(url: str) -> str:

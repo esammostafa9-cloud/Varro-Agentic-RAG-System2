@@ -328,8 +328,10 @@ export function createTasks({
     box.hidden = !last;
     if (!last) {
       box.replaceChildren();
+      box.removeAttribute('aria-labelledby');
       return;
     }
+    box.setAttribute('aria-labelledby', 'draft-progress-title'); // the heading made below
     const r = last.result;
     const found = r.tasks.length;
     let read = `${plural(r.passages, 'passage')} read`;
@@ -443,6 +445,9 @@ export function createTasks({
     const waiting = all.length - drafts.length;
     const box = $('drafts');
     box.hidden = all.length === 0;
+    // Labelled by its heading only while it has one (an empty panel has none to point at).
+    if (all.length) box.setAttribute('aria-labelledby', 'drafts-title');
+    else box.removeAttribute('aria-labelledby');
     const key = `${drafts.map((d) => d.id).sort().join()}|${waiting}`;
     if (key !== state.draftKey) {
       state.draftKey = key;

@@ -112,8 +112,8 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 
 -- People who can sign in. Admins manage people, models and settings and see every workspace;
--- members see the workspaces they belong to. Accounts are deactivated, never deleted, so the
--- audit log keeps naming who did what.
+-- members see the workspaces they belong to. A deleted account's row stays, emptied and renamed
+-- "Deleted person ...", so tasks and the audit log still point at someone (deleted_at).
 CREATE TABLE IF NOT EXISTS users (
     id             TEXT PRIMARY KEY,
     email          TEXT NOT NULL UNIQUE,
@@ -382,6 +382,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "preferences" not in user_columns:
         # Each person's own choices, such as the model that answers them.
         conn.execute("ALTER TABLE users ADD COLUMN preferences TEXT NOT NULL DEFAULT '{}'")
+    if "deleted_at" not in user_columns:
+        # A deleted person: the row stays, emptied, so tasks and the activity log still point at
+        # someone (accounts.delete_person).
+        conn.execute("ALTER TABLE users ADD COLUMN deleted_at TEXT")
     if "origin" not in doc_columns:
         # Notes the agent wrote (and a person saved) are documents too; they say so.
         conn.execute(

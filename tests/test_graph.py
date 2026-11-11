@@ -127,6 +127,22 @@ class TestGraphEndpoint:
         related = [e for e in data["edges"] if e["kind"] == "related"]
         assert all(0 <= e["weight"] <= 1 for e in related)
 
+    def test_the_graph_shows_without_related_links_when_embeddings_fail(
+        self, client, workspace_id, upload, monkeypatch
+    ):
+        # Seen on 9 November: Windows briefly blocked PyTorch's DLL, and the graph returned a 500.
+        self._doc(upload, workspace_id, "a.pdf", "Depot lease.")
+        graph.reset()
+
+        def blocked(_workspace_id):
+            raise ImportError("torch.dll was blocked")
+
+        monkeypatch.setattr(graph.vectorstore, "document_centroids", blocked)
+        resp = client.get(f"/api/workspaces/{workspace_id}/graph")
+        assert resp.status_code == 200
+        assert [n["label"] for n in resp.json()["nodes"] if n["kind"] == "document"] == ["a.pdf"]
+        assert not [e for e in resp.json()["edges"] if e["kind"] == "related"]
+
     def test_sizes_are_capped(self, client, workspace_id, monkeypatch):
         monkeypatch.setattr(graph, "MAX_TASKS", 3)
         for n in range(5):
