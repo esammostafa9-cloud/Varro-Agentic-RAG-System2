@@ -27,7 +27,7 @@ The tour is the ready-made demo ([Try the demo](#try-the-demo)), animated from c
 - **Prompt-injection defence.** Sentences in a document that address an AI are detected (through disguises such as look-alike letters, invisible characters or base64) and left out of the prompt; the rest is fenced as content, and drafts from flagged text are marked for review.
 - **Many formats.** PDF, Word, plain text, Markdown and web pages, with optional local OCR for scans. Documents are read in the background; uploading a new version re-checks the tasks that cite it.
 - **Any model.** Groq, any OpenAI-compatible API, or a local model through Ollama. Embeddings and search always run locally, on a GPU when there is one.
-- **Workspace graph, backups and more.** A graph of documents, conversations and tasks; verified backups taken while the app runs; saved, searchable conversations; summaries and suggested questions for each document; your own data as one download.
+- **Workspace graph, backups and more.** A graph of documents, conversations and tasks; verified backups taken while the app runs; saved, searchable conversations; summaries and suggested questions for each document; the tokens each answer used and each day's total, so you can watch your Groq quota; your own data as one download.
 
 ## How it works
 

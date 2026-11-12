@@ -102,9 +102,21 @@ CREATE TABLE IF NOT EXISTS messages (
     content          TEXT NOT NULL,
     sources          TEXT,
     feedback         TEXT CHECK (feedback IN ('up', 'down')),
+    usage            TEXT,  -- an answer's model calls and tokens, as JSON: counts only
     created_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
+
+-- Tokens the models used, per day, provider and model: counts only, never any text.
+CREATE TABLE IF NOT EXISTS model_usage (
+    day            TEXT NOT NULL,
+    provider       TEXT NOT NULL,
+    model          TEXT NOT NULL,
+    calls          INTEGER NOT NULL DEFAULT 0,
+    input_tokens   INTEGER NOT NULL DEFAULT 0,
+    output_tokens  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, provider, model)
+);
 
 CREATE TABLE IF NOT EXISTS app_settings (
     key    TEXT PRIMARY KEY,
@@ -329,6 +341,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
     if "feedback" not in columns:
         conn.execute("ALTER TABLE messages ADD COLUMN feedback TEXT CHECK (feedback IN ('up', 'down'))")
+    if "usage" not in columns:
+        conn.execute("ALTER TABLE messages ADD COLUMN usage TEXT")
     doc_columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)")}
     if "content_hash" not in doc_columns:
         conn.execute("ALTER TABLE documents ADD COLUMN content_hash TEXT")

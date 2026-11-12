@@ -74,7 +74,7 @@ def get_messages(conversation_id: str) -> list[dict]:
     get_conversation(conversation_id)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content, sources, feedback, created_at FROM messages "
+            "SELECT id, role, content, sources, feedback, usage, created_at FROM messages "
             "WHERE conversation_id = ? ORDER BY id",
             (conversation_id,),
         ).fetchall()
@@ -82,6 +82,7 @@ def get_messages(conversation_id: str) -> list[dict]:
     for r in rows:
         d = dict(r)
         d["sources"] = json.loads(d["sources"]) if d["sources"] else []
+        d["usage"] = json.loads(d["usage"]) if d["usage"] else None
         out.append(d)
     return out
 
@@ -127,7 +128,9 @@ def make_title(question: str) -> str:
     return cut.rstrip(" ,.;:") + "…"
 
 
-def add_exchange(conversation_id: str, question: str, answer: str, sources: list[dict]) -> dict:
+def add_exchange(
+    conversation_id: str, question: str, answer: str, sources: list[dict], usage: dict | None = None
+) -> dict:
     """Save a question and its answer together and bump the conversation. Returns ids and title."""
     stamp = db.now()
     with db.connect() as conn:
@@ -137,11 +140,12 @@ def add_exchange(conversation_id: str, question: str, answer: str, sources: list
         if conv is None:
             raise NotFoundError("Conversation not found")
         insert = (
-            "INSERT INTO messages (conversation_id, role, content, sources, created_at) "
-            "VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO messages (conversation_id, role, content, sources, usage, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)"
         )
-        conn.execute(insert, (conversation_id, "user", question, None, stamp))
-        cur = conn.execute(insert, (conversation_id, "assistant", answer, json.dumps(sources), stamp))
+        conn.execute(insert, (conversation_id, "user", question, None, None, stamp))
+        spent = json.dumps(usage) if usage else None
+        cur = conn.execute(insert, (conversation_id, "assistant", answer, json.dumps(sources), spent, stamp))
         title = conv["title"]
         if not conv["title_locked"]:
             title = make_title(question)
