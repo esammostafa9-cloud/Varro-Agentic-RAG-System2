@@ -18,7 +18,7 @@ Interactive docs (Swagger UI, served by the app itself) are at `/api/docs` when 
 | GET, PATCH | `/api/settings` | The server's configuration (no secrets); change the search settings |
 | POST | `/api/settings/reset` | Search settings back to the `.env` values |
 | GET | `/api/usage` | Model calls and tokens: today, each of the last seven days, and each model (admins) |
-| PUT | `/api/providers/{id}` | Test and save a provider's key, model or address (`groq`, `openai`, `ollama`) |
+| PUT | `/api/providers/{id}` | Test and save a provider's key, model or address (`groq`; `ollama` is listed but currently unavailable) |
 | DELETE | `/api/providers/{id}/key` | Remove a key saved in Settings |
 | GET | `/api/providers/{id}/models` | The provider's models (costs no tokens) |
 | GET, PUT | `/api/models`, `/api/models/active` | List providers (with your own choice), set the default (admins) |

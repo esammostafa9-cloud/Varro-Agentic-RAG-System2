@@ -489,6 +489,21 @@
           </div>
         </section>
 
+        <!-- Shown only while team mode is off (applyRole in app.js). It is a server setting on
+             purpose: a switch here would let anyone who reaches the page turn sign-in on or off. -->
+        <section class="set-section" id="set-team" aria-labelledby="set-team-title" hidden>
+          <div class="set-intro">
+            <h2 class="set-title" id="set-team-title">Team mode</h2>
+            <p class="set-desc">Off: you use Varro on your own, without signing in.</p>
+          </div>
+          <div class="set-rows">
+            <div class="set-row">
+              <span class="set-row-label">Share it with a team<span class="set-row-note">Accounts, sign-in and a role for each person in each workspace. Set <code>TEAM_MODE=true</code> in <code>.env</code> and restart Varro; the console then prints a one-time code for creating the admin.</span></span>
+              <a class="btn" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2#sharing-it-with-a-team" target="_blank" rel="noopener noreferrer">How it works</a>
+            </div>
+          </div>
+        </section>
+
         <section class="set-section" aria-labelledby="set-ws-title">
           <div class="set-intro">
             <h2 class="set-title" id="set-ws-title">Workspace</h2>

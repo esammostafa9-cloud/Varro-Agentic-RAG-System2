@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 
 import groq
 import httpx
-import openai
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from app.config import settings
@@ -151,21 +150,15 @@ def friendly_error(exc: Exception, fallback: str = "Could not generate an answer
     """What to tell the person when a model call fails; `fallback` for errors with no better advice."""
     if isinstance(exc, groq.AuthenticationError):
         return "The Groq API key was rejected. Check it in Settings."
-    if isinstance(exc, openai.AuthenticationError):
-        return "The API key was rejected. Check it in Settings."
     if isinstance(exc, groq.RateLimitError):
         return "Groq's rate limit was reached. Wait a minute and try again."
-    if isinstance(exc, openai.RateLimitError):
-        return "The provider's rate limit was reached. Wait a minute and try again."
     # Timeouts first: the SDKs' timeout errors are kinds of connection error.
-    if isinstance(exc, groq.APITimeoutError | openai.APITimeoutError | httpx.TimeoutException):
+    if isinstance(exc, groq.APITimeoutError | httpx.TimeoutException):
         return "The model took too long to answer. Please try again."
     if isinstance(exc, groq.APIConnectionError):
         return "Could not reach Groq. Check your internet connection."
-    if isinstance(exc, openai.APIConnectionError):
-        return "Could not reach the model provider. Check the address in Settings."
-    if isinstance(exc, openai.NotFoundError):
-        return "The provider doesn't offer the chosen model. Choose another in Settings."
+    if isinstance(exc, groq.NotFoundError):
+        return "Groq doesn't offer the chosen model. Choose another in Settings."
     if isinstance(exc, httpx.ConnectError | ConnectionError):
         return f"Could not reach Ollama at {llm.config('ollama').base_url}. Is it running?"
     return fallback

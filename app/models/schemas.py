@@ -37,7 +37,7 @@ class HealthOut(BaseModel):
     max_upload_mb: int
 
 
-ProviderId = Literal["groq", "openai", "ollama"]
+ProviderId = Literal["groq", "ollama"]
 
 
 class ProviderOut(BaseModel):
@@ -46,6 +46,7 @@ class ProviderOut(BaseModel):
     model: str
     available: bool
     reason: str
+    planned: bool = False  # listed so people know it is coming, not usable yet
     # Never the key itself: whether there is one, where it came from, and its last characters.
     has_key: bool = False
     key_source: Literal["saved", "environment"] | None = None

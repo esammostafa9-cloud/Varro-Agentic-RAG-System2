@@ -783,7 +783,7 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .set-intro { display: flex; flex-direction: column; gap: 6px; }
 .set-title { font-size: 14px; font-weight: 600; }
 .set-desc { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); text-wrap: pretty; }
-.set-desc code { font: 12px var(--font-mono); }
+.set-desc code, .set-row-note code { font: 12px var(--font-mono); }
 .set-note.warn { font-size: 13px; color: var(--warning); }
 .set-desc a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 .set-usage { display: flex; flex-direction: column; gap: 14px; }

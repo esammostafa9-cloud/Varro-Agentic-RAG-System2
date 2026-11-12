@@ -1,6 +1,8 @@
 # Running and maintaining Varro RAG
 
-## Running fully offline with Ollama
+## Local models with Ollama (experimental)
+
+Not yet evaluated, and listed as future work in the README: answers and Agent mode have only been measured with GPT-OSS 120B on Groq. To try it anyway:
 
 1. Install [Ollama](https://ollama.com) and pull a model: `ollama pull llama3.1:8b`
 2. Make sure Ollama is running, then pick **Ollama (this computer)** from the model menu in the header, or set `LLM_PROVIDER=ollama` in `.env`.

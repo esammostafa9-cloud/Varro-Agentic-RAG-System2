@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-LLMProvider = Literal["groq", "openai", "ollama"]
+LLMProvider = Literal["groq", "ollama"]
 RetrievalMode = Literal["hybrid", "dense", "keyword"]
 
 # Values copied from .env.example that mean "not filled in yet".
@@ -53,11 +53,6 @@ class Settings(BaseSettings):
     llm_provider: LLMProvider = "groq"
     groq_api_key: SecretStr | None = None
     llm_model: str = "openai/gpt-oss-120b"
-    # Any OpenAI-compatible endpoint (OpenAI, OpenRouter, Together, LM Studio, vLLM). Usually
-    # set in Settings instead, where the key is stored encrypted.
-    openai_api_key: SecretStr | None = None
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_model: str = ""
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
     llm_temperature: float = Field(default=0.2, ge=0.0, le=1.0)
@@ -134,12 +129,18 @@ class Settings(BaseSettings):
         raw = v.get_secret_value() if isinstance(v, SecretStr) else str(v)
         return None if raw.strip() in _PLACEHOLDER_KEYS else raw.strip()
 
-    @field_validator("ollama_base_url", "openai_base_url")
+    @field_validator("llm_provider", mode="before")
+    @classmethod
+    def _removed_provider(cls, v):
+        # The OpenAI-compatible provider was removed; an old .env that chose it gets Groq.
+        return "groq" if str(v).strip().lower() == "openai" else v
+
+    @field_validator("ollama_base_url")
     @classmethod
     def _validate_base_url(cls, v: str) -> str:
         return check_base_url(v)
 
-    @field_validator("openai_api_key", "secret_key", mode="before")
+    @field_validator("secret_key", mode="before")
     @classmethod
     def _drop_placeholder_secret(cls, v):
         if v is None:

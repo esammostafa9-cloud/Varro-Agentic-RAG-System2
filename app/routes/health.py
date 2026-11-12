@@ -98,6 +98,7 @@ def _provider_out(p: str, admin: bool) -> ProviderOut:
         model=cfg.model,
         available=ok,
         reason=reason,
+        planned=p in llm.PLANNED,
         has_key=cfg.api_key is not None,
         key_source=cfg.key_source if admin else None,
         key_hint=crypto.hint(cfg.api_key) if cfg.api_key and admin else None,

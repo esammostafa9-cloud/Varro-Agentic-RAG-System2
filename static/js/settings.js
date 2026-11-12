@@ -127,9 +127,8 @@ export function createSettings({
         class: 'input', id: `${formId}-url`, type: 'url', value: p.base_url, spellcheck: 'false', maxlength: '300',
       });
       urlInput.defaultValue = p.base_url;
-      const note = p.id === 'openai' ? 'For example https://openrouter.ai/api/v1 or http://localhost:1234/v1' : 'Where Ollama runs';
       fields.push(el('label', { class: 'field' },
-        el('span', { class: 'field-label', text: 'Address' }), urlInput, el('span', { class: 'field-note', text: note })));
+        el('span', { class: 'field-label', text: 'Address' }), urlInput, el('span', { class: 'field-note', text: 'Where Ollama runs' })));
     }
     const select = modelSelect(p, `${formId}-model`);
     // Listing uses the saved settings, so it needs a saved key first.
@@ -272,7 +271,7 @@ export function createSettings({
             el('span', { class: 'set-choice-title', text: p.label }),
             el('span', { class: 'set-choice-sub', text: p.model || 'No model chosen' }),
             el('span', { class: `set-provider-status${p.available ? '' : ' warn'}`, text: providerStatus(p) })),
-          isAdmin() ? toggle : null),
+          isAdmin() && !p.planned ? toggle : null),
         formOpen ? providerForm(p) : null);
     });
     box.replaceChildren(
