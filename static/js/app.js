@@ -2452,6 +2452,7 @@ function applyRole() {
   $('inbox-nav').hidden = !state.teamMode;
   $('user-menu-wrap').hidden = !state.teamMode;
   $('foot-local').hidden = state.teamMode;
+  $('set-team').hidden = state.teamMode; // how to turn accounts on, while they are off
   if (state.teamMode && me) {
     $('user-name').textContent = me.name;
     $('user-role').textContent = roleLabel();
