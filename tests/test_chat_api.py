@@ -375,3 +375,32 @@ class TestResearch:
         events = parse_sse(_ask(client, conv, "When must incidents be reported?").text)
         assert "research" not in [e["event"] for e in events]
         assert len(calls) == 1
+
+
+class TestAnswersOnlyRead:
+    """A normal answer can't draft or change anything; one that says it did copied an earlier
+    Agent mode turn, and is corrected in the same reply."""
+
+    def test_a_claim_to_have_drafted_is_corrected(self, client, workspace_id, upload, fake_llm):
+        from app.rag import prompts
+
+        upload(workspace_id, "paper.pdf", PDF)
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = ["I have drafted three tasks for the follow-up actions [1]."]
+        events = parse_sse(_ask(client, conv, "Draft tasks for the actions").text)
+        text = "".join(e["data"]["text"] for e in events if e["event"] == "token")
+        assert text.endswith(prompts.ANSWERS_ONLY_READ)
+        saved = client.get(f"/api/conversations/{conv}/messages").json()["messages"][-1]["content"]
+        assert saved.endswith(prompts.ANSWERS_ONLY_READ)
+        system = fake_llm.calls_of("answer")[0]["messages"][0].content
+        assert "say that Agent mode does that" in system
+
+    def test_an_ordinary_answer_is_left_alone(self, client, workspace_id, upload, fake_llm):
+        from app.rag import prompts
+
+        upload(workspace_id, "paper.pdf", PDF)
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = ["The base model uses eight heads [2]."]
+        events = parse_sse(_ask(client, conv, "How many heads?").text)
+        text = "".join(e["data"]["text"] for e in events if e["event"] == "token")
+        assert prompts.ANSWERS_ONLY_READ not in text

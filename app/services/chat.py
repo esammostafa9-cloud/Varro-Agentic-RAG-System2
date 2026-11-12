@@ -236,6 +236,10 @@ def stream(turn: PreparedTurn) -> Iterator[str]:
         # No passages, or the model sent nothing: say so rather than show an empty answer.
         parts = [prompts.NOT_FOUND]
         yield _sse("token", {"text": prompts.NOT_FOUND})
+    elif prompts.claims_action("".join(parts)):
+        note = f"\n\n{prompts.ANSWERS_ONLY_READ}"
+        parts.append(note)
+        yield _sse("token", {"text": note})
 
     # The tokens are out, so from here a failure must still end the stream with an event.
     try:
