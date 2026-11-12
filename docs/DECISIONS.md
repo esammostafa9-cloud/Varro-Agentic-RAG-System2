@@ -4,7 +4,7 @@ The choices that shaped Varro RAG, and the evidence behind each one. Numbers com
 
 ## Local first, with the model swappable
 
-Documents, embeddings, search and storage stay on the machine: SQLite for application data, Chroma embedded in the same process for vectors, and BGE models for embedding and reranking. Only the answering model is remote by default (GPT-OSS 120B on Groq), and it can be any OpenAI-compatible API or a local model through Ollama. This keeps the data private by default and the system cheap to run, at the cost of being built for one machine rather than many concurrent users.
+Documents, embeddings, search and storage stay on the machine: SQLite for application data, Chroma embedded in the same process for vectors, and BGE models for embedding and reranking. Only the answering model is remote (GPT-OSS 120B on Groq); a local model through Ollama is planned. This keeps the data private by default and the system cheap to run, at the cost of being built for one machine rather than many concurrent users.
 
 ## Hybrid retrieval, then a reranker
 

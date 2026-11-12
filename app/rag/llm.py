@@ -1,4 +1,5 @@
-"""Chat model providers: Groq (cloud), any OpenAI-compatible endpoint, and Ollama (this computer).
+"""Chat model providers: Groq (cloud), and Ollama (this computer), which is listed but not
+available yet (it has not been evaluated; see the README's future work).
 
 Each provider's key, model and address come from Settings when saved there (the key encrypted),
 otherwise from the environment. The active provider defaults to LLM_PROVIDER and can be switched
@@ -25,7 +26,10 @@ from app.errors import UnavailableError, ValidationError
 from app.rag.web import _pinned_request
 from app.security import origin, resolve_model_endpoint
 
-PROVIDERS: tuple[LLMProvider, ...] = ("groq", "openai", "ollama")
+PROVIDERS: tuple[LLMProvider, ...] = ("groq", "ollama")
+# Listed in Settings so people know they are coming, but never used for an answer.
+PLANNED: frozenset[str] = frozenset({"ollama"})
+PLANNED_REASON = "Currently unavailable: planned for a later version."
 Purpose = Literal["chat", "extract", "agent"]
 KeySource = Literal["saved", "environment"]
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
@@ -37,7 +41,7 @@ _MAX_LIST_BYTES = 2_000_000  # a model list is a few KB; anything larger is not 
 _MAX_MODELS = 500
 MAX_MODEL_NAME = 200
 
-_LABELS = {"groq": "Groq", "openai": "OpenAI-compatible", "ollama": "Ollama (this computer)"}
+_LABELS = {"groq": "Groq", "ollama": "Ollama (this computer)"}
 
 
 @dataclass(frozen=True)
@@ -68,7 +72,7 @@ def _text(saved: dict, key: str) -> str:
 
 
 def _env_base(provider: str) -> str:
-    bases = {"groq": GROQ_BASE_URL, "openai": settings.openai_base_url, "ollama": settings.ollama_base_url}
+    bases = {"groq": GROQ_BASE_URL, "ollama": settings.ollama_base_url}
     return bases[provider]
 
 
@@ -87,7 +91,7 @@ def _key_for(provider: str, base: str, saved: dict) -> tuple[str | None, KeySour
         key = crypto.decrypt(token)
         if key:
             return key, "saved"
-    env_key = {"groq": settings.groq_api_key, "openai": settings.openai_api_key}[provider]
+    env_key = settings.groq_api_key
     if env_key is not None and env_key.get_secret_value() and origin(base) == origin(_env_base(provider)):
         return env_key.get_secret_value(), "environment"
     return None, None
@@ -101,7 +105,7 @@ def config(provider: str) -> ProviderConfig:
     model = _text(saved, "model")
     base = GROQ_BASE_URL if provider == "groq" else _text(saved, "base_url") or _env_base(provider)
     key, source = _key_for(provider, base, saved)
-    defaults = {"groq": settings.llm_model, "openai": settings.openai_model, "ollama": settings.ollama_model}
+    defaults = {"groq": settings.llm_model, "ollama": settings.ollama_model}
     return ProviderConfig(provider, model or defaults[provider], base, key, source)  # type: ignore[arg-type]
 
 
@@ -116,7 +120,8 @@ def provider_model(provider: str) -> str:
 
 def active_provider() -> LLMProvider:
     stored = db.get_setting(_SETTING_KEY)
-    return stored if stored in PROVIDERS else settings.llm_provider  # type: ignore[return-value]
+    chosen = stored if stored in PROVIDERS else settings.llm_provider
+    return "groq" if chosen in PLANNED else chosen  # type: ignore[return-value]
 
 
 def set_active_provider(provider: LLMProvider) -> None:
@@ -151,17 +156,12 @@ def ollama_status() -> tuple[bool, str]:
 
 
 def provider_status(provider: str) -> tuple[bool, str]:
+    if provider in PLANNED:
+        return False, PLANNED_REASON
     if provider == "groq":
         if config("groq").api_key:
             return True, ""
         return False, "No Groq API key. Add one in Settings (or GROQ_API_KEY in .env)."
-    if provider == "openai":
-        cfg = config("openai")
-        if not cfg.api_key:
-            return False, "No API key for this address yet. Add the key and choose a model in Settings."
-        if not cfg.model:
-            return False, "Choose a model in Settings."
-        return True, ""
     if provider == "ollama":
         return ollama_status()
     return False, f"Unknown provider: {provider}"
@@ -177,10 +177,8 @@ def ensure_available(provider: str | None = None) -> LLMProvider:
             "No language model is set up. Add a Groq API key in Settings (or GROQ_API_KEY in .env), "
             "or switch to another provider."
         )
-    if chosen == "openai":
-        ok, reason = provider_status("openai")
-        if not ok:
-            raise UnavailableError(reason)
+    if chosen in PLANNED:
+        raise UnavailableError(PLANNED_REASON)
     return chosen  # type: ignore[return-value]
 
 
@@ -222,8 +220,7 @@ def list_models(cfg: ProviderConfig) -> list[str]:
     if resp.status_code in (401, 403):
         raise ValidationError("The API key was rejected.")
     if resp.status_code == 404:
-        hint = " Check that it ends in /v1." if cfg.provider == "openai" else ""
-        raise ValidationError(f"No model list at that address.{hint}")
+        raise ValidationError("No model list at that address.")
     if resp.status_code >= 300 or len(resp.content) > _MAX_LIST_BYTES:
         raise ValidationError("That address didn't answer like a model API.")
     try:
@@ -254,6 +251,8 @@ def save_provider(
     """
     if provider not in PROVIDERS:
         raise ValidationError(f"Unknown provider: {provider}")
+    if provider in PLANNED:
+        raise ValidationError(PLANNED_REASON)
     if provider == "ollama" and api_key:
         raise ValidationError("Ollama takes no API key.")
     current = config(provider)
@@ -302,7 +301,7 @@ def save_provider(
 
 def forget_key(provider: str) -> None:
     """Remove a key saved in Settings; a key from the environment, if any, applies again."""
-    if provider not in ("groq", "openai"):
+    if provider != "groq":
         raise ValidationError("This provider has no API key.")
     with _save_lock:
         saved = _saved(provider)
@@ -314,6 +313,8 @@ def forget_key(provider: str) -> None:
 
 def remote_models(provider: str) -> list[str]:
     """The models offered with the saved settings, for the model menu in Settings."""
+    if provider in PLANNED:
+        raise ValidationError(PLANNED_REASON)
     return list_models(config(provider))
 
 
@@ -370,23 +371,6 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
             timeout=60,
             max_retries=2,
             **reasoning,
-        )
-    if provider == "openai":
-        from langchain_openai import ChatOpenAI
-
-        if not cfg.api_key or not cfg.model:
-            raise UnavailableError("The OpenAI-compatible provider isn't set up yet")
-        _usable(cfg)
-        return ChatOpenAI(
-            api_key=cfg.api_key,
-            base_url=cfg.base_url,
-            model=cfg.model,
-            temperature=temperature,
-            max_tokens=limit,
-            timeout=60,
-            max_retries=2,
-            # A redirect would carry the prompt, passages included, to another host.
-            http_client=httpx.Client(timeout=60, follow_redirects=False),
         )
     if provider == "ollama":
         from langchain_ollama import ChatOllama

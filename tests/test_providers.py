@@ -9,7 +9,8 @@ from app import db
 from app.rag import llm
 from tests.conftest import setup_body
 
-OPENAI_KEY = "sk-test-0123456789abcdef"  # gitleaks:allow - a fake key for tests
+GROQ_KEY = "gsk_test_0123456789abcdef"  # gitleaks:allow - a fake key for tests
+MODELS = {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}]}
 
 
 class FakeProviderApi:
@@ -18,7 +19,7 @@ class FakeProviderApi:
 
     def __init__(self) -> None:
         self.status = 200
-        self.body: object = {"data": [{"id": "gpt-4o-mini"}, {"id": "gpt-4o"}]}
+        self.body: object = MODELS
         self.raise_error: Exception | None = None
         self.calls: list[dict] = []
         self.checked: list[dict] = []
@@ -43,42 +44,43 @@ def provider_api(monkeypatch) -> FakeProviderApi:
     return api
 
 
-def _openai(client, **body):
-    return client.put("/api/providers/openai", json={"api_key": OPENAI_KEY, "model": "gpt-4o-mini", **body})
+def _groq(client, **body):
+    return client.put(
+        "/api/providers/groq", json={"api_key": GROQ_KEY, "model": "openai/gpt-oss-20b", **body}
+    )
 
 
 class TestSavingAKey:
     def test_key_is_tested_saved_encrypted_and_never_returned(self, client, provider_api):
-        resp = _openai(client)
+        resp = _groq(client)
         assert resp.status_code == 200, resp.text
-        assert OPENAI_KEY not in resp.text
-        entry = next(p for p in resp.json()["providers"] if p["id"] == "openai")
-        assert entry["available"] is True and entry["model"] == "gpt-4o-mini"
+        assert GROQ_KEY not in resp.text
+        entry = next(p for p in resp.json()["providers"] if p["id"] == "groq")
+        assert entry["available"] is True and entry["model"] == "openai/gpt-oss-20b"
         assert entry["key_source"] == "saved" and entry["key_hint"] == "…cdef"
-        # The test call carried the key, went to the typed address and followed no redirect.
+        # The test call carried the key, went to Groq and followed no redirect.
         call = provider_api.calls[0]
-        assert call["url"] == "https://api.openai.com/v1/models"
-        assert call["headers"]["Authorization"] == f"Bearer {OPENAI_KEY}"
+        assert call["url"] == "https://api.groq.com/openai/v1/models"
+        assert call["headers"]["Authorization"] == f"Bearer {GROQ_KEY}"
         assert call["ip"] == "203.0.113.7"  # the checked address, not a fresh DNS answer
-        assert provider_api.checked[0] == {"url": "https://api.openai.com/v1", "sends_key": True}
+        assert provider_api.checked[0] == {"url": "https://api.groq.com/openai/v1", "sends_key": True}
         # Stored encrypted: the database never holds the key in clear text.
-        stored = db.get_setting("provider.openai")
-        assert OPENAI_KEY not in stored
-        assert llm.config("openai").api_key == OPENAI_KEY
+        assert GROQ_KEY not in db.get_setting("provider.groq")
+        assert llm.config("groq").api_key == GROQ_KEY
 
     def test_rejected_key_saves_nothing(self, client, provider_api):
         provider_api.status = 401
-        resp = _openai(client)
+        resp = _groq(client)
         assert resp.status_code == 400
         assert resp.json()["detail"] == "The API key was rejected."
-        assert db.get_setting("provider.openai") is None
+        assert db.get_setting("provider.groq") is None
 
     @pytest.mark.parametrize(
         ("error", "status", "body", "message"),
         [
             (httpx.ConnectError("refused"), 200, None, "Could not get an answer"),
             (httpx.ReadTimeout("slow"), 200, None, "Could not get an answer"),  # same text: no port map
-            (None, 404, None, "ends in /v1"),
+            (None, 404, None, "No model list"),
             (None, 500, None, "didn't answer like a model API"),
             (None, 200, {"unexpected": True}, "didn't answer like a model API"),
             (None, 200, b"<html>not json</html>", "didn't answer like a model API"),
@@ -91,64 +93,85 @@ class TestSavingAKey:
         provider_api.status = status
         if body is not None:
             provider_api.body = body
-        resp = _openai(client)
+        resp = _groq(client)
         assert resp.status_code == 400
         assert message in resp.json()["detail"]
         assert "html" not in resp.json()["detail"]
 
     def test_model_must_be_one_the_provider_offers(self, client, provider_api):
-        resp = _openai(client, model="gpt-imaginary")
+        resp = _groq(client, model="gpt-imaginary")
         assert resp.status_code == 400
         assert "isn't offered" in resp.json()["detail"]
 
-    @pytest.mark.parametrize(
-        "base_url",
-        ["ftp://example.com/v1", "https://user:pw@example.com/v1", "https://example.com/v1?x=1", "not a url"],
-    )
-    def test_bad_addresses_are_refused_before_any_request(self, client, provider_api, base_url):
-        resp = _openai(client, base_url=base_url)
-        assert resp.status_code in (400, 422)
-        assert provider_api.calls == []
-
-    def test_custom_address_is_used_and_saved(self, client, provider_api):
-        resp = _openai(client, base_url="http://localhost:1234/v1/")
-        assert resp.status_code == 200
-        assert provider_api.calls[0]["url"] == "http://localhost:1234/v1/models"
-        assert llm.config("openai").base_url == "http://localhost:1234/v1"
+    def test_groqs_address_cannot_be_changed(self, client, provider_api):
+        assert _groq(client, base_url="https://attacker.example/v1").status_code == 200
+        assert provider_api.calls[0]["url"] == "https://api.groq.com/openai/v1/models"
+        assert llm.config("groq").base_url == llm.GROQ_BASE_URL
 
     def test_save_and_activate(self, client, provider_api):
-        resp = _openai(client, activate=True)
-        assert resp.json()["active"] == "openai"
+        assert _groq(client, activate=True).json()["active"] == "groq"
 
     def test_forgetting_a_key_falls_back_to_the_environment(self, client, provider_api):
-        resp = client.put(
-            "/api/providers/groq", json={"api_key": "gsk_saved_key_abcdefgh", "model": "gpt-4o"}
-        )
-        assert resp.status_code == 200
+        assert _groq(client).status_code == 200
         assert llm.config("groq").key_source == "saved"
         resp = client.delete("/api/providers/groq/key")
         groq_entry = next(p for p in resp.json()["providers"] if p["id"] == "groq")
         assert groq_entry["key_source"] == "environment"
 
-    def test_ollama_takes_no_key(self, client, provider_api):
-        resp = client.put("/api/providers/ollama", json={"api_key": "anything-here"})
-        assert resp.status_code == 400
-        assert client.delete("/api/providers/ollama/key").status_code == 400
-
-    def test_unknown_fields_and_providers_are_rejected(self, client, provider_api):
+    def test_unknown_and_removed_providers_are_rejected(self, client, provider_api):
         assert client.put("/api/providers/anthropic", json={"model": "x"}).status_code == 422
-        assert client.put("/api/providers/openai", json={"apikey": "typo"}).status_code == 422
+        assert client.put("/api/providers/openai", json={"model": "x"}).status_code == 422
+        assert client.put("/api/providers/groq", json={"apikey": "typo"}).status_code == 422
 
     def test_model_list_for_the_menu(self, client, provider_api):
-        _openai(client)
-        resp = client.get("/api/providers/openai/models")
-        assert resp.json() == {"models": ["gpt-4o", "gpt-4o-mini"]}
+        _groq(client)
+        resp = client.get("/api/providers/groq/models")
+        assert resp.json() == {"models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]}
 
-    def test_a_key_that_cannot_be_decrypted_counts_as_missing(self, client, provider_api):
-        _openai(client)
-        db.set_setting("provider.openai", json.dumps({"api_key": "not-a-real-token", "model": "gpt-4o"}))
-        assert llm.config("openai").api_key is None
-        assert llm.provider_status("openai")[0] is False
+    def test_a_key_that_cannot_be_decrypted_counts_as_missing(
+        self, client, provider_api, app_env, monkeypatch
+    ):
+        monkeypatch.setattr(app_env, "groq_api_key", None)
+        _groq(client)
+        db.set_setting(
+            "provider.groq", json.dumps({"api_key": "not-a-real-token", "model": "openai/gpt-oss-20b"})
+        )
+        assert llm.config("groq").api_key is None
+        assert llm.provider_status("groq")[0] is False
+
+
+class TestOllamaIsPlanned:
+    """Ollama is listed so people know it is coming, and never used for an answer."""
+
+    def test_listed_as_currently_unavailable(self, client):
+        entry = next(p for p in client.get("/api/models").json()["providers"] if p["id"] == "ollama")
+        assert entry["available"] is False and entry["planned"] is True
+        assert entry["reason"] == llm.PLANNED_REASON
+        assert [p["id"] for p in client.get("/api/models").json()["providers"]] == ["groq", "ollama"]
+
+    def test_it_cannot_be_set_up_chosen_or_used(self, client, provider_api):
+        from app.errors import UnavailableError
+
+        assert client.put("/api/providers/ollama", json={"model": "llama3.1:8b"}).status_code == 400
+        assert client.get("/api/providers/ollama/models").status_code == 400
+        assert client.delete("/api/providers/ollama/key").status_code == 400
+        assert client.put("/api/models/active", json={"provider": "ollama"}).status_code == 400
+        assert client.put("/api/me/model", json={"provider": "ollama"}).status_code == 400
+        assert provider_api.calls == []  # nothing was sent to an Ollama address
+        with pytest.raises(UnavailableError, match="Currently unavailable"):
+            llm.ensure_available("ollama")
+
+    def test_an_old_choice_of_ollama_or_openai_answers_with_groq(self, client, app_env, monkeypatch):
+        db.set_setting("llm_provider", "ollama")
+        assert llm.active_provider() == "groq"
+        db.set_setting("llm_provider", "openai")
+        monkeypatch.setattr(app_env, "llm_provider", "ollama")
+        assert llm.active_provider() == "groq"
+
+    def test_an_old_env_file_choosing_openai_starts_with_groq(self):
+        from app.config import Settings
+
+        assert Settings(llm_provider="openai", _env_file=None).llm_provider == "groq"
 
 
 class TestEachPersonsModel:
@@ -158,38 +181,22 @@ class TestEachPersonsModel:
         models = client.get("/api/models").json()
         assert models["mine"] is None and models["answering"] == models["active"] == "groq"
 
-    def test_choosing_one_that_is_set_up(self, client, member_client, provider_api, workspace_id):
-        assert _openai(client).status_code == 200  # the admin sets OpenAI up
+    def test_choosing_one_that_is_set_up(self, client, member_client, workspace_id):
         client.put(f"/api/admin/workspaces/{workspace_id}/members/{member_client.member_id}")
-        mine = member_client.put("/api/me/model", json={"provider": "openai"})
+        mine = member_client.put("/api/me/model", json={"provider": "groq"})
         assert mine.status_code == 200
-        assert (mine.json()["mine"], mine.json()["answering"], mine.json()["active"]) == (
-            "openai",
-            "openai",
-            "groq",
-        )
-        # Only theirs: the admin is still answered by the default.
-        assert client.get("/api/models").json()["answering"] == "groq"
+        assert (mine.json()["mine"], mine.json()["answering"]) == ("groq", "groq")
         back = member_client.put("/api/me/model", json={"provider": None}).json()
         assert back["mine"] is None and back["answering"] == "groq"
 
-    def test_one_that_is_not_set_up_is_refused(self, client):
-        resp = client.put("/api/me/model", json={"provider": "openai"})
+    def test_one_that_is_not_set_up_is_refused(self, client, app_env, monkeypatch):
+        monkeypatch.setattr(app_env, "groq_api_key", None)
+        resp = client.put("/api/me/model", json={"provider": "groq"})
         assert resp.status_code == 400
         assert client.put("/api/me/model", json={"provider": "claude"}).status_code == 422
 
-    def test_a_choice_that_stops_working_falls_back_to_the_default(self, client, provider_api):
-        _openai(client)
-        client.put("/api/me/model", json={"provider": "openai"})
-        client.delete("/api/providers/openai/key")
-        models = client.get("/api/models").json()
-        assert models["mine"] == "openai" and models["answering"] == "groq"
-
-    def test_the_choice_answers_their_questions(
-        self, client, provider_api, workspace_id, upload, fake_llm, monkeypatch
-    ):
-        _openai(client)
-        client.put("/api/me/model", json={"provider": "openai"})
+    def test_the_choice_answers_their_questions(self, client, workspace_id, upload, fake_llm, monkeypatch):
+        client.put("/api/me/model", json={"provider": "groq"})
         upload(workspace_id, "a.txt", b"The depot opens in May.")
         used = []
         real = llm.get_chat_model
@@ -201,24 +208,7 @@ class TestEachPersonsModel:
         monkeypatch.setattr(llm, "get_chat_model", recording)
         conv = client.post(f"/api/workspaces/{workspace_id}/conversations", json={}).json()["id"]
         client.post(f"/api/conversations/{conv}/messages", json={"query": "When does it open?"})
-        assert used and set(used) == {"openai"}
-
-
-class TestOpenAIModel:
-    def test_builds_an_openai_client_with_the_saved_settings(self, client, provider_api):
-        from langchain_openai import ChatOpenAI
-
-        _openai(client, base_url="http://localhost:1234/v1")
-        model = llm.build_chat_model("openai")
-        assert isinstance(model, ChatOpenAI)
-        assert model.model_name == "gpt-4o-mini"
-        assert str(model.openai_api_base).rstrip("/") == "http://localhost:1234/v1"
-
-    def test_not_set_up_is_unavailable(self, client):
-        from app.errors import UnavailableError
-
-        with pytest.raises(UnavailableError, match="API key"):
-            llm.ensure_available("openai")
+        assert used and set(used) == {"groq"}
 
 
 class TestRuntimeSettings:
@@ -342,70 +332,41 @@ class TestSecrets:
         assert crypto.hint("sk-0123456789abcd") == "…abcd"
 
 
-class TestOpenAIErrors:
+class TestGroqErrors:
     def _req(self):
-        return httpx.Request("POST", "https://api.example.com/v1/chat/completions")
+        return httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
 
     def test_messages(self):
-        import openai
+        import groq
 
         from app.services import chat
 
-        resp = httpx.Response(401, request=self._req())
-        assert "rejected" in chat.friendly_error(openai.AuthenticationError("no", response=resp, body=None))
+        def resp(status):
+            return httpx.Response(status, request=self._req())
+
+        assert "rejected" in chat.friendly_error(
+            groq.AuthenticationError("no", response=resp(401), body=None)
+        )
         assert "rate limit" in chat.friendly_error(
-            openai.RateLimitError("slow down", response=httpx.Response(429, request=self._req()), body=None)
+            groq.RateLimitError("slow down", response=resp(429), body=None)
         )
-        assert "too long" in chat.friendly_error(openai.APITimeoutError(request=self._req()))
-        assert "address" in chat.friendly_error(openai.APIConnectionError(request=self._req()))
-        assert "model" in chat.friendly_error(
-            openai.NotFoundError("missing", response=httpx.Response(404, request=self._req()), body=None)
-        )
+        assert "too long" in chat.friendly_error(groq.APITimeoutError(request=self._req()))
+        assert "Could not reach Groq" in chat.friendly_error(groq.APIConnectionError(request=self._req()))
+        assert "model" in chat.friendly_error(groq.NotFoundError("missing", response=resp(404), body=None))
 
 
 class TestKeyStaysWithItsAddress:
-    def test_changing_the_address_never_sends_the_saved_key_there(self, client, provider_api):
-        assert _openai(client).status_code == 200
-        before = len(provider_api.calls)
-        resp = client.put("/api/providers/openai", json={"base_url": "https://attacker.example/v1"})
-        assert resp.status_code == 400
-        assert "Paste the API key again" in resp.json()["detail"]
-        assert len(provider_api.calls) == before  # nothing was sent anywhere
-        assert llm.config("openai").base_url == "https://api.openai.com/v1"
-
-    def test_a_new_address_with_a_new_key_is_fine(self, client, provider_api):
-        _openai(client)
-        resp = client.put(
-            "/api/providers/openai",
-            json={
-                "base_url": "https://openrouter.example/api/v1",
-                "api_key": "sk-or-new-key-1234",
-                "model": "gpt-4o",
-            },
-        )
-        assert resp.status_code == 200
-        assert provider_api.calls[-1]["headers"]["Authorization"] == "Bearer sk-or-new-key-1234"
-
-    def test_a_key_saved_for_another_address_is_not_used(self, client, provider_api):
-        _openai(client)
-        saved = json.loads(db.get_setting("provider.openai"))
-        saved["base_url"] = "https://elsewhere.example/v1"  # e.g. edited in the database
-        db.set_setting("provider.openai", json.dumps(saved))
-        assert llm.config("openai").api_key is None
-
-    def test_the_environment_key_only_goes_to_the_environment_address(
-        self, client, provider_api, app_env, monkeypatch
-    ):
-        from pydantic import SecretStr
-
-        monkeypatch.setattr(app_env, "openai_api_key", SecretStr("sk-env-key-abcdefgh"))
-        assert llm.config("openai").key_source == "environment"
-        db.set_setting("provider.openai", json.dumps({"base_url": "https://elsewhere.example/v1"}))
-        assert llm.config("openai").api_key is None
+    def test_a_key_saved_for_another_address_is_not_used(self, client, provider_api, app_env, monkeypatch):
+        monkeypatch.setattr(app_env, "groq_api_key", None)
+        _groq(client)
+        saved = json.loads(db.get_setting("provider.groq"))
+        saved["key_origin"] = "https://elsewhere.example"  # e.g. edited in the database
+        db.set_setting("provider.groq", json.dumps(saved))
+        assert llm.config("groq").api_key is None
 
     def test_the_key_is_not_in_the_config_repr(self, client, provider_api):
-        _openai(client)
-        assert OPENAI_KEY not in repr(llm.config("openai"))
+        _groq(client)
+        assert GROQ_KEY not in repr(llm.config("groq"))
 
 
 class TestModelEndpoints:
