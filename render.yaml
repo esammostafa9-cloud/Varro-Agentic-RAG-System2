@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sentinel-rag
+    name: varro-rag
     runtime: python
     plan: free
     region: oregon

@@ -421,7 +421,10 @@ export function createTasks({
       task.excerpt ? el('p', { class: 'draft-excerpt' }, el('span', { class: 'draft-excerpt-label', text: 'From the document: ' }), el('q', { text: task.excerpt })) : null,
       task.flagged ? el('p', {
         class: 'draft-warning',
-        text: 'This sentence speaks to an AI assistant, so it may be an attempt to plant a task. Add it only if you meant to.',
+        // An agent's drafts are flagged when anything its turn read spoke to an AI, not only their own sentence.
+        text: task.origin === 'agent'
+          ? 'Something the agent read while drafting this speaks to an AI assistant, so it may be an attempt to plant a task. Add it only if you meant to.'
+          : 'This sentence speaks to an AI assistant, so it may be an attempt to plant a task. Add it only if you meant to.',
       }) : null,
       el('p', { class: 'draft-skip-note', text: 'Unticked: discarded when you add the others.' })));
     return item;

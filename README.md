@@ -12,9 +12,9 @@
 
 </div>
 
-Question answering and task management over your own documents, built to run on your own computer. Ask in plain language and every claim in the answer cites the passage it came from; click a citation and the page opens with that passage highlighted. Teams can turn documents into reviewed tasks, and an agent works with the documents and the task board within each person's role.
+A private research assistant for your own documents, running on your own computer. Ask in plain language and every claim in the answer cites the passage it came from; click a citation and the page opens with that passage highlighted. Turn a document's actions into tasks you review before they count, and let an agent compare documents, draft tasks and write notes for you to approve. No account or sign-in is needed: install it and it is yours. When a team needs it, [accounts and roles](#sharing-it-with-a-team) can be switched on.
 
-<img alt="A 41-second tour of the demo workspace: a question typed and answered with citations from two annual reports, the cited passage highlighted on the PDF page, a task drafted from a document waiting for a manager, the workspace graph, a manager's, member's and viewer's views, and a planted instruction left out of the prompt." src="docs/demo.webp">
+<img alt="A 46-second tour of the demo workspace: a question typed and answered with citations from two annual reports, the cited passage highlighted on the PDF page, a task drafted from a document waiting for a manager, the agent drafting nine tasks from a launch plan for approval, the workspace graph, a manager's, member's and viewer's views, and a planted instruction left out of the prompt." src="docs/demo.webp">
 
 The tour is the ready-made demo ([Try the demo](#try-the-demo)), animated from captures of the running app. [Full-size screenshot](docs/screenshot.png).
 
@@ -22,13 +22,12 @@ The tour is the ready-made demo ([Try the demo](#try-the-demo)), animated from c
 
 - **Answers you can check.** Every factual sentence cites a numbered passage; citations open a viewer that renders the PDF page and highlights the exact passage.
 - **Hybrid retrieval.** Keyword (BM25) and semantic (BGE) search are fused, then a cross-encoder reranks the candidates. Multi-part and follow-up questions are planned into standalone searches first.
-- **Tasks from documents.** The model drafts the actions a document gives, each with its owner, deadline and source sentence; nothing reaches the board until a person reviews it. Approved tasks go to each person's inbox, with comments, checklists and history.
-- **Agent mode.** An agent that searches and compares documents, builds tables, recalls earlier conversations, drafts tasks and writes notes. It never has more rights than the person using it, and nothing it drafts or proposes takes effect until someone approves it.
-- **Teams and roles.** Optional accounts with a role per workspace (viewer, member, manager) and an admin; conversations stay private. Anyone can download their own data, and an admin can delete a person for good.
+- **Tasks from documents.** The model drafts the actions a document gives, each with its owner, deadline and source sentence; nothing reaches the board until you review it. Tasks have comments, checklists and a history.
+- **Agent mode.** An agent that searches and compares documents, builds tables, recalls earlier conversations, drafts tasks and writes notes. Nothing it drafts or proposes takes effect until you approve it.
 - **Prompt-injection defence.** Sentences in a document that address an AI are detected (through disguises such as look-alike letters, invisible characters or base64) and left out of the prompt; the rest is fenced as content, and drafts from flagged text are marked for review.
 - **Many formats.** PDF, Word, plain text, Markdown and web pages, with optional local OCR for scans. Documents are read in the background; uploading a new version re-checks the tasks that cite it.
 - **Any model.** Groq, any OpenAI-compatible API, or a local model through Ollama. Embeddings and search always run locally, on a GPU when there is one.
-- **Workspace graph, backups and more.** A graph of documents, conversations, tasks and people; verified backups taken while the app runs; saved, searchable conversations; summaries and suggested questions for each document.
+- **Workspace graph, backups and more.** A graph of documents, conversations and tasks; verified backups taken while the app runs; saved, searchable conversations; summaries and suggested questions for each document; your own data as one download.
 
 ## How it works
 
@@ -54,6 +53,18 @@ The sets are small and self-written, so they work as regression checks rather th
 
 ## Quick start
 
+### With Docker
+
+```bash
+git clone https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2.git
+cd Varro-Agentic-RAG-System2
+docker compose up --build
+```
+
+Open <http://localhost:8000>, then add a Groq key (free at [console.groq.com](https://console.groq.com)) in Settings, or put `GROQ_API_KEY=...` in a `.env` file before starting. Your documents and the downloaded models live in Docker volumes, so they survive restarts and upgrades. The image runs on the CPU and includes OCR for scanned PDFs.
+
+### With Python
+
 Requires Python 3.11 or newer.
 
 ```bash
@@ -75,7 +86,18 @@ Set `GROQ_API_KEY` in `.env` (free at [console.groq.com](https://console.groq.co
 uvicorn app.main:app --reload
 ```
 
-The first start downloads the embedding model (about 130 MB) and the reranker (about 1.1 GB).
+The first start downloads the embedding model (about 130 MB) and the reranker (about 1.1 GB). That's all: there is no account to create, and everything you add stays in `data/` on your computer.
+
+## Sharing it with a team
+
+Set `TEAM_MODE=true` in `.env` and Varro gains accounts and sign-in. The first start prints a one-time setup code in the console for creating the admin. Then each person has a role in each workspace:
+
+- **viewer:** reads and asks, changes nothing;
+- **member:** keeps their own tasks and works on the ones given to them;
+- **manager:** assigns tasks and approves drafts for others;
+- **admin:** manages people, models and settings.
+
+Conversations stay private to the person who started them. The agent never has more rights than the person using it, and tasks it drafts for others wait for a manager. Anyone can download their own data, and an admin can delete a person for good. Running it on a server is covered in [DEPLOY.md](DEPLOY.md).
 
 ### Try the demo
 

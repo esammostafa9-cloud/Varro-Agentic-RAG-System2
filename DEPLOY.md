@@ -87,14 +87,14 @@ git commit -m "Remove accidentally tracked .env"
 
 Create the repo:
 1. https://github.com/new
-2. Name: `Varro-Agentic-RAG-System`
+2. Name: `Varro-Agentic-RAG-System2`
 3. Public is fine (no secrets in code)
 4. Don't add README/gitignore/license
 5. Create
 
 Push:
 ```bash
-git remote add origin https://github.com/YOUR_USERNAME/Varro-Agentic-RAG-System.git
+git remote add origin https://github.com/YOUR_USERNAME/Varro-Agentic-RAG-System2.git
 git branch -M main
 git push -u origin main
 ```
@@ -105,7 +105,7 @@ git push -u origin main
 
 1. https://render.com → sign up with GitHub
 2. **New +** → **Web Service**
-3. Connect your `Varro-Agentic-RAG-System` repo
+3. Connect your `Varro-Agentic-RAG-System2` repo
 4. Render reads `render.yaml` and pre-fills settings. Verify plan is **Free**.
 5. Scroll to **Environment Variables**. Add:
    - `GROQ_API_KEY` = your `gsk_...` key

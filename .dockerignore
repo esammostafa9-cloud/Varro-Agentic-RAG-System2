@@ -1,0 +1,8 @@
+# Only app/, static/, samples/ and the requirements go into the image.
+*
+!app/
+!static/
+!samples/
+!requirements.txt
+!requirements-ocr.txt
+**/__pycache__

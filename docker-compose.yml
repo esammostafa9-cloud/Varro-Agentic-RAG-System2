@@ -1,0 +1,24 @@
+services:
+  varro:
+    build: .
+    image: varro-rag:2.0.0
+    # Reachable from this computer only, like the app run directly.
+    ports:
+      - "127.0.0.1:8000:8000"
+    # GROQ_API_KEY and any other settings (see .env.example); optional, as keys can also be
+    # entered in Settings.
+    env_file:
+      - path: .env
+        required: false
+    # These win over .env: inside the container the data and models live in the volumes.
+    environment:
+      DATA_DIR: /data
+      HF_HOME: /models
+    volumes:
+      - varro-data:/data
+      - varro-models:/models
+    restart: unless-stopped
+
+volumes:
+  varro-data:
+  varro-models:
