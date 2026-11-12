@@ -534,6 +534,7 @@ a:hover { text-decoration: underline; }
 .msg-tools .ghost-btn { height: 28px; padding: 0 8px; font-size: 12.5px; }
 .msg-tools .icon-only { width: 28px; padding: 0; }
 .msg-tools [aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
+.msg-usage { align-self: center; margin-left: auto; font: var(--label); color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Composer */
 .composer { flex-shrink: 0; padding: 12px 24px 14px; }
@@ -784,6 +785,16 @@ th[aria-sort="ascending"] .lib-sort-icon .down, th[aria-sort="descending"] .lib-
 .set-desc { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); text-wrap: pretty; }
 .set-desc code { font: 12px var(--font-mono); }
 .set-note.warn { font-size: 13px; color: var(--warning); }
+.set-desc a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.set-usage { display: flex; flex-direction: column; gap: 14px; }
+.set-usage-today { font-size: 14px; color: var(--text-muted); }
+.set-usage-today strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.set-usage-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.set-usage-table caption { text-align: left; padding-bottom: 6px; font: var(--label); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); }
+.set-usage-table th, .set-usage-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); font-weight: 400; }
+.set-usage-table thead th { font-weight: 500; color: var(--text-muted); }
+.set-usage-table tbody th { color: var(--text); overflow-wrap: anywhere; }
+.set-usage-table .num { text-align: right; }
 .set-choices { display: flex; flex-direction: column; gap: 8px; }
 .set-choice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-raised); cursor: pointer; transition-property: border-color, background-color; transition-duration: 120ms; }
 .set-choice:hover { border-color: var(--border-strong); }

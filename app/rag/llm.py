@@ -24,6 +24,7 @@ from app.config import LLMProvider, check_base_url, settings
 from app.errors import UnavailableError, ValidationError
 from app.rag.web import _pinned_request
 from app.security import origin, resolve_model_endpoint
+from app.services import usage
 
 PROVIDERS: tuple[LLMProvider, ...] = ("groq", "openai", "ollama")
 Purpose = Literal["chat", "extract", "agent"]
@@ -369,6 +370,7 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
             max_tokens=limit,
             timeout=60,
             max_retries=2,
+            callbacks=[usage.Recorder(provider, cfg.model)],
             **reasoning,
         )
     if provider == "openai":
@@ -402,6 +404,7 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
             # Per-read timeout. Without one a stalled model pins a server thread forever,
             # and Stop can't free it. Generous enough for a cold model load.
             client_kwargs={"timeout": 180},
+            callbacks=[usage.Recorder(provider, cfg.model)],
         )
     raise UnavailableError(f"Unknown provider: {provider}")
 

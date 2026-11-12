@@ -9,7 +9,7 @@ back as normal HTTP errors. `stream` then yields Server-Sent Events:
 import json
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import groq
 import httpx
@@ -20,7 +20,7 @@ from app.config import settings
 from app.errors import ValidationError
 from app.rag import llm, prompts, retrieval
 from app.security import addresses_ai, check_english_question, clean_query
-from app.services import conversations, documents
+from app.services import conversations, documents, usage
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,7 @@ class PreparedTurn:
     document_ids: list[str] | None = None
     queries: tuple[str, ...] = ()
     style: str = "balanced"
+    meter: usage.Meter = field(default_factory=usage.Meter)  # this answer's model calls
 
 
 def _to_passages(hits, first: int = 1) -> list[Passage]:
@@ -109,6 +110,7 @@ def prepare(
         raise ValidationError("Some selected documents are not in this workspace")
 
     model = llm.get_chat_model(provider)
+    meter = usage.Meter()
     history = conversations.recent_history(conversation_id, settings.history_turns)
 
     # Plan the search: make follow-ups standalone, and split multi-part questions so each part
@@ -116,7 +118,9 @@ def prepare(
     queries = [question]
     if history or (settings.query_planning and prompts.may_have_parts(question)):
         try:
-            reply = model.invoke(prompts.build_plan_messages(history, question))
+            reply = model.invoke(
+                prompts.build_plan_messages(history, question), config={"callbacks": [meter]}
+            )
             queries = prompts.parse_plan(str(reply.content), fallback=question)
         except Exception as exc:
             # Retrieval still works with the raw question; the answer call will surface real errors.
@@ -135,6 +139,7 @@ def prepare(
         document_ids=document_ids or None,
         queries=tuple(queries),
         style=style,
+        meter=meter,
     )
 
 
@@ -176,7 +181,7 @@ def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]) -> It
         turn.question,
         style=turn.style,
     )
-    for chunk in turn.model.stream(messages):
+    for chunk in turn.model.stream(messages, config={"callbacks": [turn.meter]}):
         text = chunk.content if isinstance(chunk.content, str) else ""
         if text:
             parts.append(text)
@@ -243,9 +248,11 @@ def stream(turn: PreparedTurn) -> Iterator[str]:
         answer = prompts.normalize_citations("".join(parts).strip())
         cited = prompts.extract_citations(answer, len(passages))
         sources = [{**p.public(), "cited": p.n in cited} for p in passages]
-        saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources)
+        spent = turn.meter.summary()
+        saved = conversations.add_exchange(turn.conversation_id, turn.question, answer, sources, spent)
     except Exception as exc:
         logger.warning("Could not save answer for %s (%s)", turn.conversation_id, type(exc).__name__)
         yield _sse("error", {"detail": "The answer could not be saved. Please try again."})
         return
-    yield _sse("done", {"message_id": saved["message_id"], "title": saved["title"], "cited": cited})
+    done = {"message_id": saved["message_id"], "title": saved["title"], "cited": cited, "usage": spent}
+    yield _sse("done", done)

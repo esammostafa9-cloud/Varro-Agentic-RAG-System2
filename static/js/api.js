@@ -92,6 +92,7 @@ export const api = {
 
   health: () => request('/api/health'),
   settings: () => request('/api/settings'),
+  usage: () => request('/api/usage'),
   patchSettings: (changes) => request('/api/settings', { method: 'PATCH', body: changes }),
   resetSettings: () => request('/api/settings/reset', { method: 'POST' }),
   models: () => request('/api/models'),

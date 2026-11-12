@@ -19,10 +19,11 @@ from app.models.schemas import (
     RuntimeSettingsOut,
     SetProviderIn,
     SettingsOut,
+    UsageOut,
 )
 from app.rag import llm, ocr
 from app.routes.deps import AdminUser, CurrentUser
-from app.services import access, accounts, audit, preferences
+from app.services import access, accounts, audit, preferences, usage
 
 router = APIRouter()
 
@@ -113,6 +114,12 @@ def _models(user: dict | None = None) -> ModelsOut:
         choosable=settings.people_choose_models,
         answering=preferences.provider_for(user) if user else None,
     )
+
+
+@router.get("/usage", response_model=UsageOut)
+def model_usage(admin: AdminUser) -> UsageOut:
+    """Tokens the models used: today, each of the last seven days, and each model. Counts only."""
+    return UsageOut(**usage.summary())
 
 
 @router.get("/models", response_model=ModelsOut)

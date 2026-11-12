@@ -6,7 +6,17 @@ from app.config import settings
 from app.errors import NotFoundError, ValidationError
 from app.rag import llm
 from app.security import check_english_question, clean_query, strip_invisible
-from app.services import access, accounts, chat, conversations, documents, preferences, task_activity, tasks
+from app.services import (
+    access,
+    accounts,
+    chat,
+    conversations,
+    documents,
+    preferences,
+    task_activity,
+    tasks,
+    usage,
+)
 
 ROLE_NAMES = {"viewer": "a viewer", "member": "a member", "manager": "a manager", "admin": "an admin"}
 
@@ -40,6 +50,7 @@ class AgentTurn:
     # conversations, because the result is posted on the task for the workspace to see.
     run: bool = False
     graph: dict | None = None  # the workspace graph, built once per turn for follow_graph
+    meter: usage.Meter = field(default_factory=usage.Meter)  # this turn's model calls and tokens
 
     @property
     def can_write(self) -> bool:
