@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Varro RAG: ask your documents, check every answer</title>
 <meta name="description" content="A private research assistant that runs on your own computer. Every answer cites the passage it came from, and an agent drafts tasks you approve. Open source.">
 <meta name="color-scheme" content="dark">
 <meta property="og:title" content="Varro RAG">
 <meta property="og:description" content="Ask your documents. Check every answer. A local-first RAG app with cited answers, reviewed tasks and a role-limited agent.">
-<meta property="og:image" content="social-preview.png">
+<meta property="og:image" content="https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/social-preview.png">
 <meta property="og:type" content="website">
 <link rel="icon" href="varro-logo.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -44,7 +45,7 @@
         <a class="btn btn-primary" href="#start">Get started</a>
         <a class="btn btn-quiet" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2">View the code</a>
       </div>
-      <p class="fine">Free and open source under the MIT licence. Python, FastAPI and Chroma; Groq, any OpenAI-compatible API, or Ollama.</p>
+      <p class="fine">Free and open source under the MIT licence. Python, FastAPI and Chroma; GPT-OSS on Groq.</p>
     </div>
     <figure class="wrap shot shot-hero">
       <img src="img/answer.webp" width="1600" height="1000" alt="Varro answering how many trips riders took in 2025 compared with 2024. Each figure carries a numbered citation, and the source panel shows the 2025 annual report with the cited passage highlighted in yellow." fetchpriority="high">
@@ -116,7 +117,7 @@
     <div class="wrap grid">
       <div class="card">
         <h3>Private by design</h3>
-        <p>Embeddings, search and storage run on your machine. Only the question and the passages it needs go to the model you choose, or nothing at all with a local model.</p>
+        <p>Embeddings, search and storage run on your machine. Only the question and the passages it needs go to the model you choose.</p>
       </div>
       <div class="card">
         <h3>Tasks from documents</h3>
@@ -127,8 +128,8 @@
         <p>Off by default. Switch on accounts and each person gets a role per workspace: viewer, member or manager. Conversations stay private.</p>
       </div>
       <div class="card">
-        <h3>Any model</h3>
-        <p>Groq, any OpenAI-compatible API, or a local model through Ollama, switchable at run time. Search uses the GPU when there is one.</p>
+        <h3>GPT-OSS on Groq</h3>
+        <p>Answers from GPT-OSS 120B on Groq, or the faster 20B model. Local models are planned. Search uses the GPU when there is one.</p>
       </div>
       <div class="card">
         <h3>Your data, kept</h3>
@@ -201,7 +202,7 @@ cp .env.example .env
 uvicorn app.main:app</code></pre>
         </div>
       </div>
-      <p class="section-lede">Open <code>http://localhost:8000</code> and add a Groq key in Settings (free at console.groq.com), or point it at Ollama. For a ready-made team workspace with people in every role, run <code>python -m app.demo</code>.</p>
+      <p class="section-lede">Open <code>http://localhost:8000</code> and add a Groq key in Settings (free at console.groq.com). For a ready-made team workspace with people in every role, run <code>python -m app.demo</code>.</p>
     </div>
   </section>
 </main>
@@ -209,7 +210,8 @@ uvicorn app.main:app</code></pre>
 <footer class="foot">
   <div class="wrap foot-inner">
     <p><img src="varro-logo.svg" alt="" width="20" height="20"> Varro RAG, MIT licence.</p>
-    <p>Built by Esam Al-Areqi with AI-assisted development (Claude Code).</p>
+    <p>Built by <a href="https://github.com/esammostafa9-cloud">esammostafa9-cloud</a> with AI-assisted development (Claude Code).</p>
+    <p>Provided as is under the MIT licence; not a security guarantee.</p>
     <p><a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2">Source</a> · <a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/docs/EVALUATION.md">Evaluation</a> · <a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/SECURITY.md">Security</a></p>
   </div>
 </footer>

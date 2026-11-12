@@ -14,7 +14,7 @@ Thanks for your interest in Varro RAG. Bug reports, ideas and pull requests are 
 python -m venv .venv
 .venv\Scripts\activate            # Windows; source .venv/bin/activate elsewhere
 pip install -r requirements-dev.txt
-cp .env.example .env              # add GROQ_API_KEY, or use Ollama
+cp .env.example .env              # add GROQ_API_KEY
 python -m app.demo                # a ready-made workspace to try changes against
 ```
 

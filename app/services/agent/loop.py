@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from datetime import date
 
 import groq
-import openai
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.rag import llm, prompts
@@ -93,7 +92,7 @@ def _cut_off(reply: AIMessage) -> bool:
 
 def _rejected(exc: Exception) -> bool:
     """The provider refused the request itself (often a malformed tool call from the model)."""
-    return isinstance(exc, groq.BadRequestError | openai.BadRequestError)
+    return isinstance(exc, groq.BadRequestError)
 
 
 def _invoke_with_tools(turn: AgentTurn, with_tools, messages: list[BaseMessage]) -> AIMessage | None:
