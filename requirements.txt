@@ -14,9 +14,6 @@ langchain-core==1.7.0
 langchain-text-splitters==1.1.3
 langchain-groq==1.1.3
 langchain-ollama==1.1.0
-# Any OpenAI-compatible endpoint: OpenAI, OpenRouter, Together, LM Studio, vLLM.
-langchain-openai==1.7.3
-openai==3.40.0
 langchain-huggingface==1.2.3
 langchain-chroma==1.1.0
 # pip-audit flags chromadb's HTTP server; this app embeds Chroma and never runs it (see SECURITY.md).

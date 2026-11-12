@@ -26,7 +26,7 @@ The tour is the ready-made demo ([Try the demo](#try-the-demo)), animated from c
 - **Agent mode.** An agent that searches and compares documents, builds tables, recalls earlier conversations, drafts tasks and writes notes. Nothing it drafts or proposes takes effect until you approve it.
 - **Prompt-injection defence.** Sentences in a document that address an AI are detected (through disguises such as look-alike letters, invisible characters or base64) and left out of the prompt; the rest is fenced as content, and drafts from flagged text are marked for review.
 - **Many formats.** PDF, Word, plain text, Markdown and web pages, with optional local OCR for scans. Documents are read in the background; uploading a new version re-checks the tasks that cite it.
-- **Any model.** Groq, any OpenAI-compatible API, or a local model through Ollama. Embeddings and search always run locally, on a GPU when there is one.
+- **GPT-OSS on Groq.** Answers come from GPT-OSS 120B on Groq, or the faster 20B model, chosen in Settings; local models through Ollama are planned. Embeddings and search always run locally, on a GPU when there is one.
 - **Workspace graph, backups and more.** A graph of documents, conversations and tasks; verified backups taken while the app runs; saved, searchable conversations; summaries and suggested questions for each document; your own data as one download.
 
 ## How it works
@@ -80,7 +80,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Set `GROQ_API_KEY` in `.env` (free at [console.groq.com](https://console.groq.com)), or use Ollama ([docs/OPERATIONS.md](docs/OPERATIONS.md)). Then start the app and open <http://localhost:8000>:
+Set `GROQ_API_KEY` in `.env` (free at [console.groq.com](https://console.groq.com)). Then start the app and open <http://localhost:8000>:
 
 ```bash
 uvicorn app.main:app --reload
@@ -114,7 +114,7 @@ This builds a ready-made team workspace in its own folder (`demo-data/`, never `
 | Sam Member | `sam@demo.example` | member: works on the tasks in their inbox |
 | Vic Viewer | `vic@demo.example` | viewer: reads and asks, changes nothing |
 
-Answers still need a model (`GROQ_API_KEY` or Ollama). `--reset` starts the demo over; `--port 8040` runs it beside your own copy.
+Answers still need a model (`GROQ_API_KEY`). `--reset` starts the demo over; `--port 8040` runs it beside your own copy.
 
 ## Tech stack
 
@@ -122,7 +122,7 @@ Answers still need a model (`GROQ_API_KEY` or Ollama). `--reset` starts the demo
 |---|---|
 | Backend | FastAPI, LangChain 1.x, SQLite |
 | Retrieval | Chroma (embedded), BM25, `BAAI/bge-small-en-v1.5` embeddings, `BAAI/bge-reranker-base` cross-encoder |
-| Models | GPT-OSS 120B on Groq by default; any OpenAI-compatible API; Ollama |
+| Models | GPT-OSS 120B on Groq (20B as a faster option) |
 | Documents | pypdfium2, docx2txt, optional RapidOCR |
 | Frontend | Vanilla HTML, CSS and ES modules, no build step |
 | Quality | pytest (about 90% coverage), Node tests, ruff, pip-audit, an evaluation harness in `eval/` |
@@ -132,7 +132,7 @@ Answers still need a model (`GROQ_API_KEY` or Ollama). `--reset` starts the demo
 - [Decisions](docs/DECISIONS.md): the main design choices and why
 - [Evaluation](docs/EVALUATION.md): how each part is measured, with every result
 - [Configuration](docs/CONFIGURATION.md): environment variables
-- [Operations](docs/OPERATIONS.md): offline use with Ollama, backups, development
+- [Operations](docs/OPERATIONS.md): backups, development and running the evaluations
 - [API](docs/API.md): HTTP endpoints
 - [Security](SECURITY.md): how the app is protected, and how to report a vulnerability
 - [Deployment](DEPLOY.md): running it on a server
@@ -147,8 +147,14 @@ I designed and built Varro RAG with AI-assisted development (Claude Code). I set
 - English only for now: the embedding model, the injection checks and every evaluation are English.
 - The injection checks are pattern matching: they catch 31 of the 34 planted attacks, and the model resisted the other three in testing. A new rewording could still get past them, so people review every draft and proposal.
 - Built for one machine: one server process and SQLite, with no load testing for many concurrent users.
-- On Groq's free tier, Agent mode can hit the per-minute rate limit; a paid tier or a local model removes it. Now and then Groq rejects a large drafting request from the model (one of 19 scenarios in the last run); the app says nothing was drafted, and asking again works.
+- On Groq's free tier, Agent mode can hit the per-minute rate limit; a paid tier removes it. Now and then Groq rejects a large drafting request from the model (one of 19 scenarios in the last run); the app says nothing was drafted, and asking again works.
 - OCR reads clean, noisy, compressed and slightly skewed scans at 0.92 to 0.98 of words right, but a clearly crooked page comes back out of order and an out-of-focus one is not read ([measurements](docs/EVALUATION.md#scanned-pages-ocr)).
+
+## Future work
+
+- **Local models through Ollama.** The code for an Ollama provider is in place, and Settings lists it as currently unavailable: it hasn't been evaluated yet, and will be measured and documented before it is offered.
+- **Languages other than English.** This needs a multilingual embedding model, injection checks for each language, and every document indexed again.
+- **A larger, independent evaluation set,** with real documents rather than ones written for testing.
 
 ## License
 

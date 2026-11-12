@@ -5,13 +5,12 @@ All settings are environment variables (or entries in `.env`). The search settin
 | Variable | Default | Purpose |
 |---|---|---|
 | `GROQ_API_KEY` | none | Key for Groq. Can be pasted in Settings instead. |
-| `LLM_PROVIDER` | `groq` | Starting provider: `groq`, `openai` or `ollama`. Can be switched in the UI. |
-| `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` | none / `https://api.openai.com/v1` / none | Any OpenAI-compatible endpoint. Usually set in Settings instead. |
+| `LLM_PROVIDER` | `groq` | The answering provider. `groq` is the one available; `ollama` is planned and currently answers with Groq. |
 | `SECRET_KEY` | none | Encrypts API keys saved in Settings (32 characters or more). Without it a key file is created in `DATA_DIR`: keep `DATA_DIR` private, out of synced folders, and back the key up with it. |
 | `ALLOWED_MODEL_HOSTS` | none | In production, host names on the server's own network that a model address typed in Settings may use (an Ollama on the same machine, say). Addresses set in `.env` are always allowed. |
 | `LLM_MODEL` | `openai/gpt-oss-120b` | Groq model (`openai/gpt-oss-20b` is faster). Check [Groq's model list](https://console.groq.com/docs/models) if it changes. |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running. |
-| `OLLAMA_MODEL` | `llama3.1:8b` | Ollama model. |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running (experimental, not yet evaluated). |
+| `OLLAMA_MODEL` | `llama3.1:8b` | Ollama model (experimental, not yet evaluated). |
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model. |
 | `DEVICE` | `auto` | Where the embedding and reranking models run: `auto` (an NVIDIA GPU when PyTorch was installed with CUDA, otherwise the CPU), `cuda` or `cpu`. |
 | `DATA_DIR` | `./data` | Uploads, vector store and database. |
