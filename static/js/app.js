@@ -1235,11 +1235,17 @@ function flagNote(sources, cited) {
 
 function assistantMessage() {
   const body = el('div', { class: 'msg-body' });
-  const sourcesEl = el('div', { class: 'sources' });
+  // Collapsed to one line under every answer: the [n] markers already open each passage.
+  const sourcesEl = el('div', { class: 'sources', hidden: true });
   const sourcesCount = el('span', { class: 'count' });
-  const sourcesBlock = el('div', { class: 'sources-block', hidden: true },
-    el('div', { class: 'sources-head' }, el('span', { text: 'Sources' }), sourcesCount),
-    sourcesEl);
+  const sourcesToggle = el('button', { type: 'button', class: 'sources-head', 'aria-expanded': 'false' },
+    el('span', { text: 'Sources' }), sourcesCount, el('span', { class: 'sources-chevron', 'aria-hidden': 'true' }));
+  sourcesToggle.addEventListener('click', () => {
+    const open = sourcesEl.hidden;
+    sourcesEl.hidden = !open;
+    sourcesToggle.setAttribute('aria-expanded', String(open));
+  });
+  const sourcesBlock = el('div', { class: 'sources-block', hidden: true }, sourcesToggle, sourcesEl);
   const tools = el('div', { class: 'msg-tools', hidden: true });
   const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, logoMark(13));
   const steps = el('ol', { class: 'agent-steps', hidden: true, 'aria-label': 'What the agent looked at' });
@@ -1422,6 +1428,10 @@ function assistantMessage() {
 const STEP_TEXT = {
   documents: (d) => `Listed the documents (${d})`,
   search: (d) => `Searched the documents for “${d}”`,
+  read: (d) => `Read ${d}`,
+  calc: (d) => `Calculated ${d}`,
+  date: (d) => `Worked out the date: ${d}`,
+  graph: (d) => `Followed the links from ${d}`,
   recall: (d) => `Looked back through your conversations for “${d}”`,
   tasks: (d) => `Looked at the task board (${d})`,
   people: () => 'Checked who works in this workspace',
@@ -2428,13 +2438,13 @@ function answerPrefs() {
   const style = store.get('answer.style');
   return {
     style: STYLES.includes(style) ? style : 'balanced',
-    showUncited: store.get('answer.uncited') !== 'hide',
+    showUncited: store.get('answer.uncited') === 'show',
   };
 }
 
 function setAnswerPref(name, value) {
   if (name === 'style') store.set('answer.style', value === 'balanced' ? null : value);
-  else if (name === 'showUncited') store.set('answer.uncited', value ? null : 'hide');
+  else if (name === 'showUncited') store.set('answer.uncited', value ? 'show' : null);
   document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
 }
 

@@ -326,7 +326,7 @@ EXTRACT_MAX_TOKENS = 3072
 # An agent round reasons, then writes tool calls (a whole plan's drafts in one draft_tasks) or the
 # answer, all within one limit. At the chat limit GPT-OSS ran out mid-reasoning and returned
 # nothing, which read as "the documents don't say". A larger LLM_MAX_TOKENS is kept.
-AGENT_MAX_TOKENS = 3072
+AGENT_MAX_TOKENS = 4096
 # Ollama's default context window is smaller than a prompt with 12 passages and silently cuts
 # the start of a longer one off.
 OLLAMA_CONTEXT = 8192

@@ -5,6 +5,7 @@ Streams Server-Sent Events: step* -> sources -> token* -> proposals -> drafts ->
 
 import json
 import logging
+import re
 import time
 from collections.abc import Iterator
 from datetime import date
@@ -17,7 +18,7 @@ from app.rag import llm, prompts
 from app.security import addresses_ai
 from app.services import chat, conversations
 from app.services.agent import limits, proposals
-from app.services.agent.tools import run_tool, tools_for
+from app.services.agent.tools import TOOL_NAMES, run_tool, tools_for
 from app.services.agent.turn import ROLE_NAMES, AgentTurn, clean_line, person
 
 logger = logging.getLogger(__name__)
@@ -77,11 +78,25 @@ def focus_block(turn: AgentTurn) -> str:
     )
 
 
+# Some models cite a tool as if it were a passage ("2 Aug 2029 [date_calc]"), or a word in
+# full-width brackets ("3.26%【calculated】"); a real citation always has a number.
+_TOOL_MARK = re.compile(
+    r"\s?(?:[\[［]\s*(?:" + "|".join(sorted(TOOL_NAMES)) + r")(?:\(\))?\s*[\]］]|【[^】\d\n]{1,40}】)"
+)
+_REF = re.compile(r"\s?\(([DT]\d{1,4})\)")
+
+
+def drop_refs(turn: AgentTurn, answer: str) -> str:
+    """References like (D3) are for the tools; the person never sees them. Only this turn's own."""
+    known = turn.doc_refs.keys() | turn.task_refs.keys()
+    return _REF.sub(lambda m: "" if m.group(1) in known else m.group(0), answer)
+
+
 def _text(reply: AIMessage) -> str:
     content = reply.content
     if isinstance(content, list):
         content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
-    return prompts.strip_reasoning(str(content or "")).strip()
+    return _TOOL_MARK.sub("", prompts.strip_reasoning(str(content or ""))).strip()
 
 
 def _cut_off(reply: AIMessage) -> bool:
@@ -164,8 +179,10 @@ def _final_answer(turn: AgentTurn, model, messages: list[BaseMessage]) -> str:
     case is asked again with the tool results written out as plain text."""
     ask = HumanMessage(
         content=(
-            "You are out of tool calls: answer now with what you have found. Do not call tools. "
-            f"{queued_summary(turn)} Claim nothing else as done, and say what is left undone."
+            "You are out of tool calls. Do not call tools. Now write your full answer to the request "
+            "from what the tools returned: everything that was asked for (tables, figures, dates), "
+            f"citing passages as [n]. {queued_summary(turn)} Claim nothing else as done; if part of "
+            "the request could not be done, say which in one sentence at the end."
         )
     )
     try:
@@ -250,7 +267,7 @@ def stream(turn: AgentTurn) -> Iterator[str]:
     elif not answer.strip():
         # It made drafts or proposals, then said nothing (out of room or time): say what waits.
         answer = made_summary(turn)
-    answer = prompts.normalize_citations(answer)
+    answer = prompts.normalize_citations(drop_refs(turn, answer))
     if not turn.queued and prompts.claims_action(answer):
         # The model says it drafted or proposed something that no tool queued: say so plainly.
         answer = f"{answer}\n\n{prompts.NOTHING_QUEUED}"

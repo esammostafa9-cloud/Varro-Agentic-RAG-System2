@@ -10,8 +10,12 @@ answer, everything else is one plain line per item inside its own fence, and any
 speaks to an AI marks the turn as tainted (what it drafts or proposes is then flagged).
 """
 
+import ast
+import calendar
 import logging
+import operator
 import re
+from datetime import date, timedelta
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -51,7 +55,7 @@ def _spec(name: str, description: str, properties: dict | None = None, required:
 READING = [
     _spec(
         "list_documents",
-        "The workspace's documents, each with a reference like D2 for search_documents.",
+        "The workspace's documents, each with a reference like D2 for search_documents and read_document.",
     ),
     _spec(
         "search_documents",
@@ -61,6 +65,40 @@ READING = [
             "document": {"type": "string", "description": "Only this document: its reference, like D2"},
         },
         ["query"],
+    ),
+    _spec(
+        "read_document",
+        "Read one document from list_documents in order, a few passages at a time: to summarise it, "
+        "or when every part of it matters (all its actions, all its terms). The result says where "
+        "the next part starts. Returns numbered passages to cite as [n].",
+        {
+            "document": {"type": "string", "description": "Its reference, like D2"},
+            "start": {
+                "type": "integer",
+                "description": "The passage to start from: 1, or where the last part ended",
+            },
+        },
+        ["document"],
+    ),
+    _spec(
+        "calculate",
+        "Work out arithmetic exactly with + - * / ( ) and ** for powers: sums, differences, "
+        "percentages (write 12% as 12/100) and averages. Use it rather than working numbers out yourself.",
+        {"expression": {"type": "string", "description": "Like (4.75 - 4.6) * 1000000"}},
+        ["expression"],
+    ),
+    _spec(
+        "date_calc",
+        "Work with dates exactly: add or subtract days, months or years from a date, or count the days "
+        "between two dates. Use it rather than working dates out yourself.",
+        {
+            "start": {"type": "string", "description": "YYYY-MM-DD"},
+            "add_days": {"type": "integer", "description": "Negative to go back"},
+            "add_months": {"type": "integer", "description": "Negative to go back"},
+            "add_years": {"type": "integer", "description": "Negative to go back"},
+            "end": {"type": "string", "description": "YYYY-MM-DD: count the days from start to this date"},
+        },
+        ["start"],
     ),
     _spec(
         "recall_conversations",
@@ -268,6 +306,138 @@ def _search(turn: AgentTurn, args: dict) -> str:
     if any(p.marked or addresses_ai(p.text) or addresses_ai(p.filename) for p in shown):
         turn.tainted = True
     return "\n\n".join(prompts.format_passage(p.n, p.filename, p.page, p.text) for p in shown)
+
+
+def _read_document(turn: AgentTurn, args: dict) -> str:
+    """A document's passages in reading order, READ_BATCH at a time, numbered like search results."""
+    one = _one_document(turn, str(args.get("document") or ""))
+    if one is None:
+        return "Error: say which document to read, by its reference from list_documents."
+    try:
+        start = max(1, int(args.get("start") or 1))
+    except (TypeError, ValueError):
+        start = 1
+    if len(turn.passages) >= limits.MAX_PASSAGES:
+        return "No more reading this turn: answer with the passages already found."
+    doc = next(d for d in _ready_documents(turn) if d["id"] == one)
+    total = int(doc.get("chunk_count") or 0)
+    room = min(limits.READ_BATCH, limits.MAX_PASSAGES - len(turn.passages))
+    hits = vectorstore.document_chunk_range(one, start - 1, room)
+    turn.steps.append({"kind": "read", "detail": clean_line(doc["filename"], 120)})
+    if not hits:
+        return f"That document has {total} passages, so there is nothing from passage {start} on."
+    known = {(p.document_id, p.chunk_index): p for p in turn.passages}
+    shown = []
+    for hit in hits:
+        key = (hit.metadata["document_id"], int(hit.metadata.get("chunk_index", 0)))
+        if key not in known:
+            known[key] = chat._to_passages([hit], first=len(turn.passages) + 1)[0]
+            turn.passages.append(known[key])
+        shown.append(known[key])
+    if any(p.marked or addresses_ai(p.text) or addresses_ai(p.filename) for p in shown):
+        turn.tainted = True
+    end = start - 1 + len(hits)
+    where = (
+        f"(Passages {start} to {end} of {total}. To read on, call read_document with start {end + 1}.)"
+        if end < total
+        else f"(That is the end of the document: {total} passages.)"
+    )
+    text = "\n\n".join(prompts.format_passage(p.n, p.filename, p.page, p.text) for p in shown)
+    return f"{text}\n\n{where}"
+
+
+_ARITHMETIC = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_SIGN = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+
+def _evaluate(node: ast.AST) -> float:
+    """Numbers and arithmetic only: no names, calls or attributes, so nothing else can run."""
+    if isinstance(node, ast.Expression):
+        return _evaluate(node.body)
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return node.value
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _SIGN:
+        return _SIGN[type(node.op)](_evaluate(node.operand))
+    if isinstance(node, ast.BinOp) and type(node.op) in _ARITHMETIC:
+        left, right = _evaluate(node.left), _evaluate(node.right)
+        if isinstance(node.op, ast.Pow) and (abs(right) > 64 or abs(left) > 1e9):
+            raise ValueError("too large")  # 9**9**9 would hang the worker
+        return _ARITHMETIC[type(node.op)](left, right)
+    raise ValueError("unsupported")
+
+
+def _number(value: float) -> str:
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        value = int(value)
+    if isinstance(value, int):
+        return f"{value:,}"
+    return f"{value:,.6f}".rstrip("0").rstrip(".")
+
+
+def _calculate(turn: AgentTurn, args: dict) -> str:
+    text = str(args.get("expression") or "").strip()
+    if not text or len(text) > 200:
+        return "Error: give an arithmetic expression of up to 200 characters."
+    # Thousands separators, and the signs people write for times and divide.
+    cleaned = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text.replace("\u00d7", "*").replace("\u00f7", "/"))
+    try:
+        value = _evaluate(ast.parse(cleaned, mode="eval"))
+    except ZeroDivisionError:
+        return "Error: that divides by zero."
+    except (SyntaxError, ValueError, TypeError, OverflowError):
+        return "Error: use only numbers, + - * / ( ) and ** for powers. Write 12% as 12/100."
+    turn.steps.append({"kind": "calc", "detail": clean_line(text, 80)})
+    return f"{clean_line(text, 200)} = {_number(value)}"
+
+
+def _parse_date(value: object, name: str) -> date:
+    try:
+        return date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        raise ValidationError(f"{name} must be a date written YYYY-MM-DD.") from None
+
+
+def _shift(day: date, years: int, months: int, days: int) -> date:
+    """Calendar arithmetic: 31 January plus a month is the last day of February."""
+    total = day.month - 1 + months + 12 * years
+    year, month = day.year + total // 12, total % 12 + 1
+    if not 1 <= year <= 9999:
+        raise ValidationError("that date is out of range.")
+    moved = day.replace(year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1]))
+    return moved + timedelta(days=days)
+
+
+def _date_calc(turn: AgentTurn, args: dict) -> str:
+    start = _parse_date(args.get("start"), "start")
+    if args.get("end"):
+        end = _parse_date(args.get("end"), "end")
+        days = (end - start).days
+        turn.steps.append({"kind": "date", "detail": f"days from {start} to {end}"})
+        return f"From {start} ({start:%A}) to {end} ({end:%A}) is {days:,} days ({days / 7:.1f} weeks)."
+    try:
+        years, months, days = (int(args.get(k) or 0) for k in ("add_years", "add_months", "add_days"))
+    except (TypeError, ValueError):
+        return "Error: add_years, add_months and add_days must be whole numbers."
+    if max(abs(years), abs(months), abs(days)) > 100_000:
+        return "Error: that is too far."
+    try:
+        result = _shift(start, years, months, days)
+    except OverflowError:
+        return "Error: that date is out of range."
+    change = ", ".join(
+        f"{n:+d} {unit}" for n, unit in ((years, "years"), (months, "months"), (days, "days")) if n
+    )
+    change = change or "+0 days"
+    turn.steps.append({"kind": "date", "detail": f"{start} {change}"})
+    return f"{start} {change} = {result} ({result:%A})."
 
 
 def _recall(turn: AgentTurn, args: dict) -> str:
@@ -711,6 +881,9 @@ def _propose_note(turn: AgentTurn, args: dict) -> str:
 _RUN = {
     "list_documents": _list_documents,
     "search_documents": _search,
+    "read_document": _read_document,
+    "calculate": _calculate,
+    "date_calc": _date_calc,
     "recall_conversations": _recall,
     "list_tasks": _list_tasks,
     "list_people": _list_people,
@@ -722,6 +895,8 @@ _RUN = {
     "propose_comment": _propose_comment,
     "propose_note": _propose_note,
 }
+
+TOOL_NAMES = frozenset(_RUN)
 
 
 def run_tool(turn: AgentTurn, name: str, args: object) -> str:

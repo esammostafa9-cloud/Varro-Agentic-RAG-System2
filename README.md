@@ -23,7 +23,7 @@ The tour is the ready-made demo ([Try the demo](#try-the-demo)), animated from c
 - **Answers you can check.** Every factual sentence cites a numbered passage; citations open a viewer that renders the PDF page and highlights the exact passage.
 - **Hybrid retrieval.** Keyword (BM25) and semantic (BGE) search are fused, then a cross-encoder reranks the candidates. Multi-part and follow-up questions are planned into standalone searches first.
 - **Tasks from documents.** The model drafts the actions a document gives, each with its owner, deadline and source sentence; nothing reaches the board until you review it. Tasks have comments, checklists and a history.
-- **Agent mode.** An agent that searches and compares documents, builds tables, recalls earlier conversations, drafts tasks and writes notes. Nothing it drafts or proposes takes effect until you approve it.
+- **Agent mode.** An agent that searches documents or reads them through, compares them, builds tables, works out sums and dates exactly, recalls earlier conversations, drafts tasks and writes notes. Nothing it drafts or proposes takes effect until you approve it.
 - **Prompt-injection defence.** Sentences in a document that address an AI are detected (through disguises such as look-alike letters, invisible characters or base64) and left out of the prompt; the rest is fenced as content, and drafts from flagged text are marked for review.
 - **Many formats.** PDF, Word, plain text, Markdown and web pages, with optional local OCR for scans. Documents are read in the background; uploading a new version re-checks the tasks that cite it.
 - **Any model.** Groq, any OpenAI-compatible API, or a local model through Ollama. Embeddings and search always run locally, on a GPU when there is one.

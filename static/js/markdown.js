@@ -1,7 +1,7 @@
 /* Varro RAG: a small, safe Markdown renderer.
  *
  * Model output is untrusted, so this never uses innerHTML. It builds DOM nodes for the
- * subset answers actually use (paragraphs, lists, headings, code, bold, italic) and turns
+ * subset answers actually use (paragraphs, lists, headings, tables, rules, code, bold, italic) and turns
  * [n] citation markers into buttons.
  */
 
@@ -73,6 +73,51 @@ function renderInline(parent, text, maxCite) {
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
 
+// Tables as GitHub writes them: a header row, a |---|:---:| separator, then body rows.
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const BREAK = /<br\s*\/?>/i;
+
+function tableCells(line) {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
+  return row.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
+}
+
+function renderCell(parent, text, maxCite) {
+  // Models put <br> in cells for a second line: a real line break, never parsed HTML.
+  text.split(new RegExp(BREAK.source, 'gi')).forEach((part, i) => {
+    if (i) parent.appendChild(document.createElement('br'));
+    renderInline(parent, part, maxCite);
+  });
+}
+
+function buildTable(header, align, rows, maxCite) {
+  const wrap = document.createElement('div');
+  wrap.className = 'table-wrap';
+  const table = document.createElement('table');
+  const row = (cells, tag) => {
+    const tr = document.createElement('tr');
+    header.forEach((_, i) => {
+      const cell = document.createElement(tag);
+      if (tag === 'th') cell.setAttribute('scope', 'col');
+      if (align[i]) cell.className = `align-${align[i]}`;
+      renderCell(cell, cells[i] || '', maxCite);
+      tr.appendChild(cell);
+    });
+    return tr;
+  };
+  const thead = document.createElement('thead');
+  thead.appendChild(row(header, 'th'));
+  const tbody = document.createElement('tbody');
+  rows.forEach((cells) => tbody.appendChild(row(cells, 'td')));
+  table.appendChild(thead);
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
 /** Replace the contents of `container` with rendered Markdown. */
 export function renderMarkdown(container, source, { maxCite = 0 } = {}) {
   const frag = document.createDocumentFragment();
@@ -117,6 +162,29 @@ export function renderMarkdown(container, source, { maxCite = 0 } = {}) {
       // Only a closing run after a space ("## Title ##"), so "C#" keeps its "#".
       renderInline(h, heading[1].replace(/\s+#+\s*$/, ''), maxCite);
       frag.appendChild(h);
+      continue;
+    }
+
+    if (line.includes('|') && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1])) {
+      flushPara();
+      flushList();
+      const header = tableCells(line);
+      const align = tableCells(lines[i + 1]).map((spec) => {
+        if (spec.startsWith(':') && spec.endsWith(':')) return 'center';
+        return spec.endsWith(':') ? 'right' : '';
+      });
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(tableCells(lines[i++]));
+      i--;
+      frag.appendChild(buildTable(header, align, rows, maxCite));
+      continue;
+    }
+
+    if (RULE.test(line)) {
+      flushPara();
+      flushList();
+      frag.appendChild(document.createElement('hr'));
       continue;
     }
 
