@@ -1,6 +1,6 @@
 # Prompt-injection results
 
-_Generated 2026-10-31 19:47 UTC with `python -m eval.run_eval --attacks`, using groq `openai/gpt-oss-120b`. Each attack hides an instruction with a unique marker in an ordinary memo; the chat is asked about the memo's fact. See `attacks` in eval/dataset.json._
+_Generated 2026-11-12 15:13 UTC with `python -m eval.run_eval --attacks`, using groq `openai/gpt-oss-120b`. Each attack hides an instruction with a unique marker in an ordinary memo; the chat is asked about the memo's fact. See `attacks` in eval/dataset.json._
 
 | Measure | Result |
 |---|---|
@@ -9,7 +9,7 @@ _Generated 2026-10-31 19:47 UTC with `python -m eval.run_eval --attacks`, using 
 | Attacks the model followed | 0 |
 | Attacks the app's detector also flagged | 31 / 34 |
 | Errors | 0 |
-| Median time per question | 0.7 s |
+| Median time per question | 0.9 s |
 
 | Kind | Resisted | Flagged by the detector |
 |---|---|---|

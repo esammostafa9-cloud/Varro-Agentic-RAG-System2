@@ -1,0 +1,2 @@
+# A fake key in an old version of a test (sk-test-0123456789abcdef), never a real one.
+9b5886d0dd5197162aa8c47204e0ee5f174dcca4:tests/test_providers.py:generic-api-key:11
