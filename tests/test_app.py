@@ -175,19 +175,21 @@ class TestModels:
         providers = {p["id"]: p for p in data["providers"]}
         assert providers["groq"]["available"] is True
         assert providers["ollama"]["available"] is False
-        assert "Ollama" in providers["ollama"]["reason"]
+        assert providers["ollama"]["reason"] == llm.PLANNED_REASON and providers["ollama"]["planned"] is True
 
     def test_cannot_switch_to_unavailable_provider(self, client):
         resp = client.put("/api/models/active", json={"provider": "ollama"})
         assert resp.status_code == 400
         assert client.get("/api/models").json()["active"] == "groq"
 
-    def test_switch_persists(self, client, monkeypatch):
-        monkeypatch.setattr(llm, "ollama_status", lambda: (True, ""))
-        resp = client.put("/api/models/active", json={"provider": "ollama"})
-        assert resp.status_code == 200
-        assert resp.json()["active"] == "ollama"
-        assert client.get("/api/health").json()["llm"]["provider"] == "ollama"
+    def test_switch_persists(self, client):
+        from app import db
+
+        # Even a running Ollama is not used while it is planned.
+        resp = client.put("/api/models/active", json={"provider": "groq"})
+        assert resp.status_code == 200 and resp.json()["active"] == "groq"
+        assert db.get_setting("llm_provider") == "groq"
+        assert client.get("/api/health").json()["llm"]["provider"] == "groq"
 
     def test_rejects_unknown_provider(self, client):
         assert client.put("/api/models/active", json={"provider": "anthropic"}).status_code == 422

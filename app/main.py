@@ -34,7 +34,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 # At INFO these log every request URL (web pages, Groq, Ollama), and signed links carry tokens;
 # the OpenAI SDK logs whole requests, prompts and passages included, at DEBUG.
-for _name in ("httpx", "httpcore", "groq", "openai"):
+for _name in ("httpx", "httpcore", "groq"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 # Windows can map .js to text/plain in the registry, which breaks ES modules under nosniff.
