@@ -15,7 +15,7 @@ from app.errors import ConflictError, ForbiddenError, NotFoundError, Unavailable
 from app.rag import llm, prompts
 from app.security import addresses_ai, clean_text
 from app.services import access, chat, inbox, preferences, task_activity, tasks
-from app.services.agent.loop import TOOLS_REJECTED, ToolsRejected, think
+from app.services.agent.loop import TOOLS_REJECTED, ToolsRejected, drop_refs, think
 from app.services.agent.turn import AgentTurn
 
 logger = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ def _run(task: dict, user: dict, provider: str) -> dict:
         while True:
             next(thinking)  # the steps are not shown for a run
     except StopIteration as done:
-        answer = prompts.normalize_citations(done.value or "")
+        answer = prompts.normalize_citations(drop_refs(turn, done.value or ""))
     except ToolsRejected:
         # Not "the documents lack it": nothing was looked up. Leave the task as it is.
         raise UnavailableError(TOOLS_REJECTED) from None

@@ -29,6 +29,10 @@ from app.rag import prompts
 CUT_OFF = object()  # in ScriptedChatModel.agent: a reply that ran out of room before saying anything
 
 
+# What every fake model call reports using, like a real provider does.
+FAKE_USAGE = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
+
+
 class ScriptedChatModel(BaseChatModel):
     """Fake chat model. Routes each call by its system prompt and records every call."""
 
@@ -94,14 +98,19 @@ class ScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         reply = self._reply(messages)
         if reply is CUT_OFF:
-            cut = AIMessage(content="", response_metadata={"finish_reason": "length"})
+            cut = AIMessage(
+                content="", response_metadata={"finish_reason": "length"}, usage_metadata=FAKE_USAGE
+            )
             return ChatResult(generations=[ChatGeneration(message=cut)])
         if isinstance(reply, list):  # the assistant calls tools
             calls = [
                 {"name": c["name"], "args": c.get("args", {}), "id": f"call-{i}"} for i, c in enumerate(reply)
             ]
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="", tool_calls=calls))])
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=reply))])
+            message = AIMessage(content="", tool_calls=calls, usage_metadata=FAKE_USAGE)
+            return ChatResult(generations=[ChatGeneration(message=message)])
+        return ChatResult(
+            generations=[ChatGeneration(message=AIMessage(content=reply, usage_metadata=FAKE_USAGE))]
+        )
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedChatModel":
         self.tools = list(tools)
@@ -118,6 +127,8 @@ class ScriptedChatModel(BaseChatModel):
         for piece in re.split(r"(\s+)", text):
             if piece:
                 yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
+        # Providers report what a streamed reply used in its last chunk.
+        yield ChatGenerationChunk(message=AIMessageChunk(content="", usage_metadata=FAKE_USAGE))
 
     def calls_of(self, kind: str) -> list[dict]:
         return [c for c in self.calls if c["kind"] == kind]

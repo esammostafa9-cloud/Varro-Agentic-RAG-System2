@@ -286,6 +286,44 @@ export function createSettings({
     if (focused) $(focused)?.focus();
   }
 
+  /* ---------- Usage (admins) ---------- */
+
+  const tokens = new Intl.NumberFormat('en');
+  const dayName = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+  function usageTable(caption, head, rows) {
+    return el('table', { class: 'set-usage-table' },
+      el('caption', { text: caption }),
+      el('thead', {}, el('tr', {}, ...head.map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
+      el('tbody', {}, ...rows.map((cells) => el('tr', {}, ...cells.map((c, i) => el(i ? 'td' : 'th', {
+        class: i ? 'num' : '', scope: i ? undefined : 'row', text: c,
+      }))))));
+  }
+
+  const usageCells = (u) => [tokens.format(u.calls), tokens.format(u.input_tokens), tokens.format(u.output_tokens)];
+
+  async function loadUsage() {
+    const section = $('set-usage-section');
+    section.hidden = !isAdmin();
+    if (section.hidden) return;
+    const box = $('set-usage');
+    try {
+      const u = await api.usage();
+      const today = u.today.input_tokens + u.today.output_tokens;
+      box.replaceChildren(
+        el('p', { class: 'set-usage-today' },
+          el('strong', { text: `${tokens.format(today)} tokens today` }),
+          ` in ${plural(u.today.calls, 'model call')}`),
+        usageTable('Last 7 days', ['Day', 'Calls', 'Tokens sent', 'Tokens written'],
+          [...u.days].reverse().map((d) => [dayName.format(new Date(`${d.day}T00:00:00Z`)), ...usageCells(d)])),
+        u.models.length ? usageTable('By model, last 7 days', ['Model', 'Calls', 'Tokens sent', 'Tokens written'],
+          u.models.map((m) => [m.model, ...usageCells(m)])) : null,
+      );
+    } catch (err) {
+      box.replaceChildren(el('p', { class: 'set-note warn', text: err.message }));
+    }
+  }
+
   /* ---------- Answers and appearance (this browser) ---------- */
 
   function renderPreferences() {
@@ -454,7 +492,7 @@ export function createSettings({
     /** Called when the page opens: draw what is known now, then fetch the server settings. */
     async open() {
       render();
-      await loadServer();
+      await Promise.all([loadServer(), loadUsage()]);
     },
   };
 }

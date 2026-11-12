@@ -165,6 +165,19 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
+const count = new Intl.NumberFormat('en');
+
+/** What an answer cost: its model calls and tokens (sent and written), from the server's count. */
+function usageNote(usage) {
+  if (!usage || !usage.calls) return null;
+  const total = usage.input_tokens + usage.output_tokens;
+  return el('span', {
+    class: 'msg-usage',
+    title: `${count.format(usage.input_tokens)} tokens sent, ${count.format(usage.output_tokens)} written`,
+    text: `${count.format(total)} tokens · ${plural(usage.calls, 'model call')}`,
+  });
+}
+
 function timeAgo(iso) {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return '';
@@ -1136,7 +1149,7 @@ async function openConversation(id) {
     box.replaceChildren();
     for (const m of messages) {
       if (m.role === 'user') box.appendChild(userMessage(m.content));
-      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback, m.proposals, m.drafts);
+      else assistantMessage().showSaved(m.content, m.sources, m.id, m.feedback, m.proposals, m.drafts, m.usage);
     }
   } catch (err) {
     toast(err.message, 'error');
@@ -1235,11 +1248,17 @@ function flagNote(sources, cited) {
 
 function assistantMessage() {
   const body = el('div', { class: 'msg-body' });
-  const sourcesEl = el('div', { class: 'sources' });
+  // Collapsed to one line under every answer: the [n] markers already open each passage.
+  const sourcesEl = el('div', { class: 'sources', hidden: true });
   const sourcesCount = el('span', { class: 'count' });
-  const sourcesBlock = el('div', { class: 'sources-block', hidden: true },
-    el('div', { class: 'sources-head' }, el('span', { text: 'Sources' }), sourcesCount),
-    sourcesEl);
+  const sourcesToggle = el('button', { type: 'button', class: 'sources-head', 'aria-expanded': 'false' },
+    el('span', { text: 'Sources' }), sourcesCount, el('span', { class: 'sources-chevron', 'aria-hidden': 'true' }));
+  sourcesToggle.addEventListener('click', () => {
+    const open = sourcesEl.hidden;
+    sourcesEl.hidden = !open;
+    sourcesToggle.setAttribute('aria-expanded', String(open));
+  });
+  const sourcesBlock = el('div', { class: 'sources-block', hidden: true }, sourcesToggle, sourcesEl);
   const tools = el('div', { class: 'msg-tools', hidden: true });
   const avatar = el('span', { class: 'msg-avatar', 'aria-hidden': 'true' }, logoMark(13));
   const steps = el('ol', { class: 'agent-steps', hidden: true, 'aria-label': 'What the agent looked at' });
@@ -1317,7 +1336,7 @@ function assistantMessage() {
     flagSlot.after(offer);
   };
 
-  const showTools = (messageId, feedback) => {
+  const showTools = (messageId, feedback, usage = null) => {
     const copy = el('button', {
       type: 'button', class: 'ghost-btn', 'aria-label': 'Copy answer',
       onclick: async () => {
@@ -1329,7 +1348,8 @@ function assistantMessage() {
         }
       },
     }, svgIcon(ICON_COPY), 'Copy');
-    tools.replaceChildren(copy, ...(messageId ? feedbackButtons(messageId, feedback) : []));
+    tools.replaceChildren(copy, ...(messageId ? feedbackButtons(messageId, feedback) : []),
+      ...[usageNote(usage)].filter(Boolean));
     tools.hidden = false;
   };
 
@@ -1379,13 +1399,13 @@ function assistantMessage() {
         if (follow) scrollToBottom(false);
       });
     },
-    finish(citedList, messageId, question) {
+    finish(citedList, messageId, question, usage = null) {
       cancelAnimationFrame(frame);
       frame = 0;
       body.classList.remove('streaming');
       renderMarkdown(body, text, { maxCite: sources.length });
       renderSources(new Set(citedList));
-      showTools(messageId, null);
+      showTools(messageId, null, usage);
       if (question && text.trim() === NOT_FOUND) offerToAsk(question);
       announce('Answer ready');
     },
@@ -1403,7 +1423,7 @@ function assistantMessage() {
         tools.hidden = false;
       }
     },
-    showSaved(content, saved, messageId, feedback, proposals = [], drafts = []) {
+    showSaved(content, saved, messageId, feedback, proposals = [], drafts = [], usage = null) {
       showProposals(proposals);
       showDrafts(drafts);
       sources = saved || [];
@@ -1412,7 +1432,7 @@ function assistantMessage() {
       renderMarkdown(body, content, { maxCite: sources.length });
       const cited = new Set(sources.filter((s) => s.cited).map((s) => s.n));
       renderSources(cited.size ? cited : null);
-      showTools(messageId, feedback);
+      showTools(messageId, feedback, usage);
     },
   };
 }
@@ -1422,6 +1442,10 @@ function assistantMessage() {
 const STEP_TEXT = {
   documents: (d) => `Listed the documents (${d})`,
   search: (d) => `Searched the documents for “${d}”`,
+  read: (d) => `Read ${d}`,
+  calc: (d) => `Calculated ${d}`,
+  date: (d) => `Worked out the date: ${d}`,
+  graph: (d) => `Followed the links from ${d}`,
   recall: (d) => `Looked back through your conversations for “${d}”`,
   tasks: (d) => `Looked at the task board (${d})`,
   people: () => 'Checked who works in this workspace',
@@ -1803,7 +1827,7 @@ async function sendQuery(raw) {
         } else if (event === 'done') {
           finished = true;
           saved = true;
-          reply.finish(data.cited, data.message_id, query);
+          reply.finish(data.cited, data.message_id, query, data.usage);
           const conv = state.conversations.find((c) => c.id === conversationId);
           if (conv) {
             conv.title = data.title;
@@ -2428,13 +2452,13 @@ function answerPrefs() {
   const style = store.get('answer.style');
   return {
     style: STYLES.includes(style) ? style : 'balanced',
-    showUncited: store.get('answer.uncited') !== 'hide',
+    showUncited: store.get('answer.uncited') === 'show',
   };
 }
 
 function setAnswerPref(name, value) {
   if (name === 'style') store.set('answer.style', value === 'balanced' ? null : value);
-  else if (name === 'showUncited') store.set('answer.uncited', value ? null : 'hide');
+  else if (name === 'showUncited') store.set('answer.uncited', value ? 'show' : null);
   document.body.classList.toggle('hide-uncited', !answerPrefs().showUncited);
 }
 

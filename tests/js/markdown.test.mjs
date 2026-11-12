@@ -121,3 +121,48 @@ test('a heading that ends in # keeps it', () => {
   const headings = find(root, (n) => n.tagName === 'h4').map((h) => h.textContent);
   assert.deepEqual(headings, ['Learning C#', 'Closed heading']);
 });
+
+test('a table becomes a table, with citations and line breaks inside cells', () => {
+  const root = render([
+    'Compared:',
+    '',
+    '| Item | Plan | Minutes |',
+    '|---|:---:|---:|',
+    '| Go-live | 2026-12-01 [1] | 2027-01-15 [2] |',
+    '| Budget | RM 4.2 m<br>approved | RM 4.6 m |',
+    '',
+    'After the table.',
+  ].join('\n'));
+  const table = find(root, (n) => n.tagName === 'table')[0];
+  assert.ok(table);
+  assert.deepEqual(find(table, (n) => n.tagName === 'th').map((n) => n.textContent), ['Item', 'Plan', 'Minutes']);
+  const rows = find(table, (n) => n.tagName === 'tr');
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[1].children.map((c) => c.className), ['', 'align-center', 'align-right']);
+  assert.deepEqual(find(table, (n) => n.tagName === 'button').map((b) => b.dataset.n), ['1', '2']);
+  assert.equal(find(table, (n) => n.tagName === 'br').length, 1);
+  assert.equal(find(root, (n) => n.tagName === 'p').map((p) => p.textContent).at(-1), 'After the table.');
+});
+
+test('table rows are padded or cut to the header, and escaped pipes stay text', () => {
+  const root = render(String.raw`A | B
+--- | ---
+| only one |
+x \| y | z | extra`);
+  const rows = find(root, (n) => n.tagName === 'tr');
+  assert.deepEqual(rows.map((r) => r.children.length), [2, 2, 2]);
+  assert.equal(rows[2].children[0].textContent, 'x | y');
+});
+
+test('a pipe without a separator row is just text, and html in a cell stays text', () => {
+  assert.equal(find(render('a | b\nc | d'), (n) => n.tagName === 'table').length, 0);
+  const root = render('| A |\n|---|\n| <img src=x onerror=alert(1)> |');
+  assert.equal(find(root, (n) => n.tagName === 'img').length, 0);
+  assert.equal(find(root, (n) => n.tagName === 'td')[0].textContent, '<img src=x onerror=alert(1)>');
+});
+
+test('a line of dashes is a rule, not a list item', () => {
+  const root = render('Above\n\n---\n\nBelow\n***');
+  assert.equal(find(root, (n) => n.tagName === 'hr').length, 2);
+  assert.equal(find(root, (n) => n.tagName === 'li').length, 0);
+});

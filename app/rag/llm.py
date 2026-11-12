@@ -25,6 +25,7 @@ from app.config import LLMProvider, check_base_url, settings
 from app.errors import UnavailableError, ValidationError
 from app.rag.web import _pinned_request
 from app.security import origin, resolve_model_endpoint
+from app.services import usage
 
 PROVIDERS: tuple[LLMProvider, ...] = ("groq", "ollama")
 # Listed in Settings so people know they are coming, but never used for an answer.
@@ -327,7 +328,7 @@ EXTRACT_MAX_TOKENS = 3072
 # An agent round reasons, then writes tool calls (a whole plan's drafts in one draft_tasks) or the
 # answer, all within one limit. At the chat limit GPT-OSS ran out mid-reasoning and returned
 # nothing, which read as "the documents don't say". A larger LLM_MAX_TOKENS is kept.
-AGENT_MAX_TOKENS = 3072
+AGENT_MAX_TOKENS = 4096
 # Ollama's default context window is smaller than a prompt with 12 passages and silently cuts
 # the start of a longer one off.
 OLLAMA_CONTEXT = 8192
@@ -370,6 +371,7 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
             max_tokens=limit,
             timeout=60,
             max_retries=2,
+            callbacks=[usage.Recorder(provider, cfg.model)],
             **reasoning,
         )
     if provider == "ollama":
@@ -386,6 +388,7 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
             # Per-read timeout. Without one a stalled model pins a server thread forever,
             # and Stop can't free it. Generous enough for a cold model load.
             client_kwargs={"timeout": 180},
+            callbacks=[usage.Recorder(provider, cfg.model)],
         )
     raise UnavailableError(f"Unknown provider: {provider}")
 

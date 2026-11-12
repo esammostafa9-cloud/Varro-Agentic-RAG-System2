@@ -308,12 +308,34 @@ class ProposalOut(BaseModel):
     result_task_id: str | None = None
 
 
+class AnswerUsage(BaseModel):
+    calls: int
+    input_tokens: int
+    output_tokens: int
+
+
+class UsageDay(AnswerUsage):
+    day: str
+
+
+class UsageModel(AnswerUsage):
+    provider: str
+    model: str
+
+
+class UsageOut(BaseModel):
+    today: UsageDay
+    days: list[UsageDay]
+    models: list[UsageModel]
+
+
 class MessageOut(BaseModel):
     id: int
     role: Literal["user", "assistant"]
     content: str
     sources: list[SourceOut]
     feedback: Literal["up", "down"] | None = None
+    usage: AnswerUsage | None = None  # the model calls and tokens behind an answer
     created_at: str
     proposals: list[ProposalOut] = []
     drafts: list["TaskOut"] = []  # tasks the agent put on the board in this answer

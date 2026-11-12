@@ -451,7 +451,16 @@ class TestTheAgentsOwnTasks:
         assert done["result"]["detail"]["origin"] == "agent" and done["result"]["detail"]["flagged"] is False
         # Read only, and never anyone's private conversations: the result is for the workspace.
         names = {t["function"]["name"] for t in fake_llm.tools}
-        assert names == {"list_documents", "search_documents", "list_tasks", "list_people", "follow_graph"}
+        assert names == {
+            "list_documents",
+            "search_documents",
+            "read_document",
+            "calculate",
+            "date_calc",
+            "list_tasks",
+            "list_people",
+            "follow_graph",
+        }
         system = fake_llm.calls_of("agent")[0]["messages"][0].content
         assert prompts_run_text() in system
         assert "<task>" in fake_llm.calls_of("agent")[0]["messages"][-2].content
