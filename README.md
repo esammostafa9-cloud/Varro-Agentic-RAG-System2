@@ -208,6 +208,7 @@ I designed and built Varro RAG with AI-assisted development (Claude Code). I set
 - The injection checks are pattern matching: they catch 31 of the 34 planted attacks, and the model resisted the other three in testing. A new rewording could still get past them, so people review every draft and proposal.
 - Built for one machine: one server process and SQLite, with no load testing for many concurrent users.
 - On Groq's free tier (200,000 tokens a day), heavy Agent mode use can reach the daily or per-minute limit; a paid tier removes it.
+- Team mode trusts the people in it: requests are rate-limited, but there is no per-person cap on stored files or on model use, so one member could fill the disk or use up the shared model quota.
 - OCR reads clean, noisy, compressed and slightly skewed scans at 0.92 to 0.98 of words right, but a clearly crooked page comes back out of order and an out-of-focus one is not read ([measurements](docs/EVALUATION.md#scanned-pages-ocr)).
 
 ## Future work

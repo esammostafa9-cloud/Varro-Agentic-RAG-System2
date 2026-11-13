@@ -8,7 +8,7 @@ services:
     # Render's proxy connects from its private network: trust it for the client's address, so
     # sign-in limits count each visitor rather than the proxy. Addresses a visitor writes into
     # X-Forwarded-For themselves are not trusted.
-    startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 --no-server-header"
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
