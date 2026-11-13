@@ -1,12 +1,15 @@
 name: Bug report
-description: Something doesn't work as documented.
-labels: ["bug"]
+description: Something doesn't work as documented, or the app shows an error.
+labels: ["bug", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. For a security problem, please use the private report described in SECURITY.md instead of an issue.
-        Never paste API keys, passwords or the contents of private documents here.
+        Thanks for taking the time to report this.
+
+        - **Security problem?** Don't open an issue: report it privately as described in [SECURITY.md](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/SECURITY.md).
+        - **An answer that is wrong or cites the wrong passage?** Use the "Wrong or unsupported answer" form instead.
+        - Never paste API keys, passwords, or text from private documents.
   - type: textarea
     id: what-happened
     attributes:
@@ -18,10 +21,10 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: The smallest set of steps that shows the problem. The demo (`python -m app.demo`) is a good place to reproduce it.
+      description: The smallest set of steps that shows the problem. The ready-made demo (`python -m app.demo`) is a good place to reproduce it.
       placeholder: |
         1. Start the demo and sign in as Maya
-        2. Ask "..."
+        2. Open Tasks and ...
         3. See ...
     validations:
       required: true
@@ -29,7 +32,27 @@ body:
     id: version
     attributes:
       label: Version
-      description: A release tag or commit (`git rev-parse --short HEAD`).
+      description: A release (for example v2.0.1) or a commit (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: How you run it
+      options:
+        - Docker (docker compose)
+        - Python on my computer
+        - Deployed on a server
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - On my own (no sign-in)
+        - Team mode
+        - The ready-made demo
     validations:
       required: true
   - type: dropdown
@@ -38,8 +61,6 @@ body:
       label: Answering model
       options:
         - Groq
-        - Another OpenAI-compatible API
-        - Ollama
         - Not related to the model
     validations:
       required: true
@@ -47,11 +68,20 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Operating system, Python version, and whether a GPU is used.
-      placeholder: Windows 11, Python 3.11, NVIDIA GPU
+      description: Operating system, Python version (if not Docker), and browser.
+      placeholder: Windows 11, Python 3.11, Firefox 140
   - type: textarea
     id: logs
     attributes:
       label: Logs or screenshots
       description: Server log lines around the error. The app never logs document text or questions, but check before pasting.
       render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this hasn't been reported.
+          required: true
+        - label: This report contains no keys, passwords or private document text.
+          required: true

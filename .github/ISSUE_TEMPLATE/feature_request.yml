@@ -1,7 +1,11 @@
 name: Feature request
 description: Suggest an improvement or a new capability.
-labels: ["enhancement"]
+labels: ["enhancement", "needs-triage"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. Check the [roadmap](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/docs/ROADMAP.md) first: it may already be planned. For an open-ended idea you'd like to talk through, the Ideas category in Discussions is a good place to start.
   - type: textarea
     id: problem
     attributes:
@@ -13,10 +17,31 @@ body:
     id: proposal
     attributes:
       label: What you'd like
-      description: How it could work. Mention any trade-off you can think of (privacy, cost, model calls, roles).
+      description: How it could work. Mention any trade-off you can think of (privacy, model cost, roles, security).
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Answers and citations
+        - Search and retrieval
+        - Agent mode
+        - Tasks and inbox
+        - Team mode and permissions
+        - Documents and reading (PDF, Word, OCR, web pages)
+        - Setup, Docker and deployment
+        - Something else
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this myself.

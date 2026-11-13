@@ -13,6 +13,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `docs/ROADMAP.md`: what is left, how the project is maintained, and the latest security review.
 - README Limitations: team mode has no per-person cap on stored files or model use.
 
+### Community
+- Issue forms for bugs, wrong or unsupported answers, and feature requests; questions and ideas go to Discussions.
+- A full code of conduct (adapted from the Contributor Covenant 2.1), `SUPPORT.md`, `CODEOWNERS`, and an updated contributing guide and pull-request template.
+- SECURITY.md: supported versions, what to expect after a report, and response times.
+
 ## [2.0.1] - 2026-11-13
 
 ### Fixed

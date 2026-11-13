@@ -1,0 +1,65 @@
+name: Wrong or unsupported answer
+description: An answer states something the documents don't say, cites the wrong passage, or misses what is there.
+labels: ["answer-quality", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Answer quality is measured in [docs/EVALUATION.md](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/docs/EVALUATION.md); reports like this one become new evaluation questions.
+
+        Please reproduce it with documents you can share: the demo's sample documents (`python -m app.demo`) are ideal. **Never paste text from private documents.**
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong
+      options:
+        - It states something the documents don't say
+        - It cites a passage that doesn't support the sentence
+        - It says the documents don't cover something they do
+        - It misses part of the answer
+        - It followed an instruction written inside a document
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: The question
+    validations:
+      required: true
+  - type: textarea
+    id: answer
+    attributes:
+      label: The answer you got
+      description: Copy it with its citation numbers, for example "Riders took 3.1 million trips [1]."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the documents actually say
+      description: The document, page and sentence that answer the question (or say it isn't answered).
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where you asked
+      options:
+        - A plain question
+        - Agent mode
+        - Task drafting from a document
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and model
+      placeholder: v2.0.1, Groq openai/gpt-oss-120b
+    validations:
+      required: true
+  - type: textarea
+    id: documents
+    attributes:
+      label: Documents
+      description: Which documents were searched (names and types), or attach a shareable one.
