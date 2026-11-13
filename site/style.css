@@ -204,6 +204,10 @@ html:not(.js) .code pre { padding-right: 22px; }
 .foot-brand { display: flex; align-items: center; gap: 12px; }
 .foot-name { color: var(--text); font-weight: 400; }
 .foot-legal { max-width: 460px; }
+/* The name in points, edge to edge, drawn by main.js */
+.wordmark { position: relative; margin-top: 64px; padding-inline: 12px; overflow: hidden; }
+.wordmark canvas { display: block; width: 100%; height: auto; aspect-ratio: 2.9 / 1; }
+html:not(.js) .wordmark { display: none; }
 
 /* ---------- Reveal on scroll (only when the script runs) ---------- */
 .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity 800ms var(--ease), transform 800ms var(--ease); transition-delay: var(--d, 0ms); }

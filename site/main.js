@@ -275,10 +275,132 @@
     requestAnimationFrame(frame);
   }
 
+  /* ---------- The name in points: it gathers when it scrolls in, then shimmers ---------- */
+  function wordmark() {
+    var canvas = document.getElementById('wordmark');
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var dots = [];
+    var width = 0;
+    var height = 0;
+    var ratio = 1;
+    var born = 0; // when the points started gathering; 0 until the wordmark is seen
+    var running = false;
+    var pointer = { x: -1e4, y: -1e4 };
+
+    function build() {
+      ratio = Math.min(window.devicePixelRatio || 1, 2);
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      if (!width || !height) return;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      // Draw the word once, off screen, and keep a point wherever the letters are.
+      var off = document.createElement('canvas');
+      off.width = Math.round(width);
+      off.height = Math.round(height);
+      var o = off.getContext('2d');
+      // Edge to edge: the word is sized to the width, and the canvas's proportions leave room above.
+      o.font = '400 100px "IBM Plex Sans", sans-serif';
+      var size = (width * 0.98) / (o.measureText('Varro').width / 100);
+      o.font = '400 ' + size + 'px "IBM Plex Sans", sans-serif';
+      o.textBaseline = 'alphabetic';
+      o.fillStyle = '#fff';
+      o.fillText('Varro', (width - o.measureText('Varro').width) / 2, height * 0.88);
+      var data = o.getImageData(0, 0, off.width, off.height).data;
+      var step = Math.max(3, Math.round(width / 300));
+      dots = [];
+      for (var y = 0; y < off.height; y += step) {
+        for (var x = 0; x < off.width; x += step) {
+          if (data[(y * off.width + x) * 4 + 3] > 140 && Math.random() < 0.72) {
+            var jx = x + (Math.random() - 0.5) * step;
+            var jy = y + (Math.random() - 0.5) * step;
+            var angle = Math.random() * Math.PI * 2;
+            var far = 120 + Math.random() * 260;
+            dots.push({
+              x: jx, y: jy,
+              sx: jx + Math.cos(angle) * far, sy: jy + Math.sin(angle) * far * 0.5,
+              ox: 0, oy: 0,
+              phase: Math.random() * Math.PI * 2,
+              delay: Math.random() * 0.5,
+              r: 0.6 + Math.random() * 0.7,
+            });
+          }
+        }
+      }
+    }
+
+    function draw(now) {
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      var t = still ? 99 : (born ? (now - born) / 1000 : 0);
+      for (var i = 0; i < dots.length; i++) {
+        var d = dots[i];
+        // Gather: ease from the scatter into the letters, each point a little late.
+        var p = Math.min(1, Math.max(0, (t - d.delay) / 1.6));
+        var e = 1 - Math.pow(1 - p, 3);
+        var x = d.sx + (d.x - d.sx) * e;
+        var y = d.sy + (d.y - d.sy) * e;
+        if (!still && p >= 1) {
+          // Part around the pointer, and settle back.
+          var dx = x - pointer.x;
+          var dy = y - pointer.y;
+          var dist = Math.sqrt(dx * dx + dy * dy);
+          var push = dist < 70 ? (70 - dist) / 70 * 14 : 0;
+          d.ox += ((dist ? dx / dist : 0) * push - d.ox) * 0.12;
+          d.oy += ((dist ? dy / dist : 0) * push - d.oy) * 0.12;
+          x += d.ox;
+          y += d.oy;
+        }
+        var shimmer = still ? 0.62 : 0.45 + 0.35 * (0.5 + 0.5 * Math.sin(t * 1.4 + d.phase));
+        ctx.globalAlpha = shimmer * (0.25 + 0.75 * e);
+        ctx.fillStyle = 'rgb(150, 170, 180)';
+        ctx.fillRect(x, y, d.r * 1.6, d.r * 1.6);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function frame(now) {
+      if (!running) return;
+      draw(now);
+      requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (still) { draw(0); return; }
+      if (!born) born = performance.now();
+      if (!running) { running = true; requestAnimationFrame(frame); }
+    }
+
+    var ready = document.fonts && document.fonts.load ? document.fonts.load('400 100px "IBM Plex Sans"') : Promise.resolve();
+    ready.then(function () {
+      build();
+      if (still) { draw(0); return; }
+      if (!('IntersectionObserver' in window)) { start(); return; }
+      new IntersectionObserver(function (entries) {
+        if (entries[0].isIntersecting) start();
+        else running = false;
+      }, { threshold: 0.2 }).observe(canvas);
+    });
+
+    canvas.addEventListener('pointermove', function (e) {
+      var box = canvas.getBoundingClientRect();
+      pointer.x = e.clientX - box.left;
+      pointer.y = e.clientY - box.top;
+    });
+    canvas.addEventListener('pointerleave', function () { pointer.x = pointer.y = -1e4; });
+    var resizing = 0;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizing);
+      resizing = setTimeout(function () { build(); if (still || !running) draw(performance.now()); }, 150);
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     reveals();
     copyButtons();
     liveAnswer();
     wheel();
+    wordmark();
   });
 })();
