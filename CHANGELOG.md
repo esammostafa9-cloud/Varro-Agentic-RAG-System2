@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Documentation
 - The README has a Team mode section: how to turn it on, add people and give them access, and what it protects.
 - Troubleshooting notes, and docs that no longer describe Ollama or the OpenAI-compatible provider as usable.
+- The landing page (`site/`) is redesigned: a turning stack of pages in the hero, the features on a wheel, team mode shown first through the ready-made demo, and copy buttons on every command. It loads nothing from other sites except GitHub's star count.
 
 ## [2.0.0] - 2026-11-13
 
