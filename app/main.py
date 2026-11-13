@@ -5,6 +5,7 @@ import binascii
 import hmac
 import logging
 import mimetypes
+import time
 import traceback
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -153,10 +154,24 @@ class PasswordMiddleware:
 
     OPEN_PATHS = frozenset({"/api/health"})
     CHALLENGE = 'Basic realm="Varro RAG", charset="UTF-8"'
+    # Wrong passwords from one address: after MAX_FAILURES in WINDOW seconds it is refused for
+    # the rest of the window, so the password can't be guessed by brute force.
+    MAX_FAILURES = 10
+    WINDOW = 15 * 60
+    MAX_TRACKED = 10_000  # addresses remembered at once, so the record itself stays small
 
     def __init__(self, app: ASGIApp, password: str) -> None:
         self.app = app
         self.password = password.encode("utf-8")
+        self.failures: dict[str, list[float]] = {}
+
+    def _recent(self, address: str, now: float) -> list[float]:
+        times = [t for t in self.failures.get(address, ()) if now - t < self.WINDOW]
+        if times:
+            self.failures[address] = times
+        else:
+            self.failures.pop(address, None)
+        return times
 
     def _authorized(self, header: str | None) -> bool:
         scheme, _, encoded = (header or "").partition(" ")
@@ -171,7 +186,26 @@ class PasswordMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         needs_password = scope["type"] == "http" and scope["path"] not in self.OPEN_PATHS
-        if needs_password and not self._authorized(Headers(scope=scope).get("authorization")):
+        if not needs_password:
+            await self.app(scope, receive, send)
+            return
+        address = (scope.get("client") or ("unknown", 0))[0]
+        now = time.monotonic()
+        if len(self._recent(address, now)) >= self.MAX_FAILURES:
+            headers = {"Retry-After": str(self.WINDOW)}
+            response = JSONResponse(
+                {"detail": "Too many wrong passwords. Try again in 15 minutes."},
+                status_code=429,
+                headers=headers,
+            )
+            await response(scope, receive, send)
+            return
+        header = Headers(scope=scope).get("authorization")
+        if not self._authorized(header):
+            if header:  # a wrong password, not a browser's first request asking for the prompt
+                if len(self.failures) >= self.MAX_TRACKED and address not in self.failures:
+                    self.failures.pop(next(iter(self.failures)))
+                self.failures.setdefault(address, []).append(now)
             headers = {"WWW-Authenticate": self.CHALLENGE}
             response = JSONResponse({"detail": "Password required"}, status_code=401, headers=headers)
             await response(scope, receive, send)
@@ -307,6 +341,24 @@ class SameOriginWriteMiddleware:
         return parts.scheme in ("http", "https") and bool(host) and parts.netloc == host
 
 
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+
+
+def refuse_unlocked_team_data() -> None:
+    """Team mode is off on a database that has team accounts. Off, every visitor is the admin,
+    which is fine on this computer alone; reachable from other machines with no password, it
+    would hand the team's data to anyone, so the app won't start."""
+    if settings.app_password is None and not set(settings.trusted_hosts) <= LOCAL_HOSTS:
+        raise RuntimeError(
+            "This database has team accounts, but TEAM_MODE is off and APP_PASSWORD is not set, "
+            "while ALLOWED_HOSTS lets other machines in: anyone reaching the app would be its "
+            "admin. Set TEAM_MODE=true (or APP_PASSWORD) and start again."
+        )
+    logger.warning(
+        "Team mode is off: the accounts here are not used, and whoever uses this app is its admin."
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.rag import embeddings
@@ -316,12 +368,14 @@ async def lifespan(app: FastAPI):
     db.init_db()
     workspace_service.ensure_default_workspace()
     preferences.apply_saved()
-    if settings.team_mode:
-        from app.services import accounts
+    from app.services import accounts
 
+    if settings.team_mode:
         if accounts.setup_required():
             # Printed for whoever runs the server: the setup screen asks for it.
             logger.warning("Team mode needs a first admin. Setup code: %s", accounts.setup_code())
+    elif accounts.count_users():
+        refuse_unlocked_team_data()
     logger.info("Loading embeddings model (first run downloads it)...")
     try:
         await anyio.to_thread.run_sync(embeddings.get_embeddings)

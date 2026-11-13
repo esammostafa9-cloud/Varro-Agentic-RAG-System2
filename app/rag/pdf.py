@@ -7,6 +7,7 @@ it goes through one lock.
 import io
 import math
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,25 +87,26 @@ def render_page_png(path: Path, page_number: int, width: int = 1400) -> bytes:
 OCR_DPI = 300  # measured on samples/: 0.99 of words read right at 300 dpi, 0.97 at 200 dpi
 
 
-def render_for_ocr(path: Path, page_numbers: list[int]) -> list:
-    """PIL images of the given pages (1-based) at about 300 dpi, within the pixel cap."""
-    images = []
-    with _LOCK:
-        doc = _open(path)
-        try:
-            for number in page_numbers:
+def render_for_ocr(path: Path, page_numbers: list[int]) -> Iterator:
+    """PIL images of the given pages (1-based) at about 300 dpi, within the pixel cap, one at a
+    time: a long scan held in memory at once (about 25 MB a page) could exhaust a small machine.
+    The lock is held only while a page renders, not while the caller reads it."""
+    for number in page_numbers:
+        with _LOCK:
+            doc = _open(path)
+            try:
                 page = doc[number - 1]
                 try:
                     width, height = (max(side, 1.0) for side in page.get_size())
                     pixel_cap = math.sqrt(MAX_RENDER_PIXELS / (width * height)) * 0.99
-                    images.append(page.render(scale=min(OCR_DPI / 72, pixel_cap)).to_pil())
+                    image = page.render(scale=min(OCR_DPI / 72, pixel_cap)).to_pil()
                 except pdfium.PdfiumError as exc:
                     raise ValidationError(f"Page {number} could not be rendered for OCR") from exc
                 finally:
                     page.close()
-        finally:
-            doc.close()
-    return images
+            finally:
+                doc.close()
+        yield image
 
 
 def find_highlights(path: Path, page_number: int, start: int, text: str) -> list[Rect]:

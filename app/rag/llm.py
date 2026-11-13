@@ -175,8 +175,8 @@ def ensure_available(provider: str | None = None) -> LLMProvider:
         raise UnavailableError(f"Unknown provider: {chosen}")
     if chosen == "groq" and not config("groq").api_key:
         raise UnavailableError(
-            "No language model is set up. Add a Groq API key in Settings (or GROQ_API_KEY in .env), "
-            "or switch to another provider."
+            "No language model is set up. Add a Groq API key in Settings (or GROQ_API_KEY in .env); "
+            "it is free at console.groq.com."
         )
     if chosen in PLANNED:
         raise UnavailableError(PLANNED_REASON)
@@ -329,6 +329,8 @@ EXTRACT_MAX_TOKENS = 3072
 # answer, all within one limit. At the chat limit GPT-OSS ran out mid-reasoning and returned
 # nothing, which read as "the documents don't say". A larger LLM_MAX_TOKENS is kept.
 AGENT_MAX_TOKENS = 4096
+# A plain answer reasons first too: at 1024 GPT-OSS could spend it all and answer nothing.
+CHAT_MAX_TOKENS = 2048
 # Ollama's default context window is smaller than a prompt with 12 passages and silently cuts
 # the start of a longer one off.
 OLLAMA_CONTEXT = 8192
@@ -357,6 +359,8 @@ def build_chat_model(provider: str, purpose: Purpose = "chat") -> BaseChatModel:
         limit = max(EXTRACT_MAX_TOKENS, limit)
     elif purpose == "agent":
         limit = max(AGENT_MAX_TOKENS, limit)
+    else:
+        limit = max(CHAT_MAX_TOKENS, limit)
     if provider == "groq":
         from langchain_groq import ChatGroq
 

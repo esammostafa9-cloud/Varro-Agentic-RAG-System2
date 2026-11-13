@@ -481,9 +481,15 @@ class TestYourData:
         mine = member_client.get("/api/account/export").json()
         for key in ("workspaces", "conversations", "tasks", "comments", "questions_sent_to_managers"):
             assert mine[key] == [], key
-        # An admin answering a request to see their data still gets all of it.
+        # An admin answering a request to see their data gets the workspace records, but not the
+        # conversations of someone still active: those are private, and theirs to download.
         full = client.get(f"/api/admin/users/{member_client.member_id}/export").json()
-        assert full["conversations"] and full["tasks"] and full["comments"]
+        assert full["tasks"] and full["comments"]
+        assert full["conversations"] == [] and full["conversations_left_out"] >= 1
+        # Once deactivated they can't sign in to download them, so the export carries them.
+        client.patch(f"/api/admin/users/{member_client.member_id}", json={"active": False})
+        gone = client.get(f"/api/admin/users/{member_client.member_id}/export").json()
+        assert gone["conversations"] and "conversations_left_out" not in gone
 
     def test_a_name_in_any_alphabet_is_erased_from_the_log(self, client, member_client, workspace_id):
         from app import db
@@ -638,3 +644,35 @@ class TestReviewFixes:
                 "SELECT password_hash FROM users WHERE email = ?", (ADMIN["email"],)
             ).fetchone()[0]
         assert stored.startswith("scrypt$2048$")
+
+
+class TestTeamModeSwitchedOff:
+    """A database with team accounts, started with team mode off: every visitor is the admin."""
+
+    def test_refuses_to_start_when_other_machines_could_reach_it(self, client, app_env, monkeypatch):
+        import pytest
+
+        from app.main import refuse_unlocked_team_data
+
+        monkeypatch.setattr(app_env, "team_mode", False)
+        monkeypatch.setattr(app_env, "allowed_hosts", "localhost,varro.example.com")
+        with pytest.raises(RuntimeError, match="TEAM_MODE is off"):
+            refuse_unlocked_team_data()
+
+    def test_on_this_computer_alone_it_only_warns(self, client, app_env, monkeypatch, caplog):
+        from app.main import refuse_unlocked_team_data
+
+        monkeypatch.setattr(app_env, "team_mode", False)
+        monkeypatch.setattr(app_env, "allowed_hosts", "localhost,127.0.0.1,[::1]")
+        refuse_unlocked_team_data()  # this computer only: no error
+        assert "Team mode is off" in caplog.text
+
+    def test_a_password_in_front_is_enough(self, client, app_env, monkeypatch):
+        from pydantic import SecretStr
+
+        from app.main import refuse_unlocked_team_data
+
+        monkeypatch.setattr(app_env, "team_mode", False)
+        monkeypatch.setattr(app_env, "allowed_hosts", "varro.example.com")
+        monkeypatch.setattr(app_env, "app_password", SecretStr("a long enough password"))
+        refuse_unlocked_team_data()

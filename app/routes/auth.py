@@ -15,6 +15,7 @@ router = APIRouter()
 
 # Over https the cookie is Secure and uses the __Host- prefix, which browsers only accept from
 # the site itself, for the whole site, over https. Plain http works on your own computer.
+# Named after the app's earlier name (Sentinel), kept so existing sessions stay signed in.
 COOKIE = "sentinel_session"
 SECURE_COOKIE = "__Host-sentinel_session"
 

@@ -44,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    with tempfile.TemporaryDirectory(prefix="sentinel-rerank-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="varro-rerank-", ignore_cleanup_errors=True) as tmp:
         os.environ["DATA_DIR"] = str(Path(tmp) / "data")
         os.environ["AUTO_SUMMARIES"] = "false"
         os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")

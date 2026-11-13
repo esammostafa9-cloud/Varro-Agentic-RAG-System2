@@ -298,7 +298,7 @@ def main() -> None:
     args = parser.parse_args()
     stages = sorted(set(args.at or [max(1, args.docs // 8), args.docs // 2, args.docs]))
 
-    data_dir = Path(tempfile.mkdtemp(prefix="sentinel-scale-"))
+    data_dir = Path(tempfile.mkdtemp(prefix="varro-scale-"))
     os.environ.update({"DATA_DIR": str(data_dir), "AUTO_SUMMARIES": "false", "TEAM_MODE": "false"})
     sys.path.insert(0, str(ROOT))
     from fastapi.testclient import TestClient

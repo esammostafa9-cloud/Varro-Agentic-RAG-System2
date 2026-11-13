@@ -91,6 +91,17 @@ class TestFetchPage:
         with pytest.raises(ValidationError, match="too large"):
             web.fetch_page("https://example.com/bomb")
 
+    def test_a_corrupt_compressed_page_is_a_clear_error(self, serve):
+        serve(
+            lambda req: httpx.Response(
+                200,
+                headers={"content-type": "text/html", "content-encoding": "gzip"},
+                stream=httpx.ByteStream(bytes([0x1F, 0x8B, 0x08, 0x00]) + b" this is not gzip at all"),
+            )
+        )
+        with pytest.raises(ValidationError, match="Could not load that page"):
+            web.fetch_page("https://example.com/broken")
+
     def test_asks_for_an_uncompressed_page_and_refuses_unknown_packing(self, serve):
         seen = {}
 

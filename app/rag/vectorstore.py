@@ -12,6 +12,7 @@ from langchain_core.documents import Document
 from app.config import settings
 from app.rag import embeddings
 
+# Named after the app's earlier name (Sentinel): renaming it would orphan every indexed passage.
 COLLECTION_NAME = "sentinel_chunks"
 NO_PAGE = 0  # Chroma metadata cannot hold None; 0 means "this source has no pages".
 

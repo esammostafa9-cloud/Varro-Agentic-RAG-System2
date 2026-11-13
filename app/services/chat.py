@@ -164,10 +164,12 @@ def friendly_error(exc: Exception, fallback: str = "Could not generate an answer
     return fallback
 
 
-def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]) -> Iterator[str]:
-    """Stream one answer over `passages`, collecting its text in `parts`."""
+def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]):
+    """Stream one answer over `passages`, collecting its text in `parts`. Returns True when the
+    model stopped at its length limit."""
     if not passages:
-        return
+        return False
+    cut = False
     messages = prompts.build_answer_messages(
         [(p.n, p.filename, p.page, p.text) for p in passages],
         turn.history,
@@ -179,6 +181,9 @@ def _answer(turn: PreparedTurn, passages: list[Passage], parts: list[str]) -> It
         if text:
             parts.append(text)
             yield _sse("token", {"text": text})
+        meta = getattr(chunk, "response_metadata", None) or {}
+        cut = cut or (meta.get("finish_reason") or meta.get("done_reason")) == "length"
+    return cut
 
 
 def _research(turn: PreparedTurn, passages: list[Passage], answer: str) -> list[Passage] | None:
@@ -218,19 +223,26 @@ def stream(turn: PreparedTurn) -> Iterator[str]:
 
     parts: list[str] = []
     try:
-        yield from _answer(turn, passages, parts)
+        cut = yield from _answer(turn, passages, parts)
         wider = _research(turn, passages, "".join(parts).strip()) if settings.research else None
         if wider:
             # The first answer fell short: show a second, wider search and answer again (once).
             passages, parts = wider, []
             yield _sse("research", {"detail": "Searching further"})
             yield _sse("sources", {"sources": [p.public() for p in passages]})
-            yield from _answer(turn, passages, parts)
+            cut = yield from _answer(turn, passages, parts)
     except Exception as exc:
         logger.warning("Answer generation failed (%s)", type(exc).__name__)
         yield _sse("error", {"detail": friendly_error(exc)})
         return
-    if not "".join(parts).strip():
+    if cut and not "".join(parts).strip():
+        yield _sse("error", {"detail": prompts.OUT_OF_ROOM})
+        return
+    if cut:
+        note = f"\n\n{prompts.CUT_SHORT}"
+        parts.append(note)
+        yield _sse("token", {"text": note})
+    elif not "".join(parts).strip():
         # No passages, or the model sent nothing: say so rather than show an empty answer.
         parts = [prompts.NOT_FOUND]
         yield _sse("token", {"text": prompts.NOT_FOUND})
