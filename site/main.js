@@ -7,6 +7,9 @@
   var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   root.classList.add('js');
   if (still) root.classList.add('no-motion');
+  // A refresh starts at the top, not wherever the reader had scrolled to.
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  window.addEventListener('load', function () { if (!location.hash) window.scrollTo(0, 0); });
 
   function sleep(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
 
@@ -71,54 +74,6 @@
       picked.removeAllRanges();
       picked.addRange(range);
     }
-  }
-
-  /* ---------- The live answer: typed, cited, highlighted, again ---------- */
-  function liveAnswer() {
-    if (still) return;
-    var answer = document.querySelector('.live-a');
-    var parts = ['.t1', '.t2', '.t3'].map(function (s) { return answer.querySelector(s); });
-    var texts = parts.map(function (el) { return el.textContent; });
-    var cites = [answer.querySelector('.c1'), answer.querySelector('.c2')];
-    var mark = document.querySelector('.hl');
-
-    async function type(el, text) {
-      for (var i = 1; i <= text.length; i++) {
-        el.textContent = text.slice(0, i);
-        await sleep(text.charAt(i - 1) === ' ' ? 34 : 22);
-      }
-    }
-    function reset() {
-      parts.forEach(function (el) { el.textContent = ''; });
-      cites.forEach(function (c) { c.style.opacity = '0'; c.classList.remove('pop'); });
-      mark.classList.remove('marking');
-      mark.style.backgroundSize = '0% 100%';
-    }
-    function cite(c) {
-      c.style.opacity = '1';
-      void c.offsetWidth; // restart the animation
-      c.classList.add('pop');
-    }
-    async function loop() {
-      for (;;) {
-        reset();
-        answer.classList.add('typing');
-        await sleep(900);
-        await type(parts[0], texts[0]);
-        cite(cites[0]);
-        mark.style.backgroundSize = '';
-        mark.classList.add('marking');
-        await sleep(350);
-        await type(parts[1], texts[1]);
-        cite(cites[1]);
-        await sleep(250);
-        await type(parts[2], texts[2]);
-        answer.classList.remove('typing');
-        await sleep(5200);
-        while (document.hidden) await sleep(1000);
-      }
-    }
-    loop();
   }
 
   /* ---------- The wheel: screens on a slowly turning ring ---------- */
@@ -396,10 +351,213 @@
     });
   }
 
+  /* ---------- In-page links: scroll there without leaving a #hash behind ---------- */
+  function inPageLinks() {
+    document.querySelectorAll('a[href^="#"]').forEach(function (link) {
+      link.addEventListener('click', function (e) {
+        var id = link.getAttribute('href').slice(1);
+        var target = id ? document.getElementById(id) : null;
+        if (!target) return;
+        e.preventDefault();
+        target.scrollIntoView({ behavior: still ? 'auto' : 'smooth' });
+        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+        target.focus({ preventScroll: true });
+      });
+    });
+  }
+
+  /* ---------- GitHub stars, from GitHub's public API (kept for an hour) ---------- */
+  function githubStars() {
+    var box = document.getElementById('gh-stars');
+    var out = document.getElementById('gh-count');
+    if (!box || !window.fetch) return;
+    function show(n) {
+      if (typeof n !== 'number' || n < 0) return;
+      out.textContent = n < 1000 ? String(n) : (n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, '') + 'k';
+      box.hidden = false;
+    }
+    var key = 'varro.stars';
+    try {
+      var kept = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (kept && Date.now() - kept.at < 3600e3) { show(kept.n); return; }
+    } catch (e) { /* storage blocked: ask GitHub */ }
+    fetch('https://api.github.com/repos/esammostafa9-cloud/Varro-Agentic-RAG-System2', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return; // a private repository, or the hourly limit: the button stays plain
+        show(data.stargazers_count);
+        try { sessionStorage.setItem(key, JSON.stringify({ n: data.stargazers_count, at: Date.now() })); } catch (e) { /* fine */ }
+      })
+      .catch(function () { /* offline: the button stays plain */ });
+  }
+
+  /* ---------- Hero: a stack of pages in points, turning; a scan lights the cited passage ---------- */
+  function scene() {
+    var canvas = document.getElementById('scene');
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var tagA = document.getElementById('tag-a');
+    var tagB = document.getElementById('tag-b');
+    var PAGES = 5;
+    var GAP = 0.15; // height between sheets
+    var W = 0.5;
+    var H = 0.68;
+    var pts = [];
+    var corners = []; // each sheet's four corners, drawn as an opaque page under its points
+    var anchorA = null;
+    var anchorB = null;
+    var seed = 7;
+    function rand() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; } // the same scene every visit
+
+    // Each sheet lies flat (x across, z down the page), a little turned and shifted from the one below.
+    function sheet(p) {
+      var turn = (p - 2) * 0.11;
+      var shiftX = (p - 2) * 0.05;
+      var shiftZ = (2 - p) * 0.035;
+      var y = p * GAP;
+      var top = p === PAGES - 1;
+      function at(u, v) {
+        return { x: u * Math.cos(turn) - v * Math.sin(turn) + shiftX, y: y, z: u * Math.sin(turn) + v * Math.cos(turn) + shiftZ };
+      }
+      function add(u, v, kind) {
+        var q = at(u, v);
+        q.v = v; q.kind = kind; q.top = top; q.layer = p;
+        pts.push(q);
+      }
+      var e, f;
+      corners[p] = [at(-W, -H), at(W, -H), at(W, H), at(-W, H)];
+      for (e = -W; e <= W; e += 0.02) { add(e, -H, 0); add(e, H, 0); }
+      for (f = -H; f <= H; f += 0.02) { add(-W, f, 0); add(W, f, 0); }
+      var row = 0;
+      for (var r = -H + 0.1; r < H - 0.06; r += 0.068, row++) {
+        if (row % 6 === 5) continue; // a paragraph break
+        var length = (row % 6 === 4 ? 0.35 : 0.72) + rand() * 0.2;
+        var passage = top && row >= 6 && row <= 8;
+        for (var c = -W + 0.07; c < -W + 0.07 + length * (2 * W - 0.14); c += 0.016) {
+          add(c, r + (rand() - 0.5) * 0.006, passage ? 2 : 1);
+        }
+        if (passage && row === 7) anchorA = at(0.1, r);
+      }
+      if (p === 0) anchorB = at(-W, H * 0.7);
+    }
+    for (var p = 0; p < PAGES; p++) sheet(p);
+
+    var width = 0, height = 0, ratio = 1;
+    function size() {
+      ratio = Math.min(window.devicePixelRatio || 1, 2);
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+
+    var yaw = -0.55;
+    var pitch = 0.92;
+    var lookX = 0, lookY = 0, aimX = 0, aimY = 0;
+    var start = performance.now();
+    var running = false;
+
+    function project(pt, cy, sy, cp, sp, scale) {
+      // Turn around the vertical axis, tilt towards the viewer, then perspective.
+      var x = pt.x * cy - pt.z * sy;
+      var z = pt.x * sy + pt.z * cy;
+      var yy = pt.y - GAP * 2;
+      var y2 = yy * cp - z * sp;
+      var z2 = yy * sp + z * cp;
+      var d = 3.4 / (3.4 + z2);
+      return { x: width / 2 + x * scale * d, y: height * 0.53 - y2 * scale * d, d: d, z: z2 };
+    }
+
+    function place(tag, q, on) {
+      tag.style.transform = 'translate(' + q.x.toFixed(1) + 'px, ' + q.y.toFixed(1) + 'px)';
+      tag.classList.toggle('on', on);
+    }
+
+    function draw(now) {
+      var t = (now - start) / 1000;
+      if (!still) {
+        lookX += (aimX - lookX) * 0.05;
+        lookY += (aimY - lookY) * 0.05;
+      }
+      var a = yaw + (still ? 0 : t * 0.09) + lookX * 0.35;
+      var b = pitch + lookY * 0.12;
+      var cy = Math.cos(a), sy = Math.sin(a), cp = Math.cos(b), sp = Math.sin(b);
+      var scale = Math.min(width, height * 1.2) * 0.5;
+      // The scan runs down the top page every 6 seconds; the passage stays lit once it has passed.
+      var cycle = still ? 1 : (t % 6) / 6;
+      var scanV = -0.75 + cycle * 1.6;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      var layer = -1;
+      for (var i = 0; i < pts.length; i++) {
+        var pt = pts[i];
+        if (pt.layer !== layer) {
+          // Sheets are drawn bottom to top, each covering the one beneath: the camera looks down on the stack.
+          layer = pt.layer;
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          corners[layer].forEach(function (k, n) {
+            var c = project(k, cy, sy, cp, sp, scale);
+            if (n) ctx.lineTo(c.x, c.y); else ctx.moveTo(c.x, c.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = layer === PAGES - 1 ? 'rgb(18, 24, 28)' : 'rgb(13, 18, 21)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(160, 178, 188, ' + (0.14 + 0.1 * layer / (PAGES - 1)) + ')';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        var q = project(pt, cy, sy, cp, sp, scale);
+        var depth = Math.max(0.18, Math.min(1, 1.25 - q.z * 0.9));
+        var near = pt.top ? Math.max(0, 1 - Math.abs(pt.v - scanV) / 0.06) : 0;
+        var lit = pt.kind === 2 && (still || scanV > pt.v);
+        if (lit || near > 0) {
+          ctx.globalAlpha = lit ? 0.95 : 0.35 + near * 0.6;
+          ctx.fillStyle = '#c8ef5d';
+        } else {
+          ctx.globalAlpha = (pt.kind === 0 ? 0.5 : 0.55) * depth * (0.45 + 0.55 * pt.layer / (PAGES - 1));
+          ctx.fillStyle = 'rgb(160, 178, 188)';
+        }
+        var s2 = (pt.kind === 0 ? 1.3 : 1.15) * q.d;
+        ctx.fillRect(q.x, q.y, s2, s2);
+      }
+      ctx.globalAlpha = 1;
+      place(tagA, project(anchorA, cy, sy, cp, sp, scale), still || cycle > 0.62);
+      place(tagB, project(anchorB, cy, sy, cp, sp, scale), true);
+    }
+
+    function frame(now) {
+      if (!running) return;
+      draw(now);
+      requestAnimationFrame(frame);
+    }
+
+    size();
+    if (still) { draw(start); return; }
+    canvas.parentElement.addEventListener('pointermove', function (e) {
+      var box = canvas.getBoundingClientRect();
+      aimX = ((e.clientX - box.left) / box.width - 0.5) * 2;
+      aimY = ((e.clientY - box.top) / box.height - 0.5) * 2;
+    });
+    canvas.parentElement.addEventListener('pointerleave', function () { aimX = aimY = 0; });
+    window.addEventListener('resize', size);
+    function go(on) {
+      if (on && !running) { running = true; requestAnimationFrame(frame); }
+      if (!on) running = false;
+    }
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) { go(entries[0].isIntersecting); }).observe(canvas);
+    } else {
+      go(true);
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     reveals();
     copyButtons();
-    liveAnswer();
+    scene();
+    githubStars();
+    inPageLinks();
     wheel();
     wordmark();
   });

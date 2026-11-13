@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src https://api.github.com; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Varro RAG: ask your documents, check every answer</title>
 <meta name="description" content="A private research assistant that runs on your own computer. Every answer cites the passage it came from, and an agent drafts work you approve. Open source.">
@@ -33,7 +33,7 @@
       <li><a href="#team">Team mode</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
-    <a class="pill pill-solid nav-cta" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+    <a class="pill pill-ghost nav-gh" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span><span class="stars" id="gh-stars" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.81 4.21.61a.75.75 0 0 1 .41 1.28l-3.04 2.97.72 4.19a.75.75 0 0 1-1.09.79L8 12.34l-3.76 1.98a.75.75 0 0 1-1.09-.79l.72-4.19L.84 6.37a.75.75 0 0 1 .41-1.28l4.21-.61L7.33.67A.75.75 0 0 1 8 .25z"/></svg><span id="gh-count"></span><span class="sr-only"> stars</span></span></a>
   </nav>
 </header>
 
@@ -50,22 +50,11 @@
         </div>
       </div>
 
-      <figure class="live reveal" aria-label="An example answer: a question, an answer whose figures cite numbered passages, and the cited passage highlighted on its page.">
-        <div class="live-card live-chat">
-          <p class="live-label">Question</p>
-          <p class="live-q">How many trips did riders take in 2025, compared with 2024?</p>
-          <p class="live-label live-label-gap"><img src="varro-logo.svg" alt="" width="14" height="14"> Varro</p>
-          <p class="live-a">
-            <span class="type t1">Riders took 3.1 million trips in 2025</span><span class="cite c1">1</span><span class="type t2">, up from 2.2 million in 2024</span><span class="cite c2">2</span><span class="type t3">, an increase of about 42%.</span><span class="caret"></span>
-          </p>
-          <p class="live-sources"><span class="dot"></span> 2 sources cited</p>
-        </div>
-        <div class="live-card live-doc">
-          <p class="live-label">Source 1 · page 1</p>
-          <span class="doc-line w90"></span><span class="doc-line w70"></span>
-          <p class="doc-text"><mark class="hl">Riders took 3.1 million trips in 2025, an increase of 42 percent compared with 2024.</mark></p>
-          <span class="doc-line w80"></span><span class="doc-line w60"></span><span class="doc-line w75"></span>
-        </div>
+      <figure class="scene reveal" aria-label="A stack of document pages, drawn in points and turning slowly; a scan passes over the top page and lights up the passage an answer cites.">
+        <canvas id="scene"></canvas>
+        <div class="tag" id="tag-a"><span class="tag-dot"></span><span class="tag-box"><span>Cited passage [1]</span><strong>annual_report_2025.pdf · p. 1</strong></span></div>
+        <div class="tag tag-left" id="tag-b"><span class="tag-dot"></span><span class="tag-box"><span>Searched together</span><strong>BM25 + BGE embeddings</strong></span></div>
+        <img class="scene-still" src="img/answer.webp" width="1600" height="1000" alt="">
       </figure>
     </div>
 
