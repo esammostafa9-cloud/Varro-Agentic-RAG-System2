@@ -93,6 +93,13 @@ html:not(.js) .scene-still { display: block; height: auto; border-radius: 14px; 
 .tag-left .tag-box { left: auto; right: 14px; }
 .tag-left .tag-box::before { left: auto; right: -14px; border-left: 0; border-right: 1px solid var(--ring); transform: skewX(35deg); transform-origin: bottom right; }
 .tag-left .tag-dot { background: var(--text); box-shadow: 0 0 0 4px oklch(0.95 0.006 230 / 0.12); }
+/* A phone has no room beside the points: the cited-passage label becomes a caption under the pages.
+   (!important outranks the position main.js writes each frame.) */
+@media (max-width: 560px) {
+  .tag { top: auto; bottom: 0; transform: none !important; }
+  .tag-dot, .tag-box::before, #tag-b { display: none; }
+  .tag-box { position: static; opacity: 1; transform: none; }
+}
 
 /* Spec strip: labels over values, hairlines between */
 .specs { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 88px; padding: 28px 0 0; list-style: none; box-shadow: inset 0 1px 0 var(--line); }
@@ -178,7 +185,6 @@ html:not(.js) .wheel-caption { display: none; }
 .role { display: grid; grid-template-columns: 110px 1fr; align-items: start; gap: 16px; padding: 16px 0; box-shadow: inset 0 -1px 0 var(--line); font-size: 15.5px; color: var(--body); }
 .badge { justify-self: start; font-size: 15.5px; font-weight: 400; color: var(--text); }
 .who { display: block; margin-bottom: 2px; color: var(--text); }
-.who code { font-size: 0.82em; }
 .roles-pass { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
 .b-admin { color: var(--accent); }
 .guards { display: grid; gap: 10px; margin: 22px 0 0; padding: 0; list-style: none; }

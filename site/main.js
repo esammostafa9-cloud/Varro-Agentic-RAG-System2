@@ -481,6 +481,16 @@
     function place(tag, q, on) {
       tag.style.transform = 'translate(' + q.x.toFixed(1) + 'px, ' + q.y.toFixed(1) + 'px)';
       tag.classList.toggle('on', on);
+      // A label keeps to its own side of its point unless that runs off a narrow screen. It is
+      // measured once (its text never changes), so no frame waits on layout.
+      if (tag.boxW === undefined) {
+        tag.prefLeft = tag.classList.contains('tag-left');
+        tag.boxW = tag.lastElementChild.offsetWidth + 14;
+      }
+      var roomLeft = q.x, roomRight = width - q.x;
+      var fits = tag.prefLeft ? roomLeft >= tag.boxW : roomRight >= tag.boxW;
+      var left = fits ? tag.prefLeft : roomLeft > roomRight;
+      if (tag.isLeft !== left) { tag.isLeft = left; tag.classList.toggle('tag-left', left); }
     }
 
     // Paper: grey at the bottom of the stack, off-white on top, each sheet casting a soft shadow.
