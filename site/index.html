@@ -151,7 +151,16 @@
     <div class="wrap team">
       <div class="team-text">
         <h2 id="team-title" class="reveal">Bring your team in when you are ready</h2>
-        <p class="section-lede reveal">Varro starts as yours alone, with no sign-in. One setting gives everyone their own account, a role in each workspace and private conversations.</p>
+        <p class="section-lede reveal">Varro starts as yours alone, with no sign-in. Team mode gives everyone their own account, a role in each workspace and private conversations. See it first with a ready-made team.</p>
+
+        <div class="demo reveal">
+          <strong class="demo-title">See it with a ready-made team</strong>
+          <span class="demo-text">From the project folder, after installing it (see Get started):</span>
+          <div class="code"><pre><code>python -m app.demo</code></pre><button class="copy" type="button" aria-label="Copy the demo command">Copy</button></div>
+          <span class="demo-text">Then open <code>http://localhost:8000</code> and sign in as any of the people beside this. The demo keeps its own folder, <code>demo-data/</code>, so your documents are never touched; <code>--reset</code> starts it over.</span>
+        </div>
+
+        <p class="howto-head reveal">Using it for your own team</p>
         <ol class="howto">
           <li class="reveal">
             <span class="howto-n">1</span>
@@ -173,12 +182,13 @@ docker compose logs varro</code></pre><button class="copy" type="button" aria-la
         </ol>
       </div>
 
-      <div class="roles reveal" aria-label="Roles in a workspace">
-        <p class="roles-head"><span>Role</span><span>What they can do</span></p>
-        <div class="role"><span class="badge b-view">Viewer</span><span>Reads documents and tasks, and asks questions. Changes nothing.</span></div>
-        <div class="role"><span class="badge b-member">Member</span><span>Their own tasks and the ones given to them.</span></div>
-        <div class="role"><span class="badge b-manager">Manager</span><span>Assigns tasks and approves drafts for others.</span></div>
-        <div class="role"><span class="badge b-admin">Admin</span><span>People, models and settings; every workspace.</span></div>
+      <div class="roles reveal" aria-label="The demo's people, one for each role">
+        <p class="roles-head"><span>In the demo</span><span>Signs in as · can do</span></p>
+        <div class="role"><span class="badge b-admin">Admin</span><span><span class="who">Ada Admin · <code>admin@demo.example</code></span>People, models and settings; every workspace.</span></div>
+        <div class="role"><span class="badge b-manager">Manager</span><span><span class="who">Maya Manager · <code>maya@demo.example</code></span>Reviews drafts and assigns tasks to others.</span></div>
+        <div class="role"><span class="badge b-member">Member</span><span><span class="who">Sam Member · <code>sam@demo.example</code></span>Works on the tasks in their inbox.</span></div>
+        <div class="role"><span class="badge b-view">Viewer</span><span><span class="who">Vic Viewer · <code>vic@demo.example</code></span>Reads and asks questions; changes nothing.</span></div>
+        <p class="roles-pass">Password for all four: <code>varro-demo-2026</code>. For this local demo only.</p>
         <ul class="guards">
           <li>Conversations stay private to whoever started them</li>
           <li>The agent never has more rights than the person using it</li>
@@ -211,7 +221,7 @@ cp .env.example .env
 uvicorn app.main:app</code></pre><button class="copy" type="button" aria-label="Copy the Python commands">Copy</button></div>
         </div>
       </div>
-      <p class="start-note reveal">Then open <code>http://localhost:8000</code> and paste a Groq key in Settings (free at console.groq.com). For a ready-made team with people in every role, run <code>python -m app.demo</code>.</p>
+      <p class="start-note reveal">Then open <code>http://localhost:8000</code> and paste a Groq key in Settings (free at console.groq.com). To see team mode first, try the <a href="#team">ready-made team</a>.</p>
     </div>
   </section>
 </main>
