@@ -354,7 +354,7 @@ def main(argv=None) -> int:
     print(f"Starting Varro at http://localhost:{args.port} (Ctrl+C to stop) ...", flush=True)
     import uvicorn
 
-    uvicorn.run("app.main:app", host="127.0.0.1", port=args.port)
+    uvicorn.run("app.main:app", host="127.0.0.1", port=args.port, server_header=False)
     return 0
 
 
