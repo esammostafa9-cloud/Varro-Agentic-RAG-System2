@@ -119,7 +119,7 @@ def fetch_page(url: str) -> FetchedPage:
     """Download a page, re-checking every redirect hop against private-network rules."""
     try:
         return _fetch(url)
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, zlib.error) as exc:  # zlib: a corrupt compressed body
         raise ValidationError("Could not load that page. Check the address and try again.") from exc
 
 

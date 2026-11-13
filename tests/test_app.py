@@ -238,10 +238,12 @@ class TestModelFactory:
         # At 800, GPT-OSS ran out mid-reasoning before calling a tool, and the turn read as
         # "the documents don't say". It keeps the configured temperature and full reasoning.
         assert agent.max_tokens == llm.AGENT_MAX_TOKENS and agent.reasoning_effort is None
-        assert llm.build_chat_model("groq").max_tokens == 800  # plain answers keep the setting
+        # Plain answers reason first too: at least CHAT_MAX_TOKENS, so they don't come back empty.
+        assert llm.build_chat_model("groq").max_tokens == llm.CHAT_MAX_TOKENS
         assert llm.build_chat_model("ollama", "agent").num_predict == llm.AGENT_MAX_TOKENS
         monkeypatch.setattr(app_env, "llm_max_tokens", 6000)
         assert llm.build_chat_model("groq", "agent").max_tokens == 6000  # a larger limit is kept
+        assert llm.build_chat_model("groq").max_tokens == 6000
 
     def test_missing_groq_key_is_unavailable(self, client, app_env, monkeypatch):
         import pytest
@@ -339,6 +341,27 @@ class TestPasswordProtection:
                 == 200
             )
             assert c.get("/api/workspaces", headers=self._basic(self.PASSWORD)).status_code == 200
+
+    def test_guessing_the_password_is_stopped(self, app_env, monkeypatch):
+        from app.main import PasswordMiddleware
+
+        with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            for _ in range(PasswordMiddleware.MAX_FAILURES):
+                assert c.get("/api/health/x", headers=self._basic("a wrong guess")).status_code == 401
+            # Locked out now, even with the right password, and told when to come back.
+            locked = c.get("/", headers=self._basic(self.PASSWORD))
+            assert locked.status_code == 429 and locked.headers["retry-after"] == str(
+                PasswordMiddleware.WINDOW
+            )
+            assert c.get("/api/health").status_code == 200  # the host's health check stays open
+
+    def test_a_first_request_without_a_password_is_not_a_failed_guess(self, app_env, monkeypatch):
+        from app.main import PasswordMiddleware
+
+        with self._client(app_env, monkeypatch, self.PASSWORD) as c:
+            for _ in range(PasswordMiddleware.MAX_FAILURES + 5):
+                assert c.get("/").status_code == 401  # the browser's prompt, every time
+            assert c.get("/", headers=self._basic(self.PASSWORD)).status_code == 200
 
     def test_health_check_stays_open_for_the_host(self, app_env, monkeypatch):
         with self._client(app_env, monkeypatch, self.PASSWORD) as c:

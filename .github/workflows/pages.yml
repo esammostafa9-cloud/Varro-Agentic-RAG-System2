@@ -5,7 +5,7 @@ name: Landing page
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/demo.webp, docs/architecture.png, docs/social-preview.png, .github/workflows/pages.yml]
+    paths: [site/**, static/fonts/**, docs/varro-logo.svg, docs/architecture.png, docs/social-preview.png, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +17,9 @@ concurrency:
 
 jobs:
   build:
+    # GitHub Pages needs a public repository on the free plan: while this one is private the
+    # page is not published, and the workflow skips itself instead of failing.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,7 +30,7 @@ jobs:
           mkdir -p _site/fonts
           cp -r site/. _site/
           cp static/fonts/*.woff2 static/fonts/LICENSE.txt _site/fonts/
-          cp docs/varro-logo.svg docs/architecture.png docs/demo.webp docs/social-preview.png _site/
+          cp docs/varro-logo.svg docs/architecture.png docs/social-preview.png _site/
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

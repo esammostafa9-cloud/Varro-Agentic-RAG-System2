@@ -1,3 +1,3 @@
 """Varro RAG: local-first, citation-grounded question answering over your documents."""
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"

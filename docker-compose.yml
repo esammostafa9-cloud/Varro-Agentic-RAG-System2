@@ -1,7 +1,7 @@
 services:
   varro:
     build: .
-    image: varro-rag:2.0.0
+    image: varro-rag:2.0.1
     # Reachable from this computer only, like the app run directly.
     ports:
       - "127.0.0.1:8000:8000"

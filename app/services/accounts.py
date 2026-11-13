@@ -410,7 +410,8 @@ def export_person(user_id: str, *, open_only: bool = True) -> dict:
 
     A person downloading their own data gets what is in the workspaces they can open now: one
     they were removed from is no longer theirs to read. An admin answering a request to see
-    someone's data passes open_only=False and gets all of it."""
+    someone's data passes open_only=False and gets all of it, except that conversations are
+    private: for an active person, who can download their own, only their number is given."""
     person = get_user(user_id)
     with db.connect() as conn:
         if conn.execute("SELECT deleted_at FROM users WHERE id = ?", (user_id,)).fetchone()["deleted_at"]:
@@ -528,7 +529,8 @@ def export_person(user_id: str, *, open_only: bool = True) -> dict:
         "person": {k: person[k] for k in ("name", "email", "role", "active", "created_at", "last_login_at")}
         | {"preferences": preferences(user_id)},
         "workspaces": workspaces,
-        "conversations": conversations,
+        "conversations": conversations if open_only or not person["active"] else [],
+        **({"conversations_left_out": len(conversations)} if not open_only and person["active"] else {}),
         "tasks": tasks,
         "comments": comments,
         "questions_sent_to_managers": questions,

@@ -338,8 +338,8 @@ def _ingest(
 # needs the machine too. Summaries (a model call each) run on their own worker.
 def _new_workers() -> tuple[ThreadPoolExecutor, ThreadPoolExecutor]:
     return (
-        ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentinel-reader"),
-        ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentinel-summary"),
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix="varro-reader"),
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix="varro-summary"),
     )
 
 

@@ -40,7 +40,7 @@ from app.config import BASE_DIR, settings
 FORMAT = 1
 DEFAULT_OUT = BASE_DIR / "backups"
 NAME_PREFIX = "varro-backup-"
-DATABASE = "sentinel.db"
+DATABASE = "sentinel.db"  # see Settings.db_path
 MANIFEST = "manifest.json"
 # Stored files are named by the app (documents.STORAGE_EXT): nothing else is taken from a zip.
 _UPLOAD = re.compile(r"^uploads/[a-f0-9]{32}\.(?:pdf|docx|txt|md)$")
@@ -90,7 +90,7 @@ def create(out_dir: Path = DEFAULT_OUT, keep: int | None = None) -> Path:
     files: dict[str, dict] = {}
     missing: list[str] = []
     try:
-        with tempfile.TemporaryDirectory(prefix="sentinel-backup-") as work:
+        with tempfile.TemporaryDirectory(prefix="varro-backup-") as work:
             snapshot = Path(work) / DATABASE
             names = _snapshot(snapshot)
             with zipfile.ZipFile(partial, "w", allowZip64=True) as zf:
@@ -152,7 +152,7 @@ def verify(path: Path) -> dict:
                 with zf.open(name) as f:
                     if _sha256(f) != (info["sha256"], info["size"]):
                         raise BackupError(f"{name} is damaged (its checksum doesn't match).")
-            with tempfile.TemporaryDirectory(prefix="sentinel-verify-") as work:
+            with tempfile.TemporaryDirectory(prefix="varro-verify-") as work:
                 database = Path(work) / DATABASE
                 with zf.open(DATABASE) as src, database.open("wb") as dst:
                     shutil.copyfileobj(src, dst, _CHUNK)
@@ -182,7 +182,7 @@ def restore(path: Path, replace: bool = False, progress=print) -> dict:
     aside = data.with_name(f"{data.name}-before-restore-{stamp}") if in_use else None
     data.parent.mkdir(parents=True, exist_ok=True)
     # Unpacked next to the data folder, so moving it into place is a rename on the same disk.
-    with tempfile.TemporaryDirectory(prefix="sentinel-restore-", dir=data.parent) as work:
+    with tempfile.TemporaryDirectory(prefix="varro-restore-", dir=data.parent) as work:
         staged = Path(work) / "data"
         (staged / "uploads").mkdir(parents=True)
         with zipfile.ZipFile(path) as zf:

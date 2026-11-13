@@ -27,6 +27,11 @@ ANSWERS_ONLY_READ = (
     "Turn on Agent mode to draft tasks, change the board or save notes."
 )
 MISSING_PREFIX = "The documents do not cover:"
+# A reply the model stopped at its length limit: an empty one is not "the documents don't say".
+OUT_OF_ROOM = (
+    "The model ran out of room before it could answer. Please try again, or ask a narrower question."
+)
+CUT_SHORT = "Note from Varro: the model reached its length limit, so this answer may be cut short."
 
 PLAN_SYSTEM = (
     "You turn a user's question into search queries for a document search engine. "

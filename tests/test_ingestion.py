@@ -51,6 +51,26 @@ class TestParse:
             ingestion.parse("pdf", path)
         assert fake_ocr.pages_read == 0  # refused before any slow work
 
+    def test_figure_pages_beyond_the_limit_dont_refuse_a_document_with_text(
+        self, tmp_path, fake_ocr, monkeypatch
+    ):
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "max_ocr_pages", 2)
+        path = _write(tmp_path, "report.pdf", make_pdf([["A real text layer."], [], [], []]))
+        parsed = ingestion.parse("pdf", path)
+        assert parsed.pages[0].text.startswith("A real text layer.")
+        assert parsed.ocr_pages == (2, 3)  # the first two empty pages, up to the limit
+        assert parsed.pages[3].text == ""
+
+    def test_pages_are_rendered_one_at_a_time(self, tmp_path):
+        import types
+
+        path = _write(tmp_path, "scan.pdf", make_blank_pdf(2))
+        pages = pdf.render_for_ocr(path, [1, 2])
+        assert isinstance(pages, types.GeneratorType)  # never the whole scan in memory at once
+        assert [image.size[0] > 0 for image in pages] == [True, True]
+
     # Lines the engine's defaults misread: words run together, or a whole line turned to gibberish.
     SCANNED_LINES = (
         "Kestrel Mobility safety notice.",

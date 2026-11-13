@@ -536,7 +536,7 @@ def main(argv=None) -> int:
         parser.error("--attacks runs on its own (with --only for some of its attacks)")
 
     # Chroma may still hold its files open on Windows when we finish, hence ignore_cleanup_errors.
-    with tempfile.TemporaryDirectory(prefix="sentinel-eval-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="varro-eval-", ignore_cleanup_errors=True) as tmp:
         return _run(parser, args, Path(tmp))
 
 

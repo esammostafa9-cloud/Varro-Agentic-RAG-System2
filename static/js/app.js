@@ -50,6 +50,7 @@ const messageSources = new WeakMap();
 
 /* ---------- Small helpers ---------- */
 
+// Keys carry the app's earlier name (Sentinel), so people's saved preferences survive the rename.
 const store = {
   get(key) {
     try { return localStorage.getItem(`sentinel.${key}`); } catch { return null; }
@@ -2559,7 +2560,7 @@ function setupAccount() {
     if (!$('pw-cancel').hidden) return;
     e.preventDefault();
   });
-  window.addEventListener('sentinel:password-change', () => {
+  window.addEventListener('varro:password-change', () => {
     if (!$('password-dialog').open) openPasswordDialog(true);
   });
   $('password-form').addEventListener('submit', async (e) => {
@@ -2587,7 +2588,7 @@ function setupAccount() {
     }
   });
   // A session that ends while the page is open (signed out elsewhere, deactivated, expired).
-  window.addEventListener('sentinel:signed-out', () => {
+  window.addEventListener('varro:signed-out', () => {
     if (state.teamMode && $('auth-screen').hidden) showAuth(false);
   });
 }

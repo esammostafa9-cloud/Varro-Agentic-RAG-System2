@@ -1,14 +1,15 @@
 # Running and maintaining Varro RAG
 
-## Local models with Ollama (experimental)
+## Local models (planned)
 
-Not yet evaluated, and listed as future work in the README: answers and Agent mode have only been measured with GPT-OSS 120B on Groq. To try it anyway:
+An Ollama provider is in the code, but Settings lists it as currently unavailable and the app never uses it: answers and Agent mode have only been measured with GPT-OSS on Groq. It will be offered once it has been evaluated (see Future work in the README). Embeddings, search and reranking already run locally either way.
 
-1. Install [Ollama](https://ollama.com) and pull a model: `ollama pull llama3.1:8b`
-2. Make sure Ollama is running, then pick **Ollama (this computer)** from the model menu in the header, or set `LLM_PROVIDER=ollama` in `.env`.
+## Troubleshooting
 
-Embeddings always run locally, so in this mode no document text leaves your machine.
-
+- **Windows: `WinError 4551`, "An Application Control policy has blocked this file"** when the app starts. Windows Smart App Control is blocking PyTorch's libraries, which it doesn't recognise yet. Run Varro with Docker instead (see the README), which needs no Python libraries on Windows itself.
+- **The first start is slow.** It downloads the embedding model (about 130 MB) and the reranker (about 1.1 GB) once; later starts take seconds. With Docker they are kept in the `varro-models` volume.
+- **"Groq's rate limit was reached".** The free tier allows about 200,000 tokens a day; Settings → Usage shows what has been used. Wait, or use a paid Groq tier.
+- **The page says the server can't be reached.** Check the terminal (or `docker compose logs varro`) for the reason; a missing or mistyped setting in `.env` is reported there when the app starts.
 
 ## Backups
 

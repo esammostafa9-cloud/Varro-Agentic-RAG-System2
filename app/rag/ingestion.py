@@ -42,6 +42,10 @@ def parse(kind: str, path: Path) -> ParsedDocument:
     if kind == "pdf":
         texts = pdf.extract_pages(path)
         scanned = [i + 1 for i, t in enumerate(texts) if not t.strip()]
+        if len(scanned) < len(texts):
+            # It has a text layer elsewhere: empty pages are mostly figures, so read the first
+            # ones up to the cap rather than refuse the document.
+            scanned = scanned[: settings.max_ocr_pages]
         read = _ocr_pages(path, scanned, texts) if scanned and ocr.available() else {}
         if not any(t.strip() for t in texts):
             hint = (

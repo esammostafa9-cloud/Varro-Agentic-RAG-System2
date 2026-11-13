@@ -124,11 +124,17 @@ class ScriptedChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
         text = self._reply(messages)
+        # CUT_OFF, or (text, CUT_OFF): a reply that stopped at the length limit.
+        cut = text is CUT_OFF or (isinstance(text, tuple) and text[1] is CUT_OFF)
+        text = "" if text is CUT_OFF else (text[0] if isinstance(text, tuple) else text)
         for piece in re.split(r"(\s+)", text):
             if piece:
                 yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
-        # Providers report what a streamed reply used in its last chunk.
-        yield ChatGenerationChunk(message=AIMessageChunk(content="", usage_metadata=FAKE_USAGE))
+        # Providers report why a streamed reply stopped, and what it used, in its last chunk.
+        meta = {"finish_reason": "length" if cut else "stop"}
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content="", usage_metadata=FAKE_USAGE, response_metadata=meta)
+        )
 
     def calls_of(self, kind: str) -> list[dict]:
         return [c for c in self.calls if c["kind"] == kind]

@@ -12,9 +12,9 @@ export class ApiError extends Error {
 /** The session ended (or never began): the app listens for this and shows the sign-in screen. */
 function signedOut(data, status) {
   if (status === 401 && data && data.code === 'auth_required') {
-    window.dispatchEvent(new CustomEvent('sentinel:signed-out'));
+    window.dispatchEvent(new CustomEvent('varro:signed-out'));
   } else if (status === 403 && data && data.code === 'password_change_required') {
-    window.dispatchEvent(new CustomEvent('sentinel:password-change'));
+    window.dispatchEvent(new CustomEvent('varro:password-change'));
   }
 }
 

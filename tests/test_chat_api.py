@@ -404,3 +404,35 @@ class TestAnswersOnlyRead:
         events = parse_sse(_ask(client, conv, "How many heads?").text)
         text = "".join(e["data"]["text"] for e in events if e["event"] == "token")
         assert prompts.ANSWERS_ONLY_READ not in text
+
+
+class TestLengthLimit:
+    """A reply that stopped at the model's length limit is not "the documents don't say"."""
+
+    def test_an_empty_cut_off_reply_is_an_error_not_a_refusal(self, client, workspace_id, upload, fake_llm):
+        from app.rag import prompts
+        from tests.conftest import CUT_OFF
+
+        upload(workspace_id, "paper.pdf", PDF)
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = [CUT_OFF]
+        events = parse_sse(_ask(client, conv, "How many heads?").text)
+        assert events[-1] == {"event": "error", "data": {"detail": prompts.OUT_OF_ROOM}}
+        assert not any(e["event"] == "token" and prompts.NOT_FOUND in e["data"]["text"] for e in events)
+        assert client.get(f"/api/conversations/{conv}/messages").json()["messages"] == []
+
+    def test_a_cut_short_answer_says_so(self, client, workspace_id, upload, fake_llm):
+        from app.rag import prompts
+        from tests.conftest import CUT_OFF
+
+        upload(workspace_id, "paper.pdf", PDF)
+        conv = _new_conversation(client, workspace_id)
+        fake_llm.answers = [("The base model uses eight heads [2] and", CUT_OFF)]
+        events = parse_sse(_ask(client, conv, "How many heads?").text)
+        text = "".join(e["data"]["text"] for e in events if e["event"] == "token")
+        assert text.endswith(prompts.CUT_SHORT) and events[-1]["event"] == "done"
+
+    def test_answers_get_room_to_reason(self, client):
+        from app.rag import llm
+
+        assert llm.build_chat_model("groq").max_tokens >= llm.CHAT_MAX_TOKENS

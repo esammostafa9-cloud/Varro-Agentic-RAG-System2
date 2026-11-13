@@ -212,6 +212,7 @@ class Settings(BaseSettings):
     @property
     def db_path(self) -> Path:
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        # Named after the app's earlier name (Sentinel): renaming it would orphan existing databases.
         return self.data_dir / "sentinel.db"
 
 

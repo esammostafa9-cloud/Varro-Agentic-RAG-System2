@@ -21,6 +21,7 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 KEY_FILE = "secret.key"
+# From the app's earlier name (Sentinel): changing it would make every saved API key unreadable.
 _SALT = b"sentinel-rag/secret-key/v1"
 _lock = threading.Lock()
 _warned = False
