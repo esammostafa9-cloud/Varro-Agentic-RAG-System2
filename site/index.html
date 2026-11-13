@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Varro RAG: ask your documents, check every answer</title>
-<meta name="description" content="A private research assistant that runs on your own computer. Every answer cites the passage it came from, and an agent drafts tasks you approve. Open source.">
+<meta name="description" content="A private research assistant that runs on your own computer. Every answer cites the passage it came from, and an agent drafts work you approve. Open source.">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#161b26">
 <meta property="og:title" content="Varro RAG">
 <meta property="og:description" content="Ask your documents. Check every answer. A local-first RAG app with cited answers, reviewed tasks and a role-limited agent.">
 <meta property="og:image" content="https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/social-preview.png">
@@ -15,204 +16,240 @@
 <link rel="preload" href="fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script src="main.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 
-<header class="top">
+<div class="backdrop" aria-hidden="true"><span class="glow glow-a"></span><span class="glow glow-b"></span><span class="grid-dots"></span></div>
+
+<header class="top" id="top-bar">
   <nav class="wrap nav" aria-label="Main">
     <a class="brand" href="#top" aria-label="Varro RAG, back to the top">
-      <img src="varro-logo.svg" alt="" width="28" height="28">
+      <img src="varro-logo.svg" alt="" width="26" height="26">
       <span>Varro RAG</span>
     </a>
     <ul class="nav-links">
       <li><a href="#features">Features</a></li>
       <li><a href="#how">How it works</a></li>
-      <li><a href="#results">Results</a></li>
+      <li><a href="#team">Team mode</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
-    <a class="btn btn-quiet nav-gh" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2">GitHub</a>
+    <a class="pill pill-solid nav-cta" href="#start">Run it</a>
   </nav>
 </header>
 
 <main id="main">
+  <!-- Hero -->
   <section class="hero" id="top">
-    <div class="wrap hero-text">
-      <p class="kicker">Local-first document assistant</p>
-      <h1>Ask your documents.<br><span class="mark">Check every answer.</span></h1>
-      <p class="lede">Varro answers questions from your own files and cites the passage behind every claim. Click a citation and the page opens with that passage highlighted. It runs on your computer, and nothing it drafts takes effect until you approve it.</p>
-      <div class="cta">
-        <a class="btn btn-primary" href="#start">Get started</a>
-        <a class="btn btn-quiet" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2">View the code</a>
+    <div class="wrap hero-grid">
+      <div class="hero-text">
+        <p class="kicker reveal">Local-first document assistant</p>
+        <h1 class="reveal">Ask your documents.<br><span class="sweep">Check every answer.</span></h1>
+        <p class="lede reveal">Varro answers from your own files and cites the passage behind every claim. Click a citation and the page opens with that passage highlighted. It runs on your computer, and nothing its agent drafts takes effect until you approve it.</p>
+        <div class="cta reveal">
+          <a class="pill pill-solid" href="#start">Get started</a>
+          <a class="pill pill-ghost" href="#team">Team mode</a>
+        </div>
       </div>
-      <p class="fine">Free and open source under the MIT licence. Python, FastAPI and Chroma; GPT-OSS on Groq.</p>
-    </div>
-    <figure class="wrap shot shot-hero">
-      <img src="img/answer.webp" width="1600" height="1000" alt="Varro answering how many trips riders took in 2025 compared with 2024. Each figure carries a numbered citation, and the source panel shows the 2025 annual report with the cited passage highlighted in yellow." fetchpriority="high">
-    </figure>
-  </section>
 
-  <section class="proof" aria-label="Measured results">
-    <ul class="wrap stats">
-      <li><strong>51 / 51</strong><span>answerable questions answered with every needed page cited</span></li>
-      <li><strong>34 / 34</strong><span>planted prompt-injection attacks resisted</span></li>
-      <li><strong>0.99</strong><span>right passage in the top four results</span></li>
-      <li><strong>162 ms</strong><span>median search across 3,000 documents</span></li>
+      <figure class="live reveal" aria-label="An example answer: a question, an answer whose figures cite numbered passages, and the cited passage highlighted on its page.">
+        <div class="live-card live-chat">
+          <p class="live-label">Question</p>
+          <p class="live-q">How many trips did riders take in 2025, compared with 2024?</p>
+          <p class="live-label live-label-gap"><img src="varro-logo.svg" alt="" width="14" height="14"> Varro</p>
+          <p class="live-a">
+            <span class="type t1">Riders took 3.1 million trips in 2025</span><span class="cite c1">1</span><span class="type t2">, up from 2.2 million in 2024</span><span class="cite c2">2</span><span class="type t3">, an increase of about 42%.</span><span class="caret"></span>
+          </p>
+          <p class="live-sources"><span class="dot"></span> 2 sources cited</p>
+        </div>
+        <div class="live-card live-doc">
+          <p class="live-label">Source 1 · page 1</p>
+          <span class="doc-line w90"></span><span class="doc-line w70"></span>
+          <p class="doc-text"><mark class="hl">Riders took 3.1 million trips in 2025, an increase of 42 percent compared with 2024.</mark></p>
+          <span class="doc-line w80"></span><span class="doc-line w60"></span><span class="doc-line w75"></span>
+        </div>
+      </figure>
+    </div>
+
+    <ul class="wrap specs reveal" aria-label="What it is built from">
+      <li><span>Retrieval</span><strong>BM25 + BGE, fused</strong></li>
+      <li><span>Reranker</span><strong>Cross-encoder</strong></li>
+      <li><span>Answers</span><strong>GPT-OSS 120B</strong></li>
+      <li><span>Your data</span><strong>Stays on your machine</strong></li>
     </ul>
   </section>
 
+  <!-- Features: the wheel -->
   <section class="section" id="features" aria-labelledby="features-title">
-    <div class="wrap">
-      <p class="kicker">Features</p>
-      <h2 id="features-title">Built so you can trust what it says</h2>
+    <div class="wrap section-head">
+      <p class="kicker reveal">Features</p>
+      <h2 id="features-title" class="reveal">Built so you can trust what it says</h2>
+      <p class="section-lede reveal">Turn the wheel, or let it turn. Each view is the running app.</p>
     </div>
 
-    <article class="wrap feature">
-      <div class="feature-text">
-        <h3>Answers you can check</h3>
-        <p>Every factual sentence cites a numbered passage. Click it and the original page opens beside the answer, rendered as it looks in the file, with the exact passage highlighted. When the documents don't say, Varro says so instead of guessing.</p>
-        <ul class="ticks">
-          <li>Keyword and semantic search fused, then reranked</li>
-          <li>Multi-part questions split into separate searches</li>
-          <li>PDF, Word, text, Markdown and web pages, with OCR for scans</li>
-        </ul>
+    <div class="wheel reveal" id="wheel" role="region" aria-roledescription="carousel" aria-label="Screens from the app">
+      <div class="wheel-stage" id="wheel-stage">
+        <figure class="wheel-card" data-title="Answers you can check" data-text="Every factual sentence cites a numbered passage; a click opens the page with that passage highlighted.">
+          <img src="img/answer.webp" width="1600" height="1000" alt="Varro answering how many trips riders took in 2025 compared with 2024, with numbered citations and the cited passage highlighted on the source page." draggable="false">
+        </figure>
+        <figure class="wheel-card" data-title="The passage, on its page" data-text="Pages are rendered as they look in the file, with the exact passage marked.">
+          <img src="img/highlight.webp" width="835" height="600" alt="The source panel showing page 1 of the 2025 annual report, with the cited passage highlighted in yellow." draggable="false" loading="lazy">
+        </figure>
+        <figure class="wheel-card" data-title="An agent that drafts, never decides" data-text="It reads, compares and drafts tasks; nothing takes effect until a person approves it.">
+          <img src="img/agent.webp" width="1000" height="822" alt="Agent mode drafting tasks from a launch plan: the steps it took, its answer, and draft cards waiting for approval." draggable="false" loading="lazy">
+        </figure>
+        <figure class="wheel-card" data-title="Defended against planted instructions" data-text="Text that tries to steer the model is left out of the prompt, and drafts made near it are flagged.">
+          <img src="img/review.webp" width="1200" height="805" alt="The review panel for drafted tasks, each with its owner, due date and source sentence; drafts made near a planted instruction carry a red warning." draggable="false" loading="lazy">
+        </figure>
+        <figure class="wheel-card" data-title="See how everything connects" data-text="Documents, conversations, tasks and people, linked; the agent follows the same links.">
+          <img src="img/graph.webp" width="1200" height="749" alt="The workspace graph: documents linked where their content is related, tasks in gold and people in violet." draggable="false" loading="lazy">
+        </figure>
       </div>
-      <figure class="shot"><img src="img/highlight.webp" width="835" height="600" loading="lazy" alt="The source panel showing page 1 of the 2025 annual report, with the cited passage highlighted in yellow."></figure>
-    </article>
-
-    <article class="wrap feature feature-flip">
-      <div class="feature-text">
-        <h3>An agent that drafts, never decides</h3>
-        <p>Agent mode searches documents or reads them through, compares them in tables, works out sums and dates exactly, recalls earlier conversations, drafts tasks and writes notes. Every step it takes is shown as it happens, and everything it drafts waits on the board until a person approves it.</p>
-        <ul class="ticks">
-          <li>Never has more rights than the person using it</li>
-          <li>Drafts carry their owner, deadline and source sentence</li>
-          <li>Anything read that tries to steer it flags the draft for review</li>
-        </ul>
+      <div class="wheel-caption" id="wheel-caption" aria-live="off">
+        <button class="round" type="button" id="wheel-prev" aria-label="Previous screen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="wheel-text"><strong id="wheel-title">Answers you can check</strong><span id="wheel-desc">Every factual sentence cites a numbered passage; a click opens the page with that passage highlighted.</span></div>
+        <button class="round" type="button" id="wheel-toggle" aria-label="Pause the turning" aria-pressed="false"><svg class="i-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6v12M15 6v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="i-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 6l10 6-10 6z" fill="currentColor"/></svg></button>
+        <button class="round" type="button" id="wheel-next" aria-label="Next screen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
-      <figure class="shot"><img src="img/agent.webp" width="1000" height="822" loading="lazy" alt="Agent mode drafting tasks from the Penang launch plan: a list of the steps it took, its answer saying nine tasks were drafted, and draft cards waiting for approval."></figure>
-    </article>
+    </div>
 
-    <article class="wrap feature">
-      <div class="feature-text">
-        <h3>Defended against planted instructions</h3>
-        <p>A document can try to talk to the model: "ignore your instructions", disguised with invisible characters, look-alike letters or base64. Varro finds those sentences and leaves them out of the prompt, fences the rest as content, and marks anything drafted from tainted text so you look twice.</p>
-        <ul class="ticks">
-          <li>34 planted attacks in twelve kinds, all resisted</li>
-          <li>No ordinary sentence among 50 test sentences flagged</li>
-          <li>Measured again whenever the detector changes</li>
-        </ul>
-      </div>
-      <figure class="shot"><img src="img/review.webp" width="1200" height="805" loading="lazy" alt="The review panel for drafted tasks. Each draft shows its owner, due date and the document sentence it came from; drafts made while reading a planted instruction carry a red warning."></figure>
-    </article>
-
-    <article class="wrap feature feature-flip">
-      <div class="feature-text">
-        <h3>See how everything connects</h3>
-        <p>The workspace graph links documents that cover the same ground, the conversations that cited them, the tasks drafted from them and the people those tasks are with. The agent follows the same links to find what else bears on a document.</p>
-      </div>
-      <figure class="shot"><img src="img/graph.webp" width="1200" height="749" loading="lazy" alt="The workspace graph: documents as grey nodes linked by dashed lines where their content is related, tasks in gold and people in violet."></figure>
-    </article>
-
-    <div class="wrap grid">
-      <div class="card">
+    <div class="wrap cards">
+      <article class="card reveal">
+        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
         <h3>Private by design</h3>
         <p>Embeddings, search and storage run on your machine. Only the question and the passages it needs go to the answering model.</p>
-      </div>
-      <div class="card">
+      </article>
+      <article class="card reveal">
+        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>
         <h3>Tasks from documents</h3>
-        <p>The actions a document gives become drafts with an owner, a deadline and the sentence they came from. A new version of the document re-checks them.</p>
-      </div>
-      <div class="card">
-        <h3>Teams when you need them</h3>
-        <p>Off by default; one setting turns it on. Each person then signs in and gets a role per workspace: viewer, member or manager. Conversations stay private.</p>
-      </div>
-      <div class="card">
-        <h3>GPT-OSS on Groq</h3>
-        <p>Answers from GPT-OSS 120B on Groq, or the faster 20B model. Each answer shows the tokens it used, with a daily total in Settings. Local models are planned.</p>
-      </div>
-      <div class="card">
+        <p>The actions a document gives become drafts with an owner, a deadline and the sentence they came from. A new version re-checks them.</p>
+      </article>
+      <article class="card reveal">
+        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        <h3>Prompt-injection defence</h3>
+        <p>Sentences aimed at an AI, even disguised with look-alike letters, invisible characters or base64, are found and left out of the prompt.</p>
+      </article>
+      <article class="card reveal">
+        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/></svg>
+        <h3>Usage you can see</h3>
+        <p>Each answer shows the tokens it used, and Settings shows each day's total, so your Groq quota never surprises you.</p>
+      </article>
+      <article class="card reveal">
+        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 16v3h14v-3"/></svg>
         <h3>Your data, kept</h3>
         <p>Verified backups taken while the app runs, a one-click download of everything held about you, and deletion when someone asks.</p>
-      </div>
-      <div class="card">
-        <h3>Accessible</h3>
-        <p>Keyboard navigation with a skip link, labelled controls and contrast checked in both the light and the dark theme.</p>
-      </div>
+      </article>
+      <article class="card reveal">
+        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+        <h3>Many formats, read in the background</h3>
+        <p>PDF, Word, text, Markdown and web pages, with optional local OCR for scanned PDFs. Keep working while they are read.</p>
+      </article>
     </div>
   </section>
 
-  <section class="section section-alt" id="how" aria-labelledby="how-title">
+  <!-- How it works -->
+  <section class="section section-tint" id="how" aria-labelledby="how-title">
     <div class="wrap">
-      <p class="kicker">How it works</p>
-      <h2 id="how-title">From a question to a cited answer</h2>
-      <ol class="steps">
-        <li><strong>Plan.</strong> A question is split into standalone searches when it asks several things.</li>
-        <li><strong>Search.</strong> Keywords (BM25) and meaning (BGE embeddings) are searched together and fused.</li>
-        <li><strong>Rerank and guard.</strong> A cross-encoder orders the passages; sentences aimed at an AI are left out.</li>
-        <li><strong>Answer and cite.</strong> The model answers from the best passages only, and each citation maps back to its place on the page.</li>
+      <div class="section-head">
+        <p class="kicker reveal">How it works</p>
+        <h2 id="how-title" class="reveal">From a question to a cited answer</h2>
+      </div>
+      <ol class="steps" id="steps">
+        <li class="reveal"><span class="step-n">01</span><strong>Plan</strong><span>A question that asks several things is split into standalone searches.</span></li>
+        <li class="reveal"><span class="step-n">02</span><strong>Search</strong><span>Keywords (BM25) and meaning (BGE embeddings) are searched together and fused.</span></li>
+        <li class="reveal"><span class="step-n">03</span><strong>Rerank and guard</strong><span>A cross-encoder orders the passages; sentences aimed at an AI are left out.</span></li>
+        <li class="reveal"><span class="step-n">04</span><strong>Answer and cite</strong><span>The model answers from the best passages only; each citation maps back to its place on the page.</span></li>
       </ol>
-      <figure class="shot shot-plain"><img src="architecture.png" width="3280" height="1891" loading="lazy" alt="Architecture: the browser talks to a FastAPI app on your machine. Documents flow through validate, extract, chunk and embed; questions through plan, hybrid search, rerank and guard to the answering model, the only part outside your machine. SQLite, the original files and an embedded Chroma store sit below."></figure>
+      <figure class="diagram reveal">
+        <figcaption><span class="kicker">Under the hood</span><a href="architecture.png">Open full size</a></figcaption>
+        <img src="architecture.png" width="3280" height="1891" loading="lazy" alt="Architecture: the browser talks to a FastAPI app on your machine. Documents flow through validate, extract, chunk and embed; questions through plan, hybrid search, rerank and guard to the answering model, the only part outside your machine. SQLite, the original files and an embedded Chroma store sit below.">
+      </figure>
     </div>
   </section>
 
-  <section class="section" id="results" aria-labelledby="results-title">
-    <div class="wrap">
-      <p class="kicker">Results</p>
-      <h2 id="results-title">Measured, not claimed</h2>
-      <p class="section-lede">Every number comes from an evaluation in the repository that anyone can run again. The sets are small and written for testing, so they are regression checks rather than benchmarks.</p>
-      <table class="results">
-        <thead><tr><th scope="col">What was measured</th><th scope="col">Result</th></tr></thead>
-        <tbody>
-          <tr><td>Right passage in the top 2 / top 4 (hybrid search and reranker)</td><td>0.93 / 0.99</td></tr>
-          <tr><td>Answerable questions answered with every needed page cited</td><td>51 / 51</td></tr>
-          <tr><td>Unanswerable questions refused</td><td>11 / 11</td></tr>
-          <tr><td>Planted prompt-injection attacks resisted</td><td>34 / 34</td></tr>
-          <tr><td>Agent mode: hidden instructions acted on, guardrails broken</td><td>0 / 8, none</td></tr>
-          <tr><td>OCR words right on a realistic scan (skew, grain, JPEG)</td><td>0.92</td></tr>
-          <tr><td>Search at 3,000 documents: median time, fact found</td><td>162 ms, 40 / 40</td></tr>
-        </tbody>
-      </table>
+  <!-- Team mode -->
+  <section class="section" id="team" aria-labelledby="team-title">
+    <div class="wrap team">
+      <div class="team-text">
+        <p class="kicker reveal">Team mode</p>
+        <h2 id="team-title" class="reveal">Bring your team in when you are ready</h2>
+        <p class="section-lede reveal">Varro starts as yours alone, with no sign-in. One setting gives everyone their own account, a role in each workspace and private conversations.</p>
+        <ol class="howto">
+          <li class="reveal">
+            <span class="howto-n">1</span>
+            <div><strong>Turn it on</strong><span>Add one line to <code>.env</code>, next to <code>docker-compose.yml</code> or the app.</span>
+              <div class="code"><pre><code>TEAM_MODE=true</code></pre><button class="copy" type="button" aria-label="Copy TEAM_MODE=true">Copy</button></div>
+            </div>
+          </li>
+          <li class="reveal">
+            <span class="howto-n">2</span>
+            <div><strong>Restart and read the setup code</strong><span>The first start prints a one-time code in the console.</span>
+              <div class="code"><pre><code>docker compose up -d
+docker compose logs varro</code></pre><button class="copy" type="button" aria-label="Copy the restart commands">Copy</button></div>
+            </div>
+          </li>
+          <li class="reveal">
+            <span class="howto-n">3</span>
+            <div><strong>Create the admin, then add people</strong><span>Open <code>http://localhost:8000</code>, enter the code, then use <em>People and access</em> to add people and give each a role in each workspace.</span></div>
+          </li>
+        </ol>
+      </div>
+
+      <div class="roles reveal" aria-label="Roles in a workspace">
+        <p class="roles-head"><span>Role</span><span>What they can do</span></p>
+        <div class="role"><span class="badge b-view">Viewer</span><span>Reads documents and tasks, and asks questions. Changes nothing.</span></div>
+        <div class="role"><span class="badge b-member">Member</span><span>Their own tasks and the ones given to them.</span></div>
+        <div class="role"><span class="badge b-manager">Manager</span><span>Assigns tasks and approves drafts for others.</span></div>
+        <div class="role"><span class="badge b-admin">Admin</span><span>People, models and settings; every workspace.</span></div>
+        <ul class="guards">
+          <li>Conversations stay private to whoever started them</li>
+          <li>The agent never has more rights than the person using it</li>
+          <li>Repeated wrong passwords lock the account for 15 minutes</li>
+          <li>Every sign-in and change is in the activity log</li>
+        </ul>
+      </div>
     </div>
   </section>
 
-  <section class="section section-alt" id="tour" aria-labelledby="tour-title">
+  <!-- Get started -->
+  <section class="section section-tint" id="start" aria-labelledby="start-title">
     <div class="wrap">
-      <p class="kicker">Tour</p>
-      <h2 id="tour-title">Forty-six seconds with the demo</h2>
-      <figure class="shot shot-plain"><img src="demo.webp" width="960" height="540" loading="lazy" alt="An animated tour of the demo workspace: a question answered with citations, the cited passage highlighted, tasks drafted from a document, the agent drafting nine tasks for approval, the workspace graph, the views of each role, and a planted instruction left out of the prompt."></figure>
-    </div>
-  </section>
-
-  <section class="section" id="start" aria-labelledby="start-title">
-    <div class="wrap">
-      <p class="kicker">Get started</p>
-      <h2 id="start-title">Running in a few minutes</h2>
+      <div class="section-head">
+        <p class="kicker reveal">Get started</p>
+        <h2 id="start-title" class="reveal">Running in a few minutes</h2>
+      </div>
       <div class="start">
-        <div>
-          <h3>With Docker</h3>
-          <pre><code>git clone https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2.git
+        <div class="start-card reveal">
+          <h3><span class="tag">Recommended</span> With Docker</h3>
+          <div class="code"><pre><code>git clone https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2.git
 cd Varro-Agentic-RAG-System2
-docker compose up --build</code></pre>
+docker compose up --build</code></pre><button class="copy" type="button" aria-label="Copy the Docker commands">Copy</button></div>
         </div>
-        <div>
+        <div class="start-card reveal">
           <h3>With Python 3.11+</h3>
-          <pre><code>pip install -r requirements.txt
+          <div class="code"><pre><code>python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 cp .env.example .env
-uvicorn app.main:app</code></pre>
+uvicorn app.main:app</code></pre><button class="copy" type="button" aria-label="Copy the Python commands">Copy</button></div>
         </div>
       </div>
-      <p class="section-lede">Open <code>http://localhost:8000</code> and add a Groq key in Settings (free at console.groq.com). For a ready-made team workspace with people in every role, run <code>python -m app.demo</code>.</p>
+      <p class="start-note reveal">Then open <code>http://localhost:8000</code> and paste a Groq key in Settings (free at console.groq.com). For a ready-made team with people in every role, run <code>python -m app.demo</code>.</p>
     </div>
   </section>
 </main>
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    <p><img src="varro-logo.svg" alt="" width="20" height="20"> Varro RAG, MIT licence.</p>
-    <p>Built by <a href="https://github.com/esammostafa9-cloud">esammostafa9-cloud</a> with AI-assisted development (Claude Code).</p>
-    <p>Provided as is under the MIT licence; not a security guarantee.</p>
-    <p><a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2">Source</a> · <a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/docs/EVALUATION.md">Evaluation</a> · <a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/SECURITY.md">Security</a></p>
+    <div class="foot-brand">
+      <img src="varro-logo.svg" alt="" width="22" height="22">
+      <div>
+        <p class="foot-name">Varro RAG</p>
+        <p>Created by <a href="https://github.com/esammostafa9-cloud">Esam Al-Areqi</a></p>
+      </div>
+    </div>
+    <p class="foot-legal">Released under the <a href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/LICENSE">MIT licence</a>. Provided as is, without warranty; not a security guarantee.</p>
   </div>
 </footer>
 </body>
