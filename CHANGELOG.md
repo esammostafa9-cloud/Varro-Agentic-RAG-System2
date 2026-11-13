@@ -2,6 +2,26 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-11-13
+
+### Fixed
+- An answer the model left empty because it ran out of room is now reported as such, instead of being saved as "the documents don't contain this". Plain answers get more room (2,048 tokens), and an answer cut short says so.
+- Scanned PDFs are rendered for OCR one page at a time, so a long scan no longer has to fit in memory at once.
+- A PDF with text and many picture-only pages is no longer refused when OCR is installed: up to the page limit of them are read.
+- A web page sent with corrupt compression is refused with a clear message instead of a server error.
+- PyTorch is pinned (2.14.1) like every other dependency, so a new install gets the version that was tested.
+
+### Security
+- `APP_PASSWORD` can no longer be guessed by brute force: ten wrong passwords from one address lock it out for 15 minutes.
+- An admin's export of someone's data leaves out the conversations of a person who is still active (they download their own); only the number is given.
+- If team mode is switched off on a database with team accounts while other machines can reach the app and no `APP_PASSWORD` is set, the app refuses to start rather than make every visitor its admin.
+- Behind a proxy, sign-in limits now count each visitor rather than the proxy (`render.yaml`, and DEPLOY.md for other proxies).
+- CI scans the whole git history for secrets with gitleaks on every change.
+
+### Documentation
+- The README has a Team mode section: how to turn it on, add people and give them access, and what it protects.
+- Troubleshooting notes, and docs that no longer describe Ollama or the OpenAI-compatible provider as usable.
+
 ## [2.0.0] - 2026-11-13
 
 The first public release of Varro RAG. It grew out of Sentinel RAG, an earlier single-page document Q&A app, and replaces it.
@@ -32,4 +52,5 @@ The first public release of Varro RAG. It grew out of Sentinel RAG, an earlier s
 ### Measured
 - An evaluation harness for retrieval, answers, task drafting, Agent mode, prompt injection, OCR and scale, with results in `eval/` and a write-up in `docs/EVALUATION.md`.
 
+[2.0.1]: https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/releases/tag/v2.0.1
 [2.0.0]: https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/releases/tag/v2.0.0
