@@ -127,6 +127,11 @@
     }
     count = cards.length;
     step = 360 / count;
+    cards.forEach(function (card) {
+      card.shade = document.createElement('span');
+      card.shade.className = 'wheel-shade';
+      card.appendChild(card.shade);
+    });
 
     var radius = 0;
     var rot = 0; // degrees; going up turns the ring to the left
@@ -150,12 +155,15 @@
         var a = norm(i * step - rot);
         var off = Math.abs(a);
         var cos = Math.cos(a * Math.PI / 180);
-        card.style.transform = 'translateZ(' + radius + 'px) rotateY(' + a + 'deg) translateZ(' + (-radius) + 'px)';
-        card.style.opacity = String(off < 50 ? 1 : Math.max(0, 1 - (off - 50) / 28));
-        card.style.filter = 'brightness(' + (0.55 + 0.45 * Math.max(0, cos)).toFixed(3) + ')';
-        card.style.zIndex = String(200 - Math.round(off));
-        card.style.visibility = off > 80 ? 'hidden' : 'visible';
-        if (!card.dataset.copy) card.setAttribute('aria-hidden', off > step / 2 ? 'true' : 'false');
+        // Only transform and opacity change each frame: both stay on the GPU, so the ring turns
+        // smoothly. (A filter or a reflection here repainted ten large screenshots every frame.)
+        card.style.transform = 'translateZ(' + radius + 'px) rotateY(' + a.toFixed(3) + 'deg) translateZ(' + (-radius) + 'px)';
+        card.style.opacity = (off < 50 ? 1 : Math.max(0, 1 - (off - 50) / 28)).toFixed(3);
+        card.shade.style.opacity = (0.5 * (1 - Math.max(0, cos))).toFixed(3);
+        var shown = off <= 80;
+        if (card.shown !== shown) { card.shown = shown; card.style.visibility = shown ? 'visible' : 'hidden'; }
+        var front = off <= step / 2;
+        if (!card.dataset.copy && card.front !== front) { card.front = front; card.setAttribute('aria-hidden', front ? 'false' : 'true'); }
         var index = card.dataset.copy ? Number(card.dataset.copy) : i;
         if (cos > bestCos) { bestCos = cos; best = index; }
       });
@@ -405,6 +413,7 @@
     var pts = [];
     var corners = []; // each sheet's four corners, drawn as an opaque page under its points
     var anchorA = null;
+    var topAt = null;
     var anchorB = null;
     var seed = 7;
     function rand() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; } // the same scene every visit
@@ -439,6 +448,7 @@
         if (passage && row === 7) anchorA = at(0.1, r);
       }
       if (p === 0) anchorB = at(-W, H * 0.7);
+      if (top) topAt = at;
     }
     for (var p = 0; p < PAGES; p++) sheet(p);
 
@@ -465,12 +475,50 @@
       var y2 = yy * cp - z * sp;
       var z2 = yy * sp + z * cp;
       var d = 3.4 / (3.4 + z2);
-      return { x: width / 2 + x * scale * d, y: height * 0.53 - y2 * scale * d, d: d, z: z2 };
+      return { x: width / 2 + x * scale * d, y: height * 0.57 - y2 * scale * d, d: d, z: z2 };
     }
 
     function place(tag, q, on) {
       tag.style.transform = 'translate(' + q.x.toFixed(1) + 'px, ' + q.y.toFixed(1) + 'px)';
       tag.classList.toggle('on', on);
+    }
+
+    // Paper: grey at the bottom of the stack, off-white on top, each sheet casting a soft shadow.
+    function sheetFill(layer, cy, sy, cp, sp, scale) {
+      var k = layer / (PAGES - 1);
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      corners[layer].forEach(function (corner, n) {
+        var c = project(corner, cy, sy, cp, sp, scale);
+        if (n) ctx.lineTo(c.x, c.y); else ctx.moveTo(c.x, c.y);
+      });
+      ctx.closePath();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 8;
+      var shade = Math.round(150 + 86 * k);
+      ctx.fillStyle = 'rgb(' + shade + ', ' + shade + ', ' + Math.round(shade * 0.975) + ')';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // The cited passage, marked as the app marks it: a highlighter band under the text, laid
+    // down where the scan has passed.
+    function highlight(from, cy, sy, cp, sp, scale, scanV) {
+      ctx.fillStyle = '#c8ef5d';
+      ctx.globalAlpha = 0.85;
+      for (var j = from; j < pts.length; j++) {
+        var pt = pts[j];
+        if (pt.kind !== 2 || !(still || scanV > pt.v)) continue;
+        var q = project(pt, cy, sy, cp, sp, scale);
+        var w = 5 * q.d;
+        ctx.fillRect(q.x - w / 2, q.y - w / 2, w, w);
+      }
     }
 
     function draw(now) {
@@ -482,44 +530,40 @@
       var a = yaw + (still ? 0 : t * 0.09) + lookX * 0.35;
       var b = pitch + lookY * 0.12;
       var cy = Math.cos(a), sy = Math.sin(a), cp = Math.cos(b), sp = Math.sin(b);
-      var scale = Math.min(width, height * 1.2) * 0.5;
+      var scale = Math.min(width, height * 1.2) * 0.46;
       // The scan runs down the top page every 6 seconds; the passage stays lit once it has passed.
       var cycle = still ? 1 : (t % 6) / 6;
       var scanV = -0.75 + cycle * 1.6;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
       var layer = -1;
+      var top = PAGES - 1;
       for (var i = 0; i < pts.length; i++) {
         var pt = pts[i];
         if (pt.layer !== layer) {
-          // Sheets are drawn bottom to top, each covering the one beneath: the camera looks down on the stack.
           layer = pt.layer;
-          ctx.globalAlpha = 1;
-          ctx.beginPath();
-          corners[layer].forEach(function (k, n) {
-            var c = project(k, cy, sy, cp, sp, scale);
-            if (n) ctx.lineTo(c.x, c.y); else ctx.moveTo(c.x, c.y);
-          });
-          ctx.closePath();
-          ctx.fillStyle = layer === PAGES - 1 ? 'rgb(18, 24, 28)' : 'rgb(13, 18, 21)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(160, 178, 188, ' + (0.14 + 0.1 * layer / (PAGES - 1)) + ')';
-          ctx.lineWidth = 1;
-          ctx.stroke();
+          sheetFill(layer, cy, sy, cp, sp, scale);
+          if (layer === top) highlight(i, cy, sy, cp, sp, scale, scanV);
         }
+        if (pt.kind === 0) continue; // the paper's edge is drawn with the sheet
         var q = project(pt, cy, sy, cp, sp, scale);
-        var depth = Math.max(0.18, Math.min(1, 1.25 - q.z * 0.9));
-        var near = pt.top ? Math.max(0, 1 - Math.abs(pt.v - scanV) / 0.06) : 0;
-        var lit = pt.kind === 2 && (still || scanV > pt.v);
-        if (lit || near > 0) {
-          ctx.globalAlpha = lit ? 0.95 : 0.35 + near * 0.6;
-          ctx.fillStyle = '#c8ef5d';
-        } else {
-          ctx.globalAlpha = (pt.kind === 0 ? 0.5 : 0.55) * depth * (0.45 + 0.55 * pt.layer / (PAGES - 1));
-          ctx.fillStyle = 'rgb(160, 178, 188)';
-        }
-        var s2 = (pt.kind === 0 ? 1.3 : 1.15) * q.d;
+        var near = pt.top && !still ? Math.max(0, 1 - Math.abs(pt.v - scanV) / 0.05) : 0;
+        ctx.globalAlpha = (0.55 + 0.4 * layer / top) * (1 - near * 0.4);
+        ctx.fillStyle = near > 0.3 ? 'rgb(96, 128, 24)' : 'rgb(48, 56, 62)';
+        var s2 = 1.35 * q.d;
         ctx.fillRect(q.x, q.y, s2, s2);
+      }
+      if (!still && scanV > -H && scanV < H) {
+        // The scan: a thin lime line across the top page.
+        var l = project(topAt(-W, scanV), cy, sy, cp, sp, scale);
+        var r = project(topAt(W, scanV), cy, sy, cp, sp, scale);
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = '#a6d93a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(l.x, l.y);
+        ctx.lineTo(r.x, r.y);
+        ctx.stroke();
       }
       ctx.globalAlpha = 1;
       place(tagA, project(anchorA, cy, sy, cp, sp, scale), still || cycle > 0.62);
@@ -533,7 +577,11 @@
     }
 
     size();
-    if (still) { draw(start); return; }
+    if (still) {
+      draw(start);
+      window.addEventListener('resize', function () { size(); draw(start); }); // one still frame, redrawn to fit
+      return;
+    }
     canvas.parentElement.addEventListener('pointermove', function (e) {
       var box = canvas.getBoundingClientRect();
       aimX = ((e.clientX - box.left) / box.width - 0.5) * 2;

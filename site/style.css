@@ -114,10 +114,11 @@ h3 { font-size: 18px; font-weight: 400; line-height: 1.35; letter-spacing: -0.01
 .wheel { --card-w: 520px; --card-h: 330px; position: relative; margin-top: 40px; padding: 60px 0 10px; perspective: 2600px; overflow-x: clip; user-select: none; -webkit-user-select: none; }
 .wheel-stage { position: relative; width: var(--card-w); height: var(--card-h); margin: 0 auto; transform-style: preserve-3d; cursor: grab; touch-action: pan-y; }
 .wheel-stage.dragging { cursor: grabbing; }
-.wheel-card { position: absolute; inset: 0; margin: 0; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 1px var(--ring);
-  -webkit-box-reflect: below 14px linear-gradient(transparent 74%, oklch(1 0 0 / 0.08)); will-change: transform, opacity; }
+.wheel-card { position: absolute; inset: 0; margin: 0; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--ring);
+  backface-visibility: hidden; will-change: transform, opacity; }
+.wheel-shade { position: absolute; inset: 0; background: var(--bg); opacity: 0; pointer-events: none; will-change: opacity; }
 .wheel-card img { width: 100%; height: 100%; object-fit: cover; object-position: top left; pointer-events: none; }
-.wheel-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 96px auto 0; max-width: 620px; text-align: center; }
+.wheel-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 72px auto 0; max-width: 620px; text-align: center; }
 .wheel-text { order: -1; flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; min-height: 64px; margin-bottom: 6px; }
 .wheel-text strong { font-size: 20px; font-weight: 400; letter-spacing: -0.01em; }
 .wheel-text span { font-size: 15.5px; color: var(--body); }
@@ -133,7 +134,7 @@ h3 { font-size: 18px; font-weight: 400; line-height: 1.35; letter-spacing: -0.01
 .no-motion #wheel-toggle { display: none; }
 /* Without the script (or with reduced motion) the screens are a simple row. */
 html:not(.js) .wheel-stage, .no-motion .wheel-stage { display: flex; gap: 16px; width: auto; height: auto; padding-inline: 24px; overflow-x: auto; scroll-snap-type: x mandatory; cursor: auto; }
-html:not(.js) .wheel-card, .no-motion .wheel-card { position: relative; flex: 0 0 min(80vw, 520px); height: 320px; scroll-snap-align: center; -webkit-box-reflect: none; }
+html:not(.js) .wheel-card, .no-motion .wheel-card { position: relative; flex: 0 0 min(80vw, 520px); height: 320px; scroll-snap-align: center; }
 html:not(.js) .wheel-caption { display: none; }
 .no-motion .wheel-caption { margin-top: 32px; }
 
