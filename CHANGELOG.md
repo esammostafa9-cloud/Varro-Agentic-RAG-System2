@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - 2026-11-12
+## [2.0.0] - 2026-11-13
 
 The first public release of Varro RAG. It grew out of Sentinel RAG, an earlier single-page document Q&A app, and replaces it.
 
