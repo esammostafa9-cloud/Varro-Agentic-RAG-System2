@@ -7,21 +7,19 @@
 <title>Varro RAG: ask your documents, check every answer</title>
 <meta name="description" content="A private research assistant that runs on your own computer. Every answer cites the passage it came from, and an agent drafts work you approve. Open source.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#161b26">
+<meta name="theme-color" content="#0a0f12">
 <meta property="og:title" content="Varro RAG">
 <meta property="og:description" content="Ask your documents. Check every answer. A local-first RAG app with cited answers, reviewed tasks and a role-limited agent.">
 <meta property="og:image" content="https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/social-preview.png">
 <meta property="og:type" content="website">
 <link rel="icon" href="varro-logo.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/IBMPlexSans-Light.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="main.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
-
-<div class="backdrop" aria-hidden="true"><span class="glow glow-a"></span><span class="glow glow-b"></span><span class="grid-dots"></span></div>
 
 <header class="top" id="top-bar">
   <nav class="wrap nav" aria-label="Main">
@@ -35,7 +33,7 @@
       <li><a href="#team">Team mode</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
-    <a class="pill pill-solid nav-cta" href="#start">Run it</a>
+    <a class="pill pill-solid nav-cta" href="https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
   </nav>
 </header>
 
@@ -44,8 +42,7 @@
   <section class="hero" id="top">
     <div class="wrap hero-grid">
       <div class="hero-text">
-        <p class="kicker reveal">Local-first document assistant</p>
-        <h1 class="reveal">Ask your documents.<br><span class="sweep">Check every answer.</span></h1>
+        <h1 class="reveal">Ask your documents.<br>Check every answer.</h1>
         <p class="lede reveal">Varro answers from your own files and cites the passage behind every claim. Click a citation and the page opens with that passage highlighted. It runs on your computer, and nothing its agent drafts takes effect until you approve it.</p>
         <div class="cta reveal">
           <a class="pill pill-solid" href="#start">Get started</a>
@@ -83,9 +80,8 @@
   <!-- Features: the wheel -->
   <section class="section" id="features" aria-labelledby="features-title">
     <div class="wrap section-head">
-      <p class="kicker reveal">Features</p>
       <h2 id="features-title" class="reveal">Built so you can trust what it says</h2>
-      <p class="section-lede reveal">Turn the wheel, or let it turn. Each view is the running app.</p>
+      <p class="section-lede reveal">Five screens from the running app.</p>
     </div>
 
     <div class="wheel reveal" id="wheel" role="region" aria-roledescription="carousel" aria-label="Screens from the app">
@@ -116,32 +112,26 @@
 
     <div class="wrap cards">
       <article class="card reveal">
-        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
         <h3>Private by design</h3>
         <p>Embeddings, search and storage run on your machine. Only the question and the passages it needs go to the answering model.</p>
       </article>
       <article class="card reveal">
-        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>
         <h3>Tasks from documents</h3>
         <p>The actions a document gives become drafts with an owner, a deadline and the sentence they came from. A new version re-checks them.</p>
       </article>
       <article class="card reveal">
-        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
         <h3>Prompt-injection defence</h3>
         <p>Sentences aimed at an AI, even disguised with look-alike letters, invisible characters or base64, are found and left out of the prompt.</p>
       </article>
       <article class="card reveal">
-        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/></svg>
         <h3>Usage you can see</h3>
         <p>Each answer shows the tokens it used, and Settings shows each day's total, so your Groq quota never surprises you.</p>
       </article>
       <article class="card reveal">
-        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 16v3h14v-3"/></svg>
         <h3>Your data, kept</h3>
         <p>Verified backups taken while the app runs, a one-click download of everything held about you, and deletion when someone asks.</p>
       </article>
       <article class="card reveal">
-        <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
         <h3>Many formats, read in the background</h3>
         <p>PDF, Word, text, Markdown and web pages, with optional local OCR for scanned PDFs. Keep working while they are read.</p>
       </article>
@@ -152,7 +142,6 @@
   <section class="section section-tint" id="how" aria-labelledby="how-title">
     <div class="wrap">
       <div class="section-head">
-        <p class="kicker reveal">How it works</p>
         <h2 id="how-title" class="reveal">From a question to a cited answer</h2>
       </div>
       <ol class="steps" id="steps">
@@ -162,7 +151,7 @@
         <li class="reveal"><span class="step-n">04</span><strong>Answer and cite</strong><span>The model answers from the best passages only; each citation maps back to its place on the page.</span></li>
       </ol>
       <figure class="diagram reveal">
-        <figcaption><span class="kicker">Under the hood</span><a href="architecture.png">Open full size</a></figcaption>
+        <figcaption><span>Under the hood: the whole system on one page</span><a href="architecture.png">Open full size</a></figcaption>
         <img src="architecture.png" width="3280" height="1891" loading="lazy" alt="Architecture: the browser talks to a FastAPI app on your machine. Documents flow through validate, extract, chunk and embed; questions through plan, hybrid search, rerank and guard to the answering model, the only part outside your machine. SQLite, the original files and an embedded Chroma store sit below.">
       </figure>
     </div>
@@ -172,7 +161,6 @@
   <section class="section" id="team" aria-labelledby="team-title">
     <div class="wrap team">
       <div class="team-text">
-        <p class="kicker reveal">Team mode</p>
         <h2 id="team-title" class="reveal">Bring your team in when you are ready</h2>
         <p class="section-lede reveal">Varro starts as yours alone, with no sign-in. One setting gives everyone their own account, a role in each workspace and private conversations.</p>
         <ol class="howto">
@@ -216,12 +204,11 @@ docker compose logs varro</code></pre><button class="copy" type="button" aria-la
   <section class="section section-tint" id="start" aria-labelledby="start-title">
     <div class="wrap">
       <div class="section-head">
-        <p class="kicker reveal">Get started</p>
         <h2 id="start-title" class="reveal">Running in a few minutes</h2>
       </div>
       <div class="start">
         <div class="start-card reveal">
-          <h3><span class="tag">Recommended</span> With Docker</h3>
+          <h3>With Docker</h3>
           <div class="code"><pre><code>git clone https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2.git
 cd Varro-Agentic-RAG-System2
 docker compose up --build</code></pre><button class="copy" type="button" aria-label="Copy the Docker commands">Copy</button></div>

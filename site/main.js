@@ -10,14 +10,6 @@
 
   function sleep(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
 
-  /* ---------- Header: a solid bar once the page has scrolled ---------- */
-  function header() {
-    var bar = document.getElementById('top-bar');
-    function update() { bar.classList.toggle('scrolled', window.scrollY > 8); }
-    window.addEventListener('scroll', update, { passive: true });
-    update();
-  }
-
   /* ---------- Reveal on scroll, staggered within each group ---------- */
   function reveals() {
     var items = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
@@ -51,17 +43,6 @@
       }
     }, { threshold: 0.4 });
     stepsSeen.observe(steps);
-  }
-
-  /* ---------- Cards: a soft light follows the pointer ---------- */
-  function cardGlow() {
-    document.querySelectorAll('.card').forEach(function (card) {
-      card.addEventListener('pointermove', function (e) {
-        var box = card.getBoundingClientRect();
-        card.style.setProperty('--mx', (e.clientX - box.left) + 'px');
-        card.style.setProperty('--my', (e.clientY - box.top) + 'px');
-      });
-    });
   }
 
   /* ---------- Copy buttons ---------- */
@@ -295,9 +276,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    header();
     reveals();
-    cardGlow();
     copyButtons();
     liveAnswer();
     wheel();
