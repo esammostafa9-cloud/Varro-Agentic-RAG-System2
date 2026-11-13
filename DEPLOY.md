@@ -7,7 +7,9 @@
 >
 > Also add your domain to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`, and attach a persistent disk for `DATA_DIR`.
 
-> **Privacy.** With Groq (or any hosted model), the passages a question retrieves and the question itself are sent to that provider; tell your users. Embeddings, search and storage stay on the server, and with Ollama nothing leaves it. Accounts can be deactivated but not yet deleted or exported.
+> **Behind a proxy** (Render, nginx, a load balancer), start uvicorn with `--proxy-headers --forwarded-allow-ips <the proxy's address or network>` (render.yaml already does), so sign-in limits count each visitor instead of the proxy. Never use `*`: a visitor could then write any address into `X-Forwarded-For`.
+
+> **Privacy.** With Groq (or any hosted model), the passages a question retrieves and the question itself are sent to that provider; tell your users. Embeddings, search and storage stay on the server. Each person can download their own data from Settings; an admin can export a person's data and erase a deactivated account.
 
 > **English only.** Documents mostly in another language are refused with a reason, and so are questions written mostly in another script (README, "Limitations"). Tell your users before they upload.
 

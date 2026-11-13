@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report security issues privately through GitHub's [private vulnerability reporting](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/security/advisories/new) for this repository, not in a public issue. Include the steps to reproduce and the version or commit you tested.
+Please report security issues privately, never in a public issue: through GitHub's private vulnerability reporting (the repository's **Security** tab) where it is enabled, or by contacting the maintainer through their [GitHub profile](https://github.com/esammostafa9-cloud). Include the steps to reproduce and the version or commit you tested.
 
 ## How the app is protected
 
