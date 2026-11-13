@@ -197,6 +197,7 @@ The tests use a scripted model and fake embeddings, so they run offline and spen
 - [Security](SECURITY.md): how the app is protected, and how to report a vulnerability
 - [Deployment](DEPLOY.md): running it on a server
 - [Changelog](CHANGELOG.md)
+- [Roadmap](docs/ROADMAP.md): what is left, maintenance notes and the last security review
 
 ## How it was built
 

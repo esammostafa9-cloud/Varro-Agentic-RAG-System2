@@ -23,11 +23,19 @@ def device() -> str:
     return chosen
 
 
+# The exact versions the evaluations ran on, so a change on the Hugging Face Hub can't swap the
+# weights under a new install. Another model chosen in .env loads its latest version.
+MODEL_REVISIONS = {
+    "BAAI/bge-small-en-v1.5": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+    "BAAI/bge-reranker-base": "2cfc18c9415c912f9d8155881c133215df768a70",
+}
+
+
 @lru_cache(maxsize=1)
 def get_embeddings() -> HuggingFaceEmbeddings:
     """Singleton embeddings model. Lazy-loaded on first use."""
     return HuggingFaceEmbeddings(
         model_name=settings.embedding_model,
-        model_kwargs={"device": device()},
+        model_kwargs={"device": device(), "revision": MODEL_REVISIONS.get(settings.embedding_model)},
         encode_kwargs={"normalize_embeddings": True},
     )

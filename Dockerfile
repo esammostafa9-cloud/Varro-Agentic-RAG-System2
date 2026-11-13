@@ -1,6 +1,6 @@
 # Varro RAG in one container: the app, local embeddings and reranking on the CPU, and OCR.
 #   docker compose up --build        then open http://localhost:8000
-FROM python:3.11.10-slim-bookworm
+FROM python:3.11.18-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
