@@ -2,6 +2,17 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- The embedding and reranking models are pinned to the exact versions evaluated, so a change on the Hugging Face Hub can't swap them under a new install.
+- The Docker image is built on Python 3.11.18 (Debian 12 with current security fixes) instead of a two-year-old base, and Dependabot proposes base-image updates monthly.
+- Docker, Render and the demo no longer send a `server: uvicorn` header.
+
+### Documentation
+- `docs/ROADMAP.md`: what is left, how the project is maintained, and the latest security review.
+- README Limitations: team mode has no per-person cap on stored files or model use.
+
 ## [2.0.1] - 2026-11-13
 
 ### Fixed

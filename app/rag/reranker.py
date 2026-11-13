@@ -32,9 +32,10 @@ _lock = threading.Lock()
 def load_model():
     from sentence_transformers import CrossEncoder
 
-    from app.rag.embeddings import device
+    from app.rag.embeddings import MODEL_REVISIONS, device
 
-    return CrossEncoder(settings.rerank_model, device=device())
+    revision = MODEL_REVISIONS.get(settings.rerank_model)
+    return CrossEncoder(settings.rerank_model, device=device(), revision=revision)
 
 
 def get_model():

@@ -6,3 +6,12 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # Keeps the Docker base image current, so its system libraries get Debian's security fixes.
+  # Python itself stays on 3.11: only patch releases are proposed.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
