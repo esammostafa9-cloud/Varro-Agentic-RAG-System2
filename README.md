@@ -198,6 +198,7 @@ The tests use a scripted model and fake embeddings, so they run offline and spen
 - [Deployment](DEPLOY.md): running it on a server
 - [Changelog](CHANGELOG.md)
 - [Roadmap](docs/ROADMAP.md): what is left, maintenance notes and the last security review
+- [Contributing](CONTRIBUTING.md), [getting help](SUPPORT.md) and the [code of conduct](CODE_OF_CONDUCT.md)
 
 ## How it was built
 

@@ -1,8 +1,20 @@
 # Security
 
+## Supported versions
+
+| Version | Security fixes |
+|---|---|
+| 2.0.x (latest) | Yes |
+| Older | No: please upgrade |
+
 ## Reporting a vulnerability
 
-Please report security issues privately, never in a public issue: through GitHub's private vulnerability reporting (the repository's **Security** tab) where it is enabled, or by contacting the maintainer through their [GitHub profile](https://github.com/esammostafa9-cloud). Include the steps to reproduce and the version or commit you tested.
+Please report security issues privately, never in a public issue, discussion or pull request:
+
+1. Open the repository's **Security** tab and choose **Report a vulnerability** (GitHub's private vulnerability reporting), or, if that isn't available, contact the maintainer through their [GitHub profile](https://github.com/esammostafa9-cloud).
+2. Include the version or commit you tested, the steps to reproduce, and what an attacker could do. Use the demo or test documents, never real private data.
+
+What to expect: an acknowledgement within 7 days, an assessment and plan within 30 days, and credit in the release notes once a fix is out, unless you'd rather stay anonymous. Please give a fix time to ship before disclosing the issue publicly. Testing your own copy is welcome; please don't test against someone else's deployment.
 
 ## How the app is protected
 

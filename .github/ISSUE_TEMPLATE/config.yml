@@ -2,7 +2,10 @@ blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
     url: https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/SECURITY.md
-    about: Please report security issues privately, not in a public issue.
+    about: Please report security issues privately, never in a public issue.
+  - name: Ask a question or share an idea
+    url: https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/discussions
+    about: Questions about setup or use, and ideas to talk through, go to Discussions.
   - name: Documentation
     url: https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/tree/main/docs
-    about: Configuration, operations, evaluation and design decisions.
+    about: Configuration, operations, evaluation, design decisions and the roadmap.
