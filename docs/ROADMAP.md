@@ -1,22 +1,36 @@
 # Roadmap and maintenance notes
 
-Where the project stands, what is left, and how it is kept healthy. Last updated 13 November 2026, at version 2.0.1.
+Where the project stands, what is left, and how it is kept healthy. Last updated 18 November 2026, at version 2.0.1.
 
 ## Where it stands
 
 Varro RAG 2.0.1 is released. Every check passes (lint, Python tests at 93% coverage, frontend tests, `pip-audit`, gitleaks), the Docker image builds and runs, and a security review of a running copy passed (see [the last security review](#last-security-review)). The known limits are listed in the [README](../README.md#limitations).
 
-## Going public
+On 18 November 2026 the repository was made public after a final leak, licence and security check, the landing page was published, and then the repository was switched back to private for now. The landing page was taken down at the same time (GitHub keeps a published site online after a repository goes private, and its links would have led visitors to a 404), and the repository homepage link was cleared.
 
-The repository is private until its owner decides to publish it. On the day:
+## Going public again
+
+Already in place, and kept while private:
+
+- Branch protection on `main` (pull requests with the `test` check passing, conversations resolved, admins included, no force pushes or deletion) and the rule that release tags are permanent.
+- Actions limited to commit-pinned versions; workflows read-only by default.
+- Dependabot alerts and security updates; monthly updates for Actions and the Docker base image.
+- Discussions, the issue forms, labels, `CODEOWNERS`, `SUPPORT.md` and the code of conduct.
+- The `github-pages` environment, which only allows deployments from `main`, and the "Landing page" workflow.
+
+To do when going public again. Going private turned off items 2 to 4 (GitHub's free plan only offers them on public repositories), and the landing page and homepage link were taken down by hand:
 
 1. **Settings > General > Change visibility > Public.**
-2. **Settings > Code security:** turn on secret scanning, push protection and private vulnerability reporting ([SECURITY.md](../SECURITY.md) already tells people to use the last one). These only exist for public repositories on the free plan.
-3. **Settings > Pages > Source: GitHub Actions**, then run the "Landing page" workflow once (Actions tab > Landing page > Run workflow). It skips itself while the repository is private and publishes `site/` once it is public.
-4. **Settings > Environments > github-pages:** limit deployments to the `main` branch.
-5. **Repository homepage:** set it to the Pages address, `https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/`.
-6. **Settings > General > Social preview:** upload `docs/social-preview.png` (GitHub only allows this by hand).
-7. Open the landing page and check that the GitHub button shows the star count and that the browser console shows no errors.
+2. **Settings > Code security:** secret scanning, push protection, and private vulnerability reporting ([SECURITY.md](../SECURITY.md) sends reporters there).
+3. **Settings > Code security > Code scanning:** CodeQL default setup. Its first run on 18 November raised two alerts, both dismissed with reasons: a regex flagged as slow (its only input is the question, capped at 4,000 characters; worst case measured at 8 ms) and the demo printing its published demo password (intentional).
+4. **Settings > Actions > General:** require approval for workflows from all outside contributors' pull requests.
+5. **Settings > Pages > Source: GitHub Actions**, then **Actions > Landing page > Run workflow**. Open the page and check that the GitHub button shows the star count and the browser console is clean.
+6. **Repository homepage:** set it back to `https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/`.
+
+Still to do by hand, whenever the repository is public:
+
+- **Settings > General > Social preview:** upload `docs/social-preview.png` (GitHub only allows this by hand).
+- **Decide how your name appears.** `LICENSE` and the commit author name show the full legal name, while the landing page says "Esam Al-Areqi". The `LICENSE` line can be shortened in a pull request; changing commit author names would mean rewriting history, which isn't recommended.
 
 ## Future work, in order
 
@@ -56,7 +70,12 @@ Never measured. One process with SQLite is fine for one person or a small team; 
 
 ## Last security review
 
-13 November 2026, on version 2.0.1 plus the fixes it led to.
+13 November 2026, on version 2.0.1 plus the fixes it led to, and a final check on 18 November before the repository was made public:
+
+- **Leaks:** gitleaks over the whole history and over the files that would be public, and the history scan again (864 blobs): clean. A visitor saw exactly the 200 tracked files; `.env`, the database and private notes returned 404.
+- **Licences:** no GPL or AGPL among the 134 packages the app depends on; certifi, orjson and tqdm are MPL-2.0, which is fine when used unmodified; docx2txt is MIT; Swagger UI (Apache-2.0, with its NOTICE), the IBM Plex fonts (OFL) and both models (MIT) carry their licences.
+- **CodeQL** (Python, JavaScript, workflows): two alerts, both dismissed with reasons (see [Going public again](#going-public-again)). Secret scanning: no alerts.
+- **The live landing page:** the deployed package holds exactly 19 expected files with no secrets, personal data, source maps or image metadata, and fonts identical to IBM's. Hostile input in the address bar is never reflected or run; the page sets no cookies and loads nothing from other sites except GitHub's star count; HTTPS is enforced, there is no custom domain to take over, and no other Pages site shares its origin. Accepted: GitHub Pages can't send a header that forbids framing, and the page has no sign-in or actions to abuse.
 
 | Area | What was tested | Result |
 |---|---|---|
