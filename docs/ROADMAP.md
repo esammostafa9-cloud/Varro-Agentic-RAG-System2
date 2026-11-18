@@ -6,7 +6,7 @@ Where the project stands, what is left, and how it is kept healthy. Last updated
 
 Varro RAG 2.0.1 is released. Every check passes (lint, Python tests at 93% coverage, frontend tests, `pip-audit`, gitleaks), the Docker image builds and runs, and a security review of a running copy passed (see [the last security review](#last-security-review)). The known limits are listed in the [README](../README.md#limitations).
 
-On 18 November 2026 the repository was made public after a final leak, licence and security check, the landing page was published, and then the repository was switched back to private for now. The landing page stays online while the repository is private (GitHub doesn't take a published site down), but its GitHub links lead visitors to a 404 until the repository is public again.
+On 18 November 2026 the repository was made public after a final leak, licence and security check, the landing page was published, and then the repository was switched back to private for now. The landing page was taken down at the same time (GitHub keeps a published site online after a repository goes private, and its links would have led visitors to a 404), and the repository homepage link was cleared.
 
 ## Going public again
 
@@ -16,22 +16,21 @@ Already in place, and kept while private:
 - Actions limited to commit-pinned versions; workflows read-only by default.
 - Dependabot alerts and security updates; monthly updates for Actions and the Docker base image.
 - Discussions, the issue forms, labels, `CODEOWNERS`, `SUPPORT.md` and the code of conduct.
-- GitHub Pages set to deploy from the "Landing page" workflow, only from `main`, with HTTPS enforced; the repository homepage points at it.
+- The `github-pages` environment, which only allows deployments from `main`, and the "Landing page" workflow.
 
-Turned off by the switch to private (GitHub's free plan only offers them on public repositories), so they must be turned on again:
+To do when going public again. Going private turned off items 2 to 4 (GitHub's free plan only offers them on public repositories), and the landing page and homepage link were taken down by hand:
 
 1. **Settings > General > Change visibility > Public.**
 2. **Settings > Code security:** secret scanning, push protection, and private vulnerability reporting ([SECURITY.md](../SECURITY.md) sends reporters there).
 3. **Settings > Code security > Code scanning:** CodeQL default setup. Its first run on 18 November raised two alerts, both dismissed with reasons: a regex flagged as slow (its only input is the question, capped at 4,000 characters; worst case measured at 8 ms) and the demo printing its published demo password (intentional).
 4. **Settings > Actions > General:** require approval for workflows from all outside contributors' pull requests.
-5. **Actions > Landing page > Run workflow**, then open the page and check that the GitHub button shows the star count and the browser console is clean.
+5. **Settings > Pages > Source: GitHub Actions**, then **Actions > Landing page > Run workflow**. Open the page and check that the GitHub button shows the star count and the browser console is clean.
+6. **Repository homepage:** set it back to `https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/`.
 
 Still to do by hand, whenever the repository is public:
 
 - **Settings > General > Social preview:** upload `docs/social-preview.png` (GitHub only allows this by hand).
 - **Decide how your name appears.** `LICENSE` and the commit author name show the full legal name, while the landing page says "Esam Al-Areqi". The `LICENSE` line can be shortened in a pull request; changing commit author names would mean rewriting history, which isn't recommended.
-
-To take the landing page down while the repository is private: **Settings > Pages > Unpublish site** (running the workflow again brings it back).
 
 ## Future work, in order
 
