@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Ideas are welcome. Check the [roadmap](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/blob/main/docs/ROADMAP.md) first: it may already be planned. For an open-ended idea you'd like to talk through, the Ideas category in Discussions is a good place to start.
+        Ideas are welcome. Check [Future work](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2#future-work) in the README first: it may already be planned. For an open-ended idea you'd like to talk through, the Ideas category in Discussions is a good place to start.
   - type: textarea
     id: problem
     attributes:

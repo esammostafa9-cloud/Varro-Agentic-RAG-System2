@@ -9,10 +9,11 @@
 [![CI](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/actions/workflows/ci.yml/badge.svg)](https://github.com/esammostafa9-cloud/Varro-Agentic-RAG-System2/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Website](https://img.shields.io/badge/website-varro%20rag-c8ef5d)](https://esammostafa9-cloud.github.io/Varro-Agentic-RAG-System2/)
 
 </div>
 
-Varro is a private research assistant for your own documents that runs on your own computer. Ask a question in plain language and every claim in the answer cites the passage it came from; click a citation and the page opens with that passage highlighted. It turns the actions in a document into tasks you review before they count, and its agent compares documents, works out figures and drafts work for you to approve. One person can use it with no sign-in at all; a team can switch on [accounts and roles](#team-mode).
+Varro is a private research assistant for your own documents that runs on your own computer. Ask a question in plain language and every claim in the answer cites the passage it came from; click a citation and the page opens with that passage highlighted. It turns the actions in a document into tasks you review before they count, and its agent compares documents, works out figures and drafts work for you to approve. One person can use it with no sign-in at all; a team can switch on accounts and roles.
 
 <img alt="A 46-second tour of the demo workspace: a question answered with citations from two annual reports, the cited passage highlighted on the PDF page, a task drafted from a document waiting for a manager, the agent drafting nine tasks from a launch plan for approval, the workspace graph, a manager's, member's and viewer's views, and a planted instruction left out of the prompt." src="docs/demo.webp">
 
@@ -143,7 +144,7 @@ As the admin, open **People and access** in the sidebar:
 
 ### Sharing it beyond this computer
 
-Varro only answers on this computer until you say otherwise. To let colleagues reach it, run it on a server behind HTTPS with `ENVIRONMENT=production`, which requires an `APP_PASSWORD` in front of everything, and add the server's name to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`. [DEPLOY.md](DEPLOY.md) walks through it. If team mode is later switched off on a server that other machines can reach and no `APP_PASSWORD` is set, Varro refuses to start rather than open the team's data to everyone.
+Varro only answers on this computer until you say otherwise. To let colleagues reach it, run it on a server behind HTTPS with `ENVIRONMENT=production`, which requires an `APP_PASSWORD` in front of everything, and add the server's name to `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`. [DEPLOY.md](DEPLOY.md) lists what must be in place. If team mode is later switched off on a server that other machines can reach and no `APP_PASSWORD` is set, Varro refuses to start rather than open the team's data to everyone.
 
 ## Try the demo
 
@@ -207,10 +208,9 @@ The tests use a scripted model and fake embeddings, so they run offline and spen
 - [Configuration](docs/CONFIGURATION.md): environment variables
 - [Operations](docs/OPERATIONS.md): troubleshooting, backups, development and running the evaluations
 - [API](docs/API.md): HTTP endpoints (also served as interactive docs by the running app)
-- [Security](SECURITY.md): how the app is protected, and how to report a vulnerability
-- [Deployment](DEPLOY.md): running it on a server
+- [Security](SECURITY.md): how the app is protected, the latest security review, and how to report a vulnerability
+- [Running on a server](DEPLOY.md): what must be in place before others can reach it
 - [Changelog](CHANGELOG.md)
-- [Roadmap](docs/ROADMAP.md): what is left, maintenance notes and the last security review
 - [Contributing](CONTRIBUTING.md), [getting help](SUPPORT.md) and the [code of conduct](CODE_OF_CONDUCT.md)
 
 ## How it was built
@@ -231,7 +231,11 @@ I designed and built Varro RAG with AI-assisted development (Claude Code). I set
 - **Graph-aware search.** When the agent finds a passage, also check the documents most closely related to it, so the workspace graph improves every answer.
 - **Local models through Ollama.** The provider is in the code and listed in Settings as currently unavailable; it will be offered once it has been evaluated.
 - **Languages other than English.** This needs a multilingual embedding model, injection checks for each language, and every document indexed again.
-- **A larger, independent evaluation set,** with real documents rather than ones written for testing.
+- **A larger, independent evaluation set,** with real documents rather than ones written for testing, and every evaluation repeated three times with the worst run reported.
+- **Load testing.** Measure how many people can ask questions, run Agent mode and upload at once on one server.
+- **Team mode quotas.** A per-person cap on stored files and on daily model use, and a check against well-known breached passwords.
+- **Hosted deployment.** A one-click way to run Varro on a cloud host with a persistent disk.
+- **A smaller Docker image** (about 3.2 GB today, mostly PyTorch and the OCR libraries).
 
 ## License
 
