@@ -26,6 +26,10 @@ All settings are environment variables (or entries in `.env`). The search settin
 | `HISTORY_TURNS` | `5` | Earlier exchanges used for follow-ups. |
 | `AUTO_SUMMARIES` | `true` | Summarize each new document (one model call each). |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Chunking, in characters. |
+| `MAX_CHUNKS_PER_DOCUMENT` | `3000` | A document that would split into more passages than this is refused, with a suggestion to split it. |
+| `LLM_TEMPERATURE` | `0.2` | Randomness of answers (0 to 1). Task drafting and other structured replies always use 0. |
+| `LLM_MAX_TOKENS` | `1024` | Most tokens a reply may use. Plain answers, task drafting and Agent mode each get at least their own floor (2,048, 3,072 and 4,096), since GPT-OSS reasons before it answers. |
+| `PEOPLE_CHOOSE_MODELS` | `true` | Let each person pick the provider that answers them. Off, everyone uses the admin's default. |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Questions per minute. |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names the server answers to. |
 | `ALLOWED_ORIGINS` | `http://localhost:8000,...` | Extra web origins allowed to call the API. |

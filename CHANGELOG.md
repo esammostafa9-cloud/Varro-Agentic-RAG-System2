@@ -7,11 +7,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Security
 - The embedding and reranking models are pinned to the exact versions evaluated, so a change on the Hugging Face Hub can't swap them under a new install.
 - The Docker image is built on Python 3.11.18 (Debian 12 with current security fixes) instead of a two-year-old base, and Dependabot proposes base-image updates monthly.
-- Docker, Render and the demo no longer send a `server: uvicorn` header.
+- Docker and the demo no longer send a `server: uvicorn` header.
 
 ### Documentation
-- `docs/ROADMAP.md`: what is left, how the project is maintained, and the latest security review.
+- The README states the problem Varro solves, links to the website, and lists the planned work under Future work.
+- SECURITY.md summarises the latest security review; CONTRIBUTING.md describes how releases are made.
+- DEPLOY.md is now a short guide to running Varro on your own server.
 - README Limitations: team mode has no per-person cap on stored files or model use.
+
+### Removed
+- `render.yaml` and the Render walkthrough: a hosted deployment is listed as future work.
 
 ### Community
 - Issue forms for bugs, wrong or unsupported answers, and feature requests; questions and ideas go to Discussions.
