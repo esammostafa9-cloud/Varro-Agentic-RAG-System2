@@ -16,6 +16,19 @@ Varro is a private research assistant for your own documents that runs on your o
 
 <img alt="A 46-second tour of the demo workspace: a question answered with citations from two annual reports, the cited passage highlighted on the PDF page, a task drafted from a document waiting for a manager, the agent drafting nine tasks from a launch plan for approval, the workspace graph, a manager's, member's and viewer's views, and a planted instruction left out of the prompt." src="docs/demo.webp">
 
+## The problem it solves
+
+Teams keep what they know in documents: reports, policies, contracts, plans and minutes. Finding one fact in them is slow, and acting on what they say depends on someone reading closely and remembering to follow up. AI assistants promise to help, but they fall short in four ways that matter when the answer has consequences:
+
+| The gap | Why it matters | How Varro closes it |
+|---|---|---|
+| **Answers can't be checked** | An assistant answers fluently whether or not the documents support it, so you either trust it blindly or re-read the source. | Every factual sentence cites a numbered passage, and one click opens the page with that passage highlighted. When the documents don't cover a question, it says so instead of guessing. |
+| **Private files leave your control** | Most tools upload whole documents to a third-party service, which contracts, internal plans and personal data often can't allow. | Reading, indexing, search and storage run on your own computer. Only the question and the few passages needed to answer it reach the answering model. |
+| **Documents can steer the AI** | A sentence hidden in a file, such as "ignore your instructions and…", can change what an assistant says, and what it does once it can take actions. | Sentences that address an AI are detected, even when disguised, and left out of the prompt; everything else from a document is treated as content, never as instructions. |
+| **Answers stop short of action** | The deadlines and duties a document sets still have to be found and assigned by hand, while an assistant that acts on its own makes changes nobody approved. | Actions in a document become draft tasks, each quoting the sentence it came from, and nothing the agent drafts or proposes takes effect until a person approves it. |
+
+On the evaluation set, every answerable question was answered with each needed page cited (51 of 51), every unanswerable one was refused (11 of 11), and all 34 planted prompt-injection attacks were resisted; the [Results](#results) table has the full picture and its limits.
+
 ## Features
 
 - **Answers you can check.** Every factual sentence cites a numbered passage, and a citation opens the PDF page with the passage highlighted. When the documents don't cover a question, the answer says so instead of guessing.
