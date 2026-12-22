@@ -21,7 +21,7 @@ chromadb==1.5.9
 sentence-transformers==6.2.0
 # The version every test and evaluation ran on. The Dockerfile and CI install its CPU build first.
 torch==2.14.1
-transformers==5.20.2
+transformers==5.25.0
 groq==0.37.1
 
 # API keys pasted in Settings are stored encrypted (Fernet).
