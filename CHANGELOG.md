@@ -9,6 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The Docker image is built on Python 3.11.18 (Debian 12 with current security fixes) instead of a two-year-old base, and Dependabot proposes base-image updates monthly.
 - Docker and the demo no longer send a `server: uvicorn` header.
 - transformers 5.25.0 (GHSA-p9cj-vqc4-6qf6, in the `transformers serve` command, which Varro never runs) with langchain-huggingface 1.3.0, which allows the newer huggingface-hub it needs.
+- CI's dependency audit ignores four new orjson advisories and one Pillow advisory with no fixed release, all in code Varro never runs; SECURITY.md lists why.
 
 ### Documentation
 - The README states the problem Varro solves, links to the website, and lists the planned work under Future work.
